@@ -14,7 +14,9 @@
 | المرحلة | الحالة | الدليل |
 | --- | --- | --- |
 | `P1` — العقود والمخطط | معتمدة بتاريخ 2026-12-02 | [تقرير إتمام المرحلة](docs/ard/P1-completion-report.md) |
-| `P2` — المسار العمودي MVP | معتمدة بتاريخ 2026-12-02؛ المهام `P2-01..04` منفذة | [تقرير إتمام المرحلة](docs/ard/P2-completion-report.md) · [الخطة الرئيسية](docs/plans/vertical_slice_impl_plan.md) |
+| `P2` — المسار العمودي MVP | معتمدة بتاريخ 2026-12-02 بعد إعادة التحقق من `P2-04` | [تقرير إتمام المرحلة](docs/ard/P2-completion-report.md) · [ARD-P2-04](docs/ard/ARD-P2-04.md) |
+| `P3` — اختبارات التكامل الحرجة | معتمدة بتاريخ 2026-12-02؛ `E2E` و`Idempotency` و`Anti-BOLA + GetStatus` ناجحة | [تقرير إتمام المرحلة](docs/ard/P3-completion-report.md) · [الخطة الرئيسية](docs/plans/vertical_slice_impl_plan.md) |
+| `P4` — الاعتمادية والحوكمة | معلقة؛ تبدأ بعد اعتماد P3 | [خطة P4](docs/plans/P4-reliability-and-governance.md) |
 
 ## هيكل المشروع
 
@@ -46,6 +48,8 @@ go mod tidy
 go build ./...
 go test ./...
 ```
+
+اختبارات P3 تحتاج `INTEGRATION_DB_DSN` و`ENGINE_DB_DSN` إلى PostgreSQL اختبار. عند توفيرهما، شغّل `go test ./tests/... -v -count=1`؛ ينشئ كل اختبار مخططات معزولة وينظفها عند الإغلاق.
 
 ## تشغيل مسار P2
 

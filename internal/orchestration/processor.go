@@ -165,26 +165,46 @@ func (p *Processor) ProcessOne(ctx context.Context) (bool, error) {
 }
 
 func (p *Processor) resolveSubmitted(ctx context.Context, item WorkItem) error {
+	return p.resolveAmbiguous(ctx, item, mapping.MappingResult{})
+}
+
+func (p *Processor) resolveAmbiguous(ctx context.Context, item WorkItem, mapped mapping.MappingResult) error {
 	companyID, err := uuid.Parse(item.Envelope.CompanyID)
 	if err != nil {
-		return p.transition(ctx, item, contracts.StatusReconciliationRequired, "INVALID_COMPANY_ID", "reconciliation", "submitted event has invalid company ID", nil, uuid.Nil, 0)
+		return p.transition(ctx, item, contracts.StatusReconciliationRequired, "INVALID_COMPANY_ID", "reconciliation", "submitted event has invalid company ID", nil, mapped.MappingID, mapped.MappingVersion)
 	}
 	lookupCtx, cancel := context.WithTimeout(ctx, p.engineWait)
 	result, lookupErr := p.engine.GetStatus(lookupCtx, companyID, item.Envelope.SourceSystem, item.Envelope.IdempotencyKey)
 	cancel()
 	if lookupErr != nil {
-		return p.transition(ctx, item, contracts.StatusReconciliationRequired, "ENGINE_STATUS_UNKNOWN", "reconciliation", "engine result could not be confirmed", nil, uuid.Nil, 0)
+		return p.transition(ctx, item, contracts.StatusReconciliationRequired, "ENGINE_STATUS_UNKNOWN", "reconciliation", "engine result could not be confirmed", nil, mapped.MappingID, mapped.MappingVersion)
 	}
 	if result.Status == gateway.StatusInProgress {
-		return p.transition(ctx, item, contracts.StatusReconciliationRequired, "ENGINE_SUBMISSION_IN_PROGRESS", "reconciliation", "engine submission is still in progress", &result, uuid.Nil, 0)
+		return p.transition(ctx, item, contracts.StatusReconciliationRequired, "ENGINE_SUBMISSION_IN_PROGRESS", "reconciliation", "engine submission is still in progress", &result, mapped.MappingID, mapped.MappingVersion)
 	}
-	return p.applyEngineResult(ctx, item, contracts.StatusSubmitted, item.Version, mapping.MappingResult{}, result)
+	return p.applyEngineResult(ctx, item, item.Status, item.Version, mapped, result)
 }
 
 func (p *Processor) recordSubmissionFailure(ctx context.Context, item WorkItem, version int64, mapped mapping.MappingResult, result gateway.EngineResult, submitErr error) error {
 	if errors.Is(submitErr, context.DeadlineExceeded) || errors.Is(submitErr, context.Canceled) || result.Status == gateway.StatusInProgress {
-		return p.transitionAtVersion(ctx, item, contracts.StatusSubmitted, version, contracts.StatusReconciliationRequired,
-			"ENGINE_RESULT_UNKNOWN", "reconciliation", "engine submission outcome is unknown", &result, mapped.MappingID, mapped.MappingVersion)
+		reconciliationVersion, err := p.store.Transition(ctx, EventTransition{
+			EventID: item.Envelope.EventID, From: contracts.StatusSubmitted,
+			To: contracts.StatusReconciliationRequired, ExpectedVersion: version,
+			FencingToken: item.FencingToken, AttemptCount: item.AttemptCount,
+			FailureCode: "ENGINE_RESULT_UNKNOWN", FailureClass: "reconciliation",
+			FailureMessage: "engine submission outcome is unknown",
+			EngineResult:   &result, MappingID: mapped.MappingID,
+			MappingVersion: mapped.MappingVersion,
+		})
+		if err != nil {
+			return err
+		}
+		// Persist the ambiguous state before looking up the durable engine result.
+		// A failed lookup leaves the event quarantined for later reconciliation;
+		// a confirmed result can safely resolve it without resubmitting the entry.
+		item.Status = contracts.StatusReconciliationRequired
+		item.Version = reconciliationVersion
+		return p.resolveAmbiguous(ctx, item, mapped)
 	}
 	return p.applyEngineResult(ctx, item, contracts.StatusSubmitted, version, mapped, result)
 }

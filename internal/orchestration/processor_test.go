@@ -150,8 +150,32 @@ func TestProcessOneReconcilesAmbiguousSubmission(t *testing.T) {
 	if _, err := processor.ProcessOne(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if len(store.transitions) != 2 || store.item.Status != contracts.StatusReconciliationRequired || store.transitions[1].To == contracts.StatusPosted {
+	if len(store.transitions) != 3 || engine.lookups != 1 || store.item.Status != contracts.StatusReconciliationRequired ||
+		store.transitions[1].To != contracts.StatusReconciliationRequired || store.transitions[2].To != contracts.StatusReconciliationRequired {
 		t.Fatalf("ambiguous result was not held for reconciliation: %#v", store.transitions)
+	}
+}
+
+func TestTimedOutSubmissionPersistsReconciliationBeforeGetStatus(t *testing.T) {
+	engine := &fakeEngine{
+		submitErr:    context.DeadlineExceeded,
+		statusResult: gateway.EngineResult{Status: gateway.StatusPosted, EntryID: uuid.NewString()},
+	}
+	processor, store := processorFixture(t, contracts.StatusProcessing, validation.ValidationReport{}, engine, nil)
+	worked, err := processor.ProcessOne(context.Background())
+	if err != nil || !worked {
+		t.Fatalf("ProcessOne() = %v, %v", worked, err)
+	}
+	if engine.submits != 1 || engine.lookups != 1 || store.item.Status != contracts.StatusPosted {
+		t.Fatalf("ambiguous submit was not resolved by one status lookup: submits=%d lookups=%d status=%s", engine.submits, engine.lookups, store.item.Status)
+	}
+	if len(store.transitions) != 3 || store.transitions[0].To != contracts.StatusSubmitted ||
+		store.transitions[1].To != contracts.StatusReconciliationRequired ||
+		store.transitions[2].From != contracts.StatusReconciliationRequired || store.transitions[2].To != contracts.StatusPosted {
+		t.Fatalf("expected SUBMITTED -> RECONCILIATION_REQUIRED -> POSTED, got %#v", store.transitions)
+	}
+	if store.transitions[2].MappingVersion != 7 {
+		t.Fatalf("status resolution lost mapping provenance: %#v", store.transitions[2])
 	}
 }
 

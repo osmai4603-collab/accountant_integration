@@ -82,21 +82,21 @@ Reference: [01_initialization.go](./examples/01_initialization.go)
 
 Reference: [02_configuration.go](./examples/02_configuration.go)
 
-### Step 3: Start the Server (Non-blocking)
+### Step 3: Start the Server (Synchronous Pre-Binding + Non-blocking Serve)
 
-**CRITICAL**: Run `ListenAndServe()` in a **separate goroutine** so that
-`main()` remains free to handle OS signals.
+**CRITICAL**: Bind the TCP listener **synchronously** with `net.Listen` first, then run `srv.Serve(ln)` in a **separate goroutine** so that port conflicts fail fast and `main()` remains free to handle OS signals.
 
 Rules:
 
-- Always check the returned error
+- Always bind synchronously via `net.Listen("tcp", addr)` before launching workers or marking readiness
+- Always check the returned error from `srv.Serve(ln)`
 - Filter out `http.ErrServerClosed` — it is **expected** when `Shutdown()` is called
 - Use `errors.Is()` for comparison, not `==`
 - Log startup confirmation after the goroutine is launched
 
 Reference: [03_startup.go](./examples/03_startup.go)
 
-### Step 4: Implement Health Check Endpoints
+### Step 4: Implement Health Check Endpoints & HTTP Logging Discipline
 
 Register **separate** endpoints for each health probe:
 
@@ -109,6 +109,11 @@ Register **separate** endpoints for each health probe:
 > **DANGER**: A liveness probe that checks external databases can cause
 > **cascading failures** — all pods restart due to a temporary DB flicker.
 
+HTTP logging rules:
+
+- **Suppress `200 OK` probe logs** on `/livez`, `/readyz`, and `/startupz` (`status < 400`) to avoid log noise and disk inflation; emit as `WARN` or `ERROR` only when a probe fails (`status >= 400`).
+- **Route HTTP log levels by status code**: `status >= 500` → `ERROR`, `status 400..499` → `WARN`, `status < 400` → `INFO`.
+
 Reference: [04_health_checks.go](./examples/04_health_checks.go)
 
 ### Step 5: Handle OS Signals
@@ -119,6 +124,9 @@ Required signals:
 
 - `os.Interrupt` (`SIGINT`) — user presses Ctrl+C
 - `syscall.SIGTERM` — sent by Kubernetes, systemd, Docker
+
+> [!IMPORTANT]
+> **POSIX Scripts (`Makefile` / `/bin/sh` / Dash):** Never use `kill -SIGTERM` in portable shell scripts — minimal shells fail with `Illegal option -S`. Always use **`kill -TERM "$pid"`** or **`kill -15 "$pid"`**.
 
 Reference: [05_signal_handling.go](./examples/05_signal_handling.go)
 
@@ -177,18 +185,21 @@ After implementing the server lifecycle, verify these criteria:
 
 ```text
 [ ] Bootstrap (`bootstrap()`) is completely separated from Run (`app.Run(ctx)`)
-[ ] Bootstrap does NOT bind ports, call ListenAndServe, or spawn background goroutines
+[ ] Bootstrap does NOT bind ports, call Serve, or spawn background goroutines
+[ ] Listeners are pre-bound synchronously via net.Listen before starting goroutines
 [ ] Server timeouts are set (ReadTimeout, ReadHeaderTimeout, WriteTimeout, IdleTimeout)
-[ ] ListenAndServe runs in a goroutine
+[ ] srv.Serve(ln) runs in a goroutine
 [ ] ErrServerClosed is handled correctly (not treated as fatal)
-[ ] OS signals (SIGINT, SIGTERM) are captured
+[ ] OS signals (SIGINT, SIGTERM) are captured; shell scripts use POSIX kill -TERM
 [ ] Shutdown uses context.WithTimeout (not infinite wait)
 [ ] Shutdown is used instead of Close
-[ ] Health endpoints exist (/livez, /readyz)
+[ ] Health endpoints exist (/livez, /readyz) and suppress 200 OK logs
+[ ] HTTP log levels route by status (5xx -> ERROR, 4xx -> WARN)
 [ ] Liveness probe does NOT check external dependencies
 [ ] Resources are cleaned up in reverse creation order
 [ ] sync.WaitGroup is used for background workers
 [ ] Hijacked connections (WebSocket) are handled manually if applicable
+[ ] All tests pass with race detector: go test -v -race ./...
 ```
 
 ---
@@ -205,7 +216,10 @@ see: [complete_server.go](./examples/complete_server.go)
 | Anti-Pattern | Why It's Wrong | Correct Approach |
 | :--- | :--- | :--- |
 | Mixing `Bootstrap` and `Run` in `main()` | Hard to test wiring without binding ports; couples init to serving | Separate `bootstrap() (*App, error)` from `app.Run(ctx) error` |
-| `ListenAndServe` in `main()` without goroutine | Blocks signal handling | Run in goroutine |
+| Blind `ListenAndServe()` in goroutine | Port conflicts fail late after starting workers and claiming readiness | Pre-bind synchronously with `net.Listen`, then `srv.Serve(ln)` in goroutine |
+| `ListenAndServe` in `main()` without goroutine | Blocks signal handling | Pre-bind + `srv.Serve(ln)` in goroutine |
+| Logging `200 OK` on health probes | Floods logs and inflates disk | Suppress `status < 400` probe logs; log `>= 400` as WARN/ERROR |
+| Using `kill -SIGTERM` in POSIX scripts | Fails with `Illegal option -S` under `/bin/sh` or Dash | Use `kill -TERM "$pid"` or `kill -15 "$pid"` |
 | Zero-value `http.Server{}` | No timeouts = resource exhaustion | Set all 4 timeouts |
 | Using `Close()` instead of `Shutdown()` | Drops in-flight requests | Use `Shutdown(ctx)` |
 | `Shutdown` without timeout context | Can hang forever | Use `context.WithTimeout` |

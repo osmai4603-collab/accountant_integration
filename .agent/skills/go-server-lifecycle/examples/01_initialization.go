@@ -1,8 +1,9 @@
 package lifecycle
 
 import (
-	"database/sql"
+	"context"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 )
@@ -44,51 +45,62 @@ func LoadConfig() (*Config, error) {
 	}, nil
 }
 
+// Dependency represents any infrastructure client (e.g. pgxpool, Redis, HTTP client)
+// without coupling the server lifecycle to a specific driver like database/sql.
+type Dependency interface {
+	io.Closer
+	Ping(ctx context.Context) error
+}
+
 // Dependencies holds all initialized dependencies.
 // Created in order, closed in REVERSE order during cleanup.
 type Dependencies struct {
-	Logger *slog.Logger
-	DB     *sql.DB
-	// Add more dependencies as needed:
-	// Cache  *redis.Client
-	// Queue  *amqp.Connection
+	Logger  *slog.Logger
+	Primary Dependency
+	// Add more driver-agnostic ports as needed:
+	// Cache  Dependency
+	// Queue  io.Closer
 }
 
-// InitDependencies creates all dependencies in the correct order.
-// If any critical dependency fails, return an error — do NOT start the server.
-func InitDependencies(cfg *Config) (*Dependencies, error) {
+// InitDependencies creates all dependencies in the correct order using the
+// provided connector function. If any critical dependency fails, return an
+// error — do NOT start the server.
+func InitDependencies(ctx context.Context, cfg *Config, connect func(context.Context, string) (Dependency, error)) (*Dependencies, error) {
 	// 1. Logger (first — everything else logs through it)
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{
 		Level: slog.LevelInfo,
 	}))
 
-	// 2. Database connection
-	db, err := sql.Open("postgres", cfg.DatabaseDSN)
-	if err != nil {
-		return nil, fmt.Errorf("failed to open database: %w", err)
-	}
-
-	// Verify the connection is alive
-	if err := db.Ping(); err != nil {
-		return nil, fmt.Errorf("failed to ping database: %w", err)
+	// 2. Primary dependency (e.g. pgxpool, gRPC/HTTP gateway, etc.)
+	var primary Dependency
+	if connect != nil {
+		dep, err := connect(ctx, cfg.DatabaseDSN)
+		if err != nil {
+			return nil, fmt.Errorf("failed to initialize primary dependency: %w", err)
+		}
+		if err := dep.Ping(ctx); err != nil {
+			_ = dep.Close()
+			return nil, fmt.Errorf("failed to ping primary dependency: %w", err)
+		}
+		primary = dep
 	}
 
 	logger.Info("all dependencies initialized successfully")
 
 	return &Dependencies{
-		Logger: logger,
-		DB:     db,
+		Logger:  logger,
+		Primary: primary,
 	}, nil
 }
 
 // Close releases all dependencies in REVERSE order of creation.
 func (d *Dependencies) Close() {
-	// Close in reverse: DB → Logger
-	if d.DB != nil {
-		if err := d.DB.Close(); err != nil {
-			d.Logger.Error("failed to close database", "error", err)
+	// Close in reverse: Primary → Logger
+	if d.Primary != nil {
+		if err := d.Primary.Close(); err != nil {
+			d.Logger.Error("failed to close primary dependency", "error", err)
 		} else {
-			d.Logger.Info("database connection closed")
+			d.Logger.Info("primary dependency closed")
 		}
 	}
 

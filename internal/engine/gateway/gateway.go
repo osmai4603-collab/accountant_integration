@@ -248,6 +248,11 @@ func buildJournalDraft(cmd EngineCommand, companyID types.CompanyID) (journal.Jo
 	if postingAt.IsZero() {
 		postingAt = cmd.EffectiveAt
 	}
+	entryIdentity := strings.Join([]string{
+		strings.TrimSpace(cmd.LedgerID), strings.TrimSpace(cmd.SourceSystem),
+		strings.TrimSpace(cmd.IdempotencyKey), strings.TrimSpace(cmd.EventID),
+	}, "\x00")
+	entryID := uuid.NewSHA1(uuid.UUID(companyID), []byte("accountant-integration:entry:"+entryIdentity))
 	lines := make([]journal.EntryLine, 0, len(cmd.Lines))
 	for i, l := range cmd.Lines {
 		curr := strings.TrimSpace(l.TransactionCurrency)
@@ -274,7 +279,7 @@ func buildJournalDraft(cmd EngineCommand, companyID types.CompanyID) (journal.Jo
 			return journal.JournalEntry{}, fmt.Errorf("gateway: line %d functional credit: %w", i, err)
 		}
 		lines = append(lines, journal.EntryLine{
-			ID:                  types.NewJournalEntryLineID(),
+			ID:                  types.JournalEntryLineID(uuid.NewSHA1(entryID, []byte(fmt.Sprintf("line:%d", i)))),
 			AccountID:           types.AccountID(l.AccountID),
 			PartnerID:           toID[types.PartnerID](l.PartnerID),
 			CostCenterID:        toID[types.CostCenterID](l.CostCenterID),
@@ -290,7 +295,7 @@ func buildJournalDraft(cmd EngineCommand, companyID types.CompanyID) (journal.Jo
 	}
 
 	return journal.JournalEntry{
-		ID:                  types.NewJournalEntryID(),
+		ID:                  types.JournalEntryID(entryID),
 		CompanyID:           companyID,
 		JournalID:           types.JournalID(cmd.JournalID),
 		Status:              journal.EntryDraft,

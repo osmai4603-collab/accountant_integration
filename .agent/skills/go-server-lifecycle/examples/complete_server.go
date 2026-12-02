@@ -2,11 +2,11 @@ package lifecycle
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -37,12 +37,14 @@ import (
 //   - https://pkg.go.dev/sync#WaitGroup
 // =============================================================================
 
+// ReadinessCheck verifies a critical dependency (e.g. pgxpool.Ping, cache, etc.).
+type ReadinessCheck func(ctx context.Context) error
+
 // App holds all bootstrapped dependencies and the configured HTTP server.
 // Constructed in bootstrap(); executed in Run(ctx).
 type App struct {
 	cfg     *config
 	logger  *slog.Logger
-	db      *sql.DB
 	health  *healthChecker
 	srv     *http.Server
 	wm      *workerManager
@@ -87,11 +89,22 @@ func bootstrap() (*App, error) {
 	// 1b. Load configuration.
 	cfg := loadConfig()
 
-	// 1c. Initialize dependencies (DB, cache, etc.)
-	// If this fails, return error immediately — never start a broken server.
-	db, err := initDB(cfg.DatabaseDSN)
+	// 1c. Initialize critical dependencies (e.g. pgxpool, Redis, external clients)
+	// via driver-agnostic ports/callbacks. If this fails, return error immediately —
+	// never start a broken server.
+	var cleanup []func()
+	readinessCheck, closeDep, err := initPrimaryDependency(cfg.DatabaseDSN)
 	if err != nil {
-		return nil, fmt.Errorf("initialize database: %w", err)
+		return nil, fmt.Errorf("initialize dependency: %w", err)
+	}
+	if closeDep != nil {
+		cleanup = append(cleanup, func() {
+			if err := closeDep(); err != nil {
+				logger.Error("failed to close primary dependency", "error", err)
+			} else {
+				logger.Info("primary dependency closed")
+			}
+		})
 	}
 	logger.Info("dependencies initialized")
 
@@ -100,7 +113,7 @@ func bootstrap() (*App, error) {
 	// ─────────────────────────────────────────────────────────────────────
 
 	// 2a. Create the health checker.
-	health := &healthChecker{db: db}
+	health := &healthChecker{check: readinessCheck}
 
 	// 2b. Create the router and register handlers.
 	mux := http.NewServeMux()
@@ -122,22 +135,9 @@ func bootstrap() (*App, error) {
 
 	wm := newWorkerManager(logger)
 
-	// Register cleanup hooks in creation order (executed in reverse).
-	var cleanup []func()
-	if db != nil {
-		cleanup = append(cleanup, func() {
-			if err := db.Close(); err != nil {
-				logger.Error("failed to close database", "error", err)
-			} else {
-				logger.Info("database connection closed")
-			}
-		})
-	}
-
 	return &App{
 		cfg:     cfg,
 		logger:  logger,
-		db:      db,
 		health:  health,
 		srv:     srv,
 		wm:      wm,
@@ -151,10 +151,20 @@ func bootstrap() (*App, error) {
 
 func (a *App) Run(ctx context.Context) error {
 	// ─────────────────────────────────────────────────────────────────────
-	// PHASE 3: Startup (Non-blocking)
+	// PHASE 3: Startup (Synchronous Pre-Binding + Non-blocking Serve)
 	// ─────────────────────────────────────────────────────────────────────
 
-	// 3a. Start background workers.
+	// 3a. Bind TCP listener synchronously first so port conflicts fail fast
+	// before launching background workers or claiming readiness.
+	ln, err := net.Listen("tcp", a.srv.Addr)
+	if err != nil {
+		for i := len(a.cleanup) - 1; i >= 0; i-- {
+			a.cleanup[i]()
+		}
+		return fmt.Errorf("bind %s: %w", a.srv.Addr, err)
+	}
+
+	// 3b. Start background workers only after listener binding succeeds.
 	a.wm.start("metrics-reporter", func(workerCtx context.Context) {
 		ticker := time.NewTicker(30 * time.Second)
 		defer ticker.Stop()
@@ -168,11 +178,11 @@ func (a *App) Run(ctx context.Context) error {
 		}
 	})
 
-	// 3b. Start the HTTP server in a goroutine.
+	// 3c. Start the HTTP server on the pre-bound listener in a goroutine.
 	serverErr := make(chan error, 1)
 	go func() {
-		a.logger.Info("server starting", "addr", a.srv.Addr)
-		if err := a.srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		a.logger.Info("server starting", "addr", ln.Addr().String())
+		if err := a.srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			serverErr <- err
 		}
 	}()
@@ -260,31 +270,33 @@ func loadConfig() *config {
 	}
 }
 
-func initDB(dsn string) (*sql.DB, error) {
+// initPrimaryDependency demonstrates initializing an infrastructure dependency
+// (such as pgxpool, Redis, or an internal store) without coupling to database/sql.
+func initPrimaryDependency(dsn string) (ReadinessCheck, func() error, error) {
 	if dsn == "" {
-		return nil, nil // No DB configured — skip
+		return nil, nil, nil // No dependency configured — skip
 	}
-	db, err := sql.Open("postgres", dsn)
-	if err != nil {
-		return nil, fmt.Errorf("open: %w", err)
+	// Replace with actual driver initialization, e.g. pgxpool.New(ctx, dsn).
+	check := func(ctx context.Context) error {
+		return nil
 	}
-	if err := db.Ping(); err != nil {
-		return nil, fmt.Errorf("ping: %w", err)
+	closer := func() error {
+		return nil
 	}
-	return db, nil
+	return check, closer, nil
 }
 
 // healthChecker manages liveness and readiness state.
 type healthChecker struct {
 	ready atomic.Bool
-	db    *sql.DB
+	check ReadinessCheck
 }
 
 func (h *healthChecker) markReady()    { h.ready.Store(true) }
 func (h *healthChecker) markNotReady() { h.ready.Store(false) }
 
 func (h *healthChecker) handleLiveness(w http.ResponseWriter, r *http.Request) {
-	// Liveness: ONLY check process health. NEVER check DB.
+	// Liveness: ONLY check process health. NEVER check dependencies.
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
 	json.NewEncoder(w).Encode(map[string]string{"status": "alive"})
@@ -300,12 +312,12 @@ func (h *healthChecker) handleReadiness(w http.ResponseWriter, r *http.Request) 
 	}
 
 	// Readiness: check critical dependencies.
-	if h.db != nil {
-		if err := h.db.PingContext(r.Context()); err != nil {
+	if h.check != nil {
+		if err := h.check(r.Context()); err != nil {
 			w.WriteHeader(http.StatusServiceUnavailable)
 			json.NewEncoder(w).Encode(map[string]string{
 				"status": "not_ready",
-				"reason": "database unreachable",
+				"reason": "critical dependency unreachable",
 			})
 			return
 		}
