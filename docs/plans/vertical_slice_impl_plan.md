@@ -44,6 +44,8 @@
 | `P4-03` | `P4` | معلقة | `P3` (معتمدة) | — | — |
 | `P4-04` | `P4` | معلقة | `P4-01`، `P4-02`، `P4-03` | — | — |
 
+> **ملاحظة `CHG-003`:** نُفذت مهام دورة حياة السرفر `L1`–`L4` خارج تسلسل `P2`/`P4` كبنية أساسية إلزامية، مع تقرير [ARD-L1-L4.md](../ard/ARD-L1-L4.md). لا تغيّر هذه المهام حالة أي مهمة من `P1`–`P4`.
+
 ---
 
 ## 3. الاعتماديات والتوازي
@@ -89,6 +91,9 @@
 | `P2-04` | `internal/orchestration/*`, `internal/persistence/postgres/lifecycle_store.go`, `cmd/worker/*` | `internal/engine/gateway/gateway.go`, `internal/contracts/*` | منسق التنفيذ |
 | `P3-01..03` | `tests/integration/*`, `tests/e2e/*` | أي ملف داخل `internal/*` (إلا كـ bugfix موثق) | منسق التنفيذ |
 | `P4-01..04` | `internal/reliability/*`, `internal/reconciliation/*`, `internal/security/*`, `cmd/admin/*` | `internal/contracts/*`, `internal/engine/gateway/*` | منسق التنفيذ |
+| `CHG-003` (`L1`–`L4`) | `internal/server/*`, `internal/config/config.go`, `cmd/api/*`, `cmd/admin/*`, `cmd/worker/*` (حدود دورة الحياة فقط) | `internal/contracts/*`, `internal/engine/gateway/*`, `go.mod` | منسق التنفيذ |
+
+> **`CHG-003`:** أُضيفت حزمة `internal/server` كمرجع وحيد لدورة حياة HTTP (مهلات، فحوص صحة، `Drain`، `Shutdown`، `Cleanup`). تُعد هذه الحزمة أساساً إلزامياً لمهام `P2-01` و`P2-04` و`P4-04`: يُمنع إعادة تعريف دورة الحياة داخل `cmd/*`، ويُكتفى بربط الموارد (`pgxpool`, `sdk.Engine`, `SDKGateway`) عبر `ReadinessCheck` وخطاطيف `Cleanup` بترتيب الإنشاء.
 
 ---
 
@@ -118,6 +123,7 @@
 | :---: | :---: | :--- | :--- | :---: | :---: |
 | `CHG-001` | 2026-12-02 | إنشاء الخطة الأولية مقسمة في `docs/plans/` استناداً إلى `execute-plan-lifecycle` و`execution-safety`. | يغطي المراحل `P1`–`P4` والمهام `P1-01`–`P4-04`. | معتمدة من المستخدم بطلب الخطة | مطبق |
 | `CHG-002` | 2026-12-02 | تغليف `Money` بحقول خاصة مع `MarshalJSON`/`UnmarshalJSON` حفاظاً على عقد JSON، وتوسيع `P1-03` ليضيف trigger انتقالات دورة الحياة وفق `TECH-CONC-01`. | `P1-01` يملك نقل تعريف `Money` فقط من `economic_event.go`؛ `P1-03` يكرر خريطة الانتقالات في SQL، ويجب مزامنتها مع Go واختبار up/down وكل الأزواج القانونية/المرفوضة. | معتمدة من المستخدم في جلسة التنفيذ | مطبق |
+| `CHG-003` | 2026-12-02 | تنفيذ دورة حياة السرفر القياسية (`L1`–`L4`) عبر حزمة `internal/server` مشتركة، وتوسيع `internal/config` بمهلات HTTP و`DrainDelay`، وربط `cmd/api` و`cmd/admin` و`cmd/worker` بها مع `WaitGroup` و`Cleanup` بترتيب عكسي. | لا يمس نطاق `P1`. يصبح `internal/server` أساساً إلزامياً لـ `P2-01` (ReadinessCheck لـ PostgreSQL) و`P2-04` (WaitGroup/Cleanup لموارد العامل) و`P4-04` (مسارات إدارية فوق نفس المكوّن). لا تغيير على `go.mod` أو `internal/contracts`. | معتمدة من المستخدم بطلب التنفيذ الكامل | مطبق |
 
 ---
 

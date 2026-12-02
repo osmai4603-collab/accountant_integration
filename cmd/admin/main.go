@@ -3,40 +3,40 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"os"
-	"os/signal"
-	"syscall"
-	"time"
 
 	"github.com/osmai4603-collab/accountant_integration/internal/config"
 	"github.com/osmai4603-collab/accountant_integration/internal/observability"
+	"github.com/osmai4603-collab/accountant_integration/internal/server"
 )
 
 // Control Plane entrypoint (§2.10): isolated from Data Plane (cmd/api) and
 // never imports accountant_engine/pkg/sdk directly.
 func main() {
+	if err := run(); err != nil {
+		observability.NewLogger("accountant-integration-admin", "error").
+			Error("Admin exited with error", "error", err)
+		os.Exit(1)
+	}
+}
+
+func run() error {
 	cfg, err := config.Load("accountant-integration-admin")
 	if err != nil {
-		panic(err)
+		return err
 	}
 	logger := observability.NewLogger(cfg.ServiceName, cfg.LogLevel)
 
+	// TODO(Control Plane): replace with integrationDB.Ping(ctx) once the
+	// pgxpool is initialized.
+	readinessCheck := func(context.Context) error { return nil }
+	health := server.NewHealthRegistry(cfg.ServiceName, readinessCheck)
+
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /admin/v1/health/live", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, map[string]string{
-			"status":  "live",
-			"service": cfg.ServiceName,
-		})
-	})
-	mux.HandleFunc("GET /admin/v1/health/ready", func(w http.ResponseWriter, r *http.Request) {
-		// TODO(Control Plane): Ping Integration PostgreSQL pool when persistence is wired.
-		writeJSON(w, http.StatusOK, map[string]string{
-			"status":  "ready",
-			"service": cfg.ServiceName,
-		})
-	})
+	health.Register(mux, "/livez", "/readyz", "/startupz")
+	health.Register(mux, "/admin/v1/health/live", "/admin/v1/health/ready", "")
+
 	mux.HandleFunc("GET /admin/v1/events", func(w http.ResponseWriter, r *http.Request) {
 		// TODO(Control Plane): Enforce RBAC/SoD + TenantScope (Anti-BOLA) before querying events.
 		writeJSON(w, http.StatusNotImplemented, map[string]string{
@@ -44,30 +44,16 @@ func main() {
 		})
 	})
 
-	srv := &http.Server{
-		Addr:              cfg.HTTPAddr,
-		Handler:           mux,
-		ReadHeaderTimeout: 5 * time.Second,
+	// Cleanup hooks are registered in creation order and executed in reverse.
+	// TODO(P4-04): register DB and audit sinks before this logger hook.
+	cleanup := []server.CleanupFunc{
+		func(context.Context) error {
+			logger.Info("Admin cleanup complete")
+			return nil
+		},
 	}
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-
-	go func() {
-		logger.Info("starting Admin Control Plane server", "addr", cfg.HTTPAddr, "env", cfg.AppEnv)
-		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			logger.Error("Admin HTTP server error", "error", err)
-			stop()
-		}
-	}()
-
-	<-ctx.Done()
-	logger.Info("shutting down Admin Control Plane server")
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), cfg.ShutdownGrace)
-	defer cancel()
-	if err := srv.Shutdown(shutdownCtx); err != nil {
-		logger.Error("Admin HTTP graceful shutdown failed", "error", err)
-	}
+	return server.RunHTTPServer(context.Background(), cfg, logger, mux, health, cleanup...)
 }
 
 func writeJSON(w http.ResponseWriter, status int, payload any) {

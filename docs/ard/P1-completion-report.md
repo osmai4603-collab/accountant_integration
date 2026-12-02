@@ -22,7 +22,7 @@
 | --- | --- |
 | اختبارات Money وFSM دون تخطٍ | `go test -v ./internal/contracts/... -count=1` — نجح، exit code `0`. |
 | عقود بلا imports داخلية أو محرك | `go list -f '{{.Imports}}' ./internal/contracts` — standard library و`shopspring/decimal` فقط. |
-| منع الأعداد العائمة في contracts | `rg '\bfloat(32|64)\b' internal/contracts` — لا نتائج. |
+| منع الأعداد العائمة في contracts | `rg '\bfloat(32 | 64)\b' internal/contracts` — لا نتائج. |
 | تطبيق migration up/down وتطابق EventStatus | PostgreSQL 18.6 محلياً؛ نجح backfill والتحقق من القيود والفهارس والتراجع. |
 | رفض كل انتقال FSM غير القانوني | اختُبر كل زوج من الحالات الـ11 في قاعدة البيانات: 121 زوجاً؛ المسموح وidempotent مرّ، والممنوع رُفض بـ `SQLSTATE 23514`. |
 | rollback دون إسقاط بيانات runtime | `down` رفض `ordering_key` تشغيلية مع بقاء schema والبيانات سليمة؛ وبعد تنظيف حالة الاختبار اكتمل التراجع واستعاد الفهرس السابق. |

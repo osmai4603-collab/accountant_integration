@@ -1,0 +1,177 @@
+package config
+
+import (
+	"strings"
+	"testing"
+	"time"
+)
+
+// clearLifecycleEnv removes every variable that Load reads so each test sees
+// deterministic defaults instead of the developer's shell environment.
+func clearLifecycleEnv(t *testing.T) {
+	t.Helper()
+	for _, key := range []string{
+		"APP_ENV",
+		"HTTP_ADDR",
+		"INTEGRATION_DB_DSN",
+		"ENGINE_DB_DSN",
+		"SHUTDOWN_GRACE_PERIOD",
+		"HTTP_READ_TIMEOUT",
+		"HTTP_READ_HEADER_TIMEOUT",
+		"HTTP_WRITE_TIMEOUT",
+		"HTTP_IDLE_TIMEOUT",
+		"DRAIN_DELAY",
+		"WORKER_HEALTH_ADDR",
+		"WORKER_POLL_INTERVAL",
+		"WORKER_BATCH_SIZE",
+		"LOG_LEVEL",
+	} {
+		t.Setenv(key, "")
+	}
+}
+
+func TestLoadDefaultsForLocal(t *testing.T) {
+	clearLifecycleEnv(t)
+
+	cfg, err := Load("test-service")
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+
+	if cfg.AppEnv != "local" {
+		t.Errorf("AppEnv = %q, want local", cfg.AppEnv)
+	}
+	if cfg.HTTPReadTimeout != 5*time.Second {
+		t.Errorf("HTTPReadTimeout = %s, want 5s", cfg.HTTPReadTimeout)
+	}
+	if cfg.HTTPReadHeaderTimeout != 2*time.Second {
+		t.Errorf("HTTPReadHeaderTimeout = %s, want 2s", cfg.HTTPReadHeaderTimeout)
+	}
+	if cfg.HTTPWriteTimeout != 10*time.Second {
+		t.Errorf("HTTPWriteTimeout = %s, want 10s", cfg.HTTPWriteTimeout)
+	}
+	if cfg.HTTPIdleTimeout != 120*time.Second {
+		t.Errorf("HTTPIdleTimeout = %s, want 120s", cfg.HTTPIdleTimeout)
+	}
+	if cfg.DrainDelay != 0 {
+		t.Errorf("DrainDelay = %s, want 0s for local", cfg.DrainDelay)
+	}
+	if cfg.WorkerHealthAddr != "" {
+		t.Errorf("WorkerHealthAddr = %q, want empty (disabled) by default", cfg.WorkerHealthAddr)
+	}
+}
+
+func TestLoadProductionDrainDefault(t *testing.T) {
+	clearLifecycleEnv(t)
+	t.Setenv("APP_ENV", "production")
+
+	cfg, err := Load("test-service")
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+	if cfg.DrainDelay != 5*time.Second {
+		t.Errorf("DrainDelay = %s, want 5s for production", cfg.DrainDelay)
+	}
+}
+
+func TestLoadExplicitTimeouts(t *testing.T) {
+	clearLifecycleEnv(t)
+	t.Setenv("APP_ENV", "production")
+	t.Setenv("HTTP_READ_TIMEOUT", "7s")
+	t.Setenv("HTTP_READ_HEADER_TIMEOUT", "3s")
+	t.Setenv("HTTP_WRITE_TIMEOUT", "12s")
+	t.Setenv("HTTP_IDLE_TIMEOUT", "90s")
+	t.Setenv("DRAIN_DELAY", "0s")
+
+	cfg, err := Load("test-service")
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+
+	if cfg.HTTPReadTimeout != 7*time.Second {
+		t.Errorf("HTTPReadTimeout = %s, want 7s", cfg.HTTPReadTimeout)
+	}
+	if cfg.HTTPReadHeaderTimeout != 3*time.Second {
+		t.Errorf("HTTPReadHeaderTimeout = %s, want 3s", cfg.HTTPReadHeaderTimeout)
+	}
+	if cfg.HTTPWriteTimeout != 12*time.Second {
+		t.Errorf("HTTPWriteTimeout = %s, want 12s", cfg.HTTPWriteTimeout)
+	}
+	if cfg.HTTPIdleTimeout != 90*time.Second {
+		t.Errorf("HTTPIdleTimeout = %s, want 90s", cfg.HTTPIdleTimeout)
+	}
+	if cfg.DrainDelay != 0 {
+		t.Errorf("DrainDelay = %s, want explicit 0s", cfg.DrainDelay)
+	}
+}
+
+func TestLoadWorkerHealthAddr(t *testing.T) {
+	clearLifecycleEnv(t)
+	t.Setenv("WORKER_HEALTH_ADDR", " :8081 ")
+
+	cfg, err := Load("test-service")
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+	if cfg.WorkerHealthAddr != ":8081" {
+		t.Errorf("WorkerHealthAddr = %q, want :8081", cfg.WorkerHealthAddr)
+	}
+}
+
+func TestLoadRejectsNegativeDurations(t *testing.T) {
+	tests := []struct {
+		name    string
+		key     string
+		value   string
+		wantErr string
+	}{
+		{name: "read timeout", key: "HTTP_READ_TIMEOUT", value: "-1s", wantErr: "HTTP_READ_TIMEOUT"},
+		{name: "read header timeout", key: "HTTP_READ_HEADER_TIMEOUT", value: "-1s", wantErr: "HTTP_READ_HEADER_TIMEOUT"},
+		{name: "write timeout", key: "HTTP_WRITE_TIMEOUT", value: "-1s", wantErr: "HTTP_WRITE_TIMEOUT"},
+		{name: "idle timeout", key: "HTTP_IDLE_TIMEOUT", value: "-1s", wantErr: "HTTP_IDLE_TIMEOUT"},
+		{name: "shutdown grace", key: "SHUTDOWN_GRACE_PERIOD", value: "-1s", wantErr: "SHUTDOWN_GRACE_PERIOD"},
+		{name: "drain delay", key: "DRAIN_DELAY", value: "-1s", wantErr: "DRAIN_DELAY"},
+		{name: "worker poll wait", key: "WORKER_POLL_INTERVAL", value: "-1s", wantErr: "WORKER_POLL_INTERVAL"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			clearLifecycleEnv(t)
+			t.Setenv(tt.key, tt.value)
+
+			_, err := Load("test-service")
+			if err == nil {
+				t.Fatalf("Load() error = nil, want error containing %q", tt.wantErr)
+			}
+			if !strings.Contains(err.Error(), tt.wantErr) {
+				t.Errorf("Load() error = %q, want it to mention %q", err, tt.wantErr)
+			}
+		})
+	}
+}
+
+func TestLoadRejectsZeroHTTPTimeouts(t *testing.T) {
+	clearLifecycleEnv(t)
+	t.Setenv("HTTP_READ_TIMEOUT", "0s")
+
+	_, err := Load("test-service")
+	if err == nil {
+		t.Fatal("Load() error = nil, want error for zero HTTP_READ_TIMEOUT")
+	}
+	if !strings.Contains(err.Error(), "HTTP_READ_TIMEOUT") {
+		t.Errorf("Load() error = %q, want it to mention HTTP_READ_TIMEOUT", err)
+	}
+}
+
+func TestLoadRejectsInvalidWorkerBatch(t *testing.T) {
+	clearLifecycleEnv(t)
+	t.Setenv("WORKER_BATCH_SIZE", "0")
+
+	_, err := Load("test-service")
+	if err == nil {
+		t.Fatal("Load() error = nil, want error for zero WORKER_BATCH_SIZE")
+	}
+	if !strings.Contains(err.Error(), "WORKER_BATCH_SIZE") {
+		t.Errorf("Load() error = %q, want it to mention WORKER_BATCH_SIZE", err)
+	}
+}

@@ -34,7 +34,7 @@
 | Money يرفض العملة غير المدعومة ويمنع خلط SAR وUSD | اختبار وحدة | `TestNewMoneyValidatesISO4217CurrencyAndPrecision` و`TestMoneyAddAndSubRequireMatchingCurrencies` | محقق |
 | دقة العملات ذات 0 و2 و3 منازل عشرية صحيحة | اختبار وحدة | حالات JPY/SAR/USD/EUR/KWD/BHD/OMR/JOD في `money_test.go` | محقق |
 | حقول Money خاصة مع JSON متوافق ومتحقق | اختبار وحدة | `TestMoneyJSONRoundTripPreservesContractAndValidatesInput`؛ اختبار `EconomicEvent` المتداخل | محقق |
-| حزمة contracts لا تستورد حزم المشروع الداخلية ولا تستخدم float | فحص ساكن | `go list -f '{{.Imports}}' ./internal/contracts` و`rg '\bfloat(32|64)\b' internal/contracts` | محقق |
+| حزمة contracts لا تستورد حزم المشروع الداخلية ولا تستخدم float | فحص ساكن | `go list -f '{{.Imports}}' ./internal/contracts` و`rg '\bfloat(32 | 64)\b' internal/contracts` | محقق |
 
 ## 4. الاختبارات والفحوصات
 

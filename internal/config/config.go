@@ -1,6 +1,7 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"strconv"
@@ -16,6 +17,22 @@ type Config struct {
 	IntegrationDSN string
 	EngineDSN      string
 	ShutdownGrace  time.Duration
+
+	// HTTP server network timeouts. They protect against slowloris and
+	// resource exhaustion; zero values would disable the corresponding limit.
+	HTTPReadTimeout       time.Duration
+	HTTPReadHeaderTimeout time.Duration
+	HTTPWriteTimeout      time.Duration
+	HTTPIdleTimeout       time.Duration
+
+	// DrainDelay is the pause between marking the process as not-ready and
+	// calling http.Server.Shutdown, giving load balancers time to stop routing.
+	DrainDelay time.Duration
+
+	// WorkerHealthAddr enables the optional worker health server. Empty means
+	// disabled, which avoids colliding with cmd/api's HTTP_ADDR locally.
+	WorkerHealthAddr string
+
 	WorkerPollWait time.Duration
 	WorkerBatch    int
 	LogLevel       string
@@ -23,22 +40,66 @@ type Config struct {
 
 // Load reads configuration from environment variables with safe development defaults.
 func Load(serviceName string) (Config, error) {
-	cfg := Config{
-		AppEnv:         envOrDefault("APP_ENV", "local"),
-		ServiceName:    serviceName,
-		HTTPAddr:       envOrDefault("HTTP_ADDR", ":8080"),
-		IntegrationDSN: os.Getenv("INTEGRATION_DB_DSN"),
-		EngineDSN:      os.Getenv("ENGINE_DB_DSN"),
-		ShutdownGrace:  durationOrDefault("SHUTDOWN_GRACE_PERIOD", 15*time.Second),
-		WorkerPollWait: durationOrDefault("WORKER_POLL_INTERVAL", 2*time.Second),
-		WorkerBatch:    intOrDefault("WORKER_BATCH_SIZE", 50),
-		LogLevel:       envOrDefault("LOG_LEVEL", "info"),
+	appEnv := envOrDefault("APP_ENV", "local")
+
+	// Local development and tests should not pay the production drain delay.
+	drainDefault := 5 * time.Second
+	if appEnv == "local" || appEnv == "test" {
+		drainDefault = 0
 	}
 
-	if cfg.WorkerBatch <= 0 {
-		return Config{}, fmt.Errorf("config: WORKER_BATCH_SIZE must be positive, got %d", cfg.WorkerBatch)
+	cfg := Config{
+		AppEnv:                appEnv,
+		ServiceName:           serviceName,
+		HTTPAddr:              envOrDefault("HTTP_ADDR", ":8080"),
+		IntegrationDSN:        os.Getenv("INTEGRATION_DB_DSN"),
+		EngineDSN:             os.Getenv("ENGINE_DB_DSN"),
+		ShutdownGrace:         durationOrDefault("SHUTDOWN_GRACE_PERIOD", 15*time.Second),
+		HTTPReadTimeout:       durationOrDefault("HTTP_READ_TIMEOUT", 5*time.Second),
+		HTTPReadHeaderTimeout: durationOrDefault("HTTP_READ_HEADER_TIMEOUT", 2*time.Second),
+		HTTPWriteTimeout:      durationOrDefault("HTTP_WRITE_TIMEOUT", 10*time.Second),
+		HTTPIdleTimeout:       durationOrDefault("HTTP_IDLE_TIMEOUT", 120*time.Second),
+		DrainDelay:            durationOrDefault("DRAIN_DELAY", drainDefault),
+		WorkerHealthAddr:      strings.TrimSpace(os.Getenv("WORKER_HEALTH_ADDR")),
+		WorkerPollWait:        durationOrDefault("WORKER_POLL_INTERVAL", 2*time.Second),
+		WorkerBatch:           intOrDefault("WORKER_BATCH_SIZE", 50),
+		LogLevel:              envOrDefault("LOG_LEVEL", "info"),
+	}
+
+	if err := validate(cfg); err != nil {
+		return Config{}, err
 	}
 	return cfg, nil
+}
+
+func validate(cfg Config) error {
+	var errs []error
+
+	positiveDurations := []struct {
+		name  string
+		value time.Duration
+	}{
+		{"SHUTDOWN_GRACE_PERIOD", cfg.ShutdownGrace},
+		{"HTTP_READ_TIMEOUT", cfg.HTTPReadTimeout},
+		{"HTTP_READ_HEADER_TIMEOUT", cfg.HTTPReadHeaderTimeout},
+		{"HTTP_WRITE_TIMEOUT", cfg.HTTPWriteTimeout},
+		{"HTTP_IDLE_TIMEOUT", cfg.HTTPIdleTimeout},
+		{"WORKER_POLL_INTERVAL", cfg.WorkerPollWait},
+	}
+	for _, d := range positiveDurations {
+		if d.value <= 0 {
+			errs = append(errs, fmt.Errorf("config: %s must be positive, got %s", d.name, d.value))
+		}
+	}
+
+	if cfg.DrainDelay < 0 {
+		errs = append(errs, fmt.Errorf("config: DRAIN_DELAY must not be negative, got %s", cfg.DrainDelay))
+	}
+	if cfg.WorkerBatch <= 0 {
+		errs = append(errs, fmt.Errorf("config: WORKER_BATCH_SIZE must be positive, got %d", cfg.WorkerBatch))
+	}
+
+	return errors.Join(errs...)
 }
 
 func envOrDefault(key, fallback string) string {
