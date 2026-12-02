@@ -9,6 +9,13 @@
 - [تحليل التكامل والمحرك المحاسبي](docs/analysis/INTEGRATION_AND_ENGINE_ANALYSIS_AR.md)
 - [تحليل المكونات بـ DDD (الاستراتيجي 100% + التكتيكي الانتقائي 20–30%)](docs/analysis/ddd-components/README.md)
 
+## حالة التنفيذ
+
+| المرحلة | الحالة | الدليل |
+| --- | --- | --- |
+| `P1` — العقود والمخطط | معتمدة بتاريخ 2026-12-02 | [تقرير إتمام المرحلة](docs/ard/P1-completion-report.md) |
+| `P2` — المسار العمودي MVP | معلقة؛ لم تبدأ | [الخطة الرئيسية](docs/plans/vertical_slice_impl_plan.md) |
+
 ## هيكل المشروع
 
 - `cmd/api`: خادم استقبال الأحداث (`Data Plane`) وواجهات الصحة والجاهزية.

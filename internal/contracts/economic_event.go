@@ -2,13 +2,6 @@ package contracts
 
 import "github.com/shopspring/decimal"
 
-// Money represents an exact monetary amount paired with an ISO-4217 currency code.
-// Floating-point types are strictly prohibited (§6.5).
-type Money struct {
-	Amount   decimal.Decimal `json:"amount"`
-	Currency string          `json:"currency"`
-}
-
 // PartyRef identifies a counterparty (customer, supplier, employee, etc.).
 type PartyRef struct {
 	Role string `json:"role"`
