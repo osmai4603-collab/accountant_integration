@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/osmai4603-collab/accountant_integration/internal/contracts"
+	"github.com/osmai4603-collab/accountant_integration/internal/engine/gateway"
 	"github.com/osmai4603-collab/accountant_integration/internal/orchestration"
 )
 
@@ -38,7 +39,7 @@ func (s *LifecycleStore) ClaimNext(ctx context.Context, workerID string, lease t
 	var status string
 	err = tx.QueryRow(ctx, `
 		SELECT q.event_id, q.raw_payload_bytes, q.envelope, q.payload_digest,
-		       COALESCE(q.ordering_key, ''), q.status, q.version, q.fencing_token, q.attempt_count
+		       COALESCE(q.ordering_key, ''), q.status, q.version, q.fencing_token, q.attempt_count, q.retry_attempt
 		FROM inbox_events AS q
 		WHERE (
 			q.status IN ('ACCEPTED', 'QUEUED')
@@ -57,7 +58,7 @@ func (s *LifecycleStore) ClaimNext(ctx context.Context, workerID string, lease t
 		LIMIT 1
 		FOR UPDATE OF q SKIP LOCKED`).Scan(
 		&item.Envelope.EventID, &item.RawPayload, &rawEnvelope, &item.PayloadDigest,
-		&item.OrderingKey, &status, &item.Version, &item.FencingToken, &item.AttemptCount)
+		&item.OrderingKey, &status, &item.Version, &item.FencingToken, &item.AttemptCount, &item.RetryAttempt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return orchestration.WorkItem{}, false, nil
 	}
@@ -85,11 +86,13 @@ func (s *LifecycleStore) ClaimNext(ctx context.Context, workerID string, lease t
 		SET status=CASE WHEN status IN ('QUEUED','RETRY_WAIT') THEN 'PROCESSING' ELSE status END,
 		    lease_owner=$2, lease_until=NOW()+($3 * INTERVAL '1 millisecond'),
 		    fencing_token=fencing_token+1, version=version+1,
-		    attempt_count=attempt_count+1, updated_at=NOW()
+	    attempt_count=attempt_count+1,
+	    retry_attempt=CASE WHEN status='RETRY_WAIT' THEN retry_attempt+1 WHEN status='QUEUED' THEN 0 ELSE retry_attempt END,
+	    updated_at=NOW()
 		WHERE event_id=$1 AND version=$4
-		RETURNING status, version, fencing_token, attempt_count`,
+		RETURNING status, version, fencing_token, attempt_count, retry_attempt`,
 		item.Envelope.EventID, workerID, lease.Milliseconds(), item.Version).
-		Scan(&claimedStatus, &item.Version, &item.FencingToken, &item.AttemptCount)
+		Scan(&claimedStatus, &item.Version, &item.FencingToken, &item.AttemptCount, &item.RetryAttempt)
 	if err != nil {
 		return orchestration.WorkItem{}, false, fmt.Errorf("postgres lifecycle: claim event: %w", err)
 	}
@@ -110,6 +113,9 @@ func (s *LifecycleStore) Transition(ctx context.Context, transition orchestratio
 	if err := contracts.ValidateTransition(transition.From, transition.To); err != nil {
 		return 0, err
 	}
+	if transition.To == contracts.StatusRetryWait && transition.NextRetryAt.IsZero() {
+		return 0, errors.New("postgres lifecycle: retry-wait transition requires next_retry_at")
+	}
 	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{})
 	if err != nil {
 		return 0, fmt.Errorf("postgres lifecycle: begin transition: %w", err)
@@ -122,10 +128,10 @@ func (s *LifecycleStore) Transition(ctx context.Context, transition orchestratio
 		SET status=$2, version=version+1, updated_at=NOW(),
 		    lease_owner=CASE WHEN $2='SUBMITTED' THEN lease_owner ELSE NULL END,
 		    lease_until=CASE WHEN $2='SUBMITTED' THEN lease_until ELSE NULL END,
-		    next_retry_at=CASE WHEN $2='RETRY_WAIT' THEN next_retry_at ELSE NULL END
+	    next_retry_at=CASE WHEN $2='RETRY_WAIT' THEN $6::timestamptz ELSE NULL::timestamptz END
 		WHERE event_id=$1 AND status=$3 AND version=$4 AND fencing_token=$5
 		RETURNING version`, transition.EventID, string(transition.To), string(transition.From),
-		transition.ExpectedVersion, transition.FencingToken).Scan(&version)
+		transition.ExpectedVersion, transition.FencingToken, transition.NextRetryAt).Scan(&version)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, orchestration.ErrStaleLease
 	}
@@ -140,10 +146,76 @@ func (s *LifecycleStore) Transition(ctx context.Context, transition orchestratio
 			return 0, err
 		}
 	}
+	if transition.To == contracts.StatusTerminalFailed || transition.To == contracts.StatusEngineRejected {
+		if err := s.recordDeadLetter(ctx, tx, transition); err != nil {
+			return 0, err
+		}
+	}
+	if transition.To == contracts.StatusPosted || transition.To == contracts.StatusTerminalFailed || transition.To == contracts.StatusEngineRejected {
+		if err := s.enqueueTerminalNotification(ctx, tx, transition); err != nil {
+			return 0, err
+		}
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return 0, fmt.Errorf("postgres lifecycle: commit transition: %w", err)
 	}
 	return version, nil
+}
+
+func (s *LifecycleStore) enqueueTerminalNotification(ctx context.Context, tx pgx.Tx, transition orchestration.EventTransition) error {
+	_, err := tx.Exec(ctx, `
+		INSERT INTO outbox_messages (
+			id, event_id, destination, payload, status, attempt_count,
+			next_retry_at, created_at, idempotency_key
+		)
+		SELECT $1, q.event_id, cs.notification_url,
+		       jsonb_build_object('event_id', q.event_id, 'event_type', q.event_type,
+		         'status', q.status, 'correlation_id', q.correlation_id,
+	         'occurred_at', q.occurred_at),
+		       'PENDING', 0, NOW(), NOW(), q.event_id || ':' || q.status
+		FROM inbox_events q
+		JOIN connected_systems cs ON cs.tenant_id=q.tenant_id
+		  AND cs.company_id=q.company_id AND cs.source_system=q.source_system
+		WHERE q.event_id=$2 AND cs.notification_url IS NOT NULL
+		ON CONFLICT (destination, idempotency_key) DO NOTHING`, uuid.NewString(), transition.EventID)
+	if err != nil {
+		return fmt.Errorf("postgres lifecycle: enqueue terminal notification: %w", err)
+	}
+	return nil
+}
+
+func (s *LifecycleStore) recordDeadLetter(ctx context.Context, tx pgx.Tx, transition orchestration.EventTransition) error {
+	if transition.FailureCode == "" {
+		return errors.New("postgres lifecycle: dead-letter transition requires a failure code")
+	}
+	failureClass := transition.FailureClass
+	if failureClass == "" {
+		failureClass = "unknown"
+	}
+	failureMessage := transition.FailureMessage
+	if failureMessage == "" {
+		failureMessage = transition.FailureCode
+	}
+	_, err := tx.Exec(ctx, `
+		INSERT INTO dead_letter_events (
+			id, event_id, reason, attempt_count, failure_class, failure_code,
+			failure_message, attempt_history, created_at
+		)
+		SELECT $1, $2, $3, $4, $5, $6, $7,
+		       COALESCE(jsonb_agg(jsonb_build_object(
+				'attempt_no', a.attempt_no, 'stage', a.stage, 'outcome', a.outcome,
+				'error_class', a.error_class, 'error_message', a.error_message,
+				'correlation_id', a.correlation_id, 'started_at', a.started_at,
+				'finished_at', a.finished_at
+		       ) ORDER BY a.attempt_no), '[]'::jsonb), NOW()
+		FROM event_processing_attempts a
+		WHERE a.event_id=$2`,
+		uuid.NewString(), transition.EventID, failureMessage, transition.AttemptCount,
+		failureClass, transition.FailureCode, failureMessage)
+	if err != nil {
+		return fmt.Errorf("postgres lifecycle: record dead letter: %w", err)
+	}
+	return nil
 }
 
 func (s *LifecycleStore) recordAttempt(ctx context.Context, tx pgx.Tx, transition orchestration.EventTransition) error {
@@ -176,8 +248,18 @@ func (s *LifecycleStore) recordAttempt(ctx context.Context, tx pgx.Tx, transitio
 }
 
 func (s *LifecycleStore) recordSubmission(ctx context.Context, tx pgx.Tx, transition orchestration.EventTransition) error {
-	var idempotencyKey string
-	if err := tx.QueryRow(ctx, `SELECT idempotency_key FROM inbox_events WHERE event_id=$1`, transition.EventID).Scan(&idempotencyKey); err != nil {
+	var idempotencyKey, currency string
+	var amount *string
+	if err := tx.QueryRow(ctx, `
+		SELECT q.idempotency_key,
+		       (SELECT n.canonical_event #>> '{totals,total,amount}'
+		        FROM normalization_records n WHERE n.event_id=q.event_id
+		        ORDER BY n.created_at DESC LIMIT 1),
+	       (SELECT n.canonical_event #>> '{currency}'
+	        FROM normalization_records n WHERE n.event_id=q.event_id
+	        ORDER BY n.created_at DESC LIMIT 1)
+		FROM inbox_events q WHERE q.event_id=$1`, transition.EventID).
+		Scan(&idempotencyKey, &amount, &currency); err != nil {
 		return fmt.Errorf("postgres lifecycle: load idempotency key: %w", err)
 	}
 	status := string(transition.To)
@@ -207,6 +289,11 @@ func (s *LifecycleStore) recordSubmission(ctx context.Context, tx pgx.Tx, transi
 		if result.FailureClass != "" {
 			failureClass = result.FailureClass
 		}
+		if result.Status == gateway.StatusPosted && result.Amount.IsPositive() && result.Currency != "" {
+			engineAmount := result.Amount.String()
+			amount = &engineAmount
+			currency = result.Currency
+		}
 		response["failure_code"] = result.FailureCode
 		response["message"] = result.Message
 	}
@@ -217,12 +304,34 @@ func (s *LifecycleStore) recordSubmission(ctx context.Context, tx pgx.Tx, transi
 	_, err = tx.Exec(ctx, `
 		INSERT INTO engine_submissions (
 			id, event_id, idempotency_key, engine_entry_id, entry_number,
-			status, failure_class, response_summary, submitted_at, updated_at
-		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,NOW(),NOW())`,
+			status, failure_class, response_summary, amount, currency, submitted_at, updated_at
+		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,$10,NOW(),NOW())`,
 		uuid.NewString(), transition.EventID, idempotencyKey, entryID, entryNumber,
-		status, failureClass, string(encoded))
+		status, failureClass, string(encoded), amount, nullableText(currency))
 	if err != nil {
 		return fmt.Errorf("postgres lifecycle: record engine submission: %w", err)
+	}
+	return nil
+}
+
+func (s *LifecycleStore) SaveCanonicalEvent(ctx context.Context, event contracts.EconomicEvent, validationOK bool, validationErrors []byte) error {
+	if s == nil || s.pool == nil || event.Envelope.EventID == "" {
+		return errors.New("postgres lifecycle: store and canonical event ID are required")
+	}
+	canonical, err := json.Marshal(event)
+	if err != nil {
+		return fmt.Errorf("postgres lifecycle: encode canonical event: %w", err)
+	}
+	if len(validationErrors) == 0 {
+		validationErrors = []byte("[]")
+	}
+	_, err = s.pool.Exec(ctx, `
+		INSERT INTO normalization_records (id, event_id, schema_version, validation_ok, canonical_event, errors, created_at)
+		VALUES ($1,$2,$3,$4,$5::jsonb,$6::jsonb,NOW())`,
+		uuid.NewString(), event.Envelope.EventID, event.Envelope.SchemaVersion,
+		validationOK, string(canonical), string(validationErrors))
+	if err != nil {
+		return fmt.Errorf("postgres lifecycle: persist canonical event: %w", err)
 	}
 	return nil
 }

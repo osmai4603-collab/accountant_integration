@@ -11,12 +11,14 @@ import (
 
 // Config holds runtime configuration for both API and Worker processes.
 type Config struct {
-	AppEnv         string
-	ServiceName    string
-	HTTPAddr       string
-	IntegrationDSN string
-	EngineDSN      string
-	ShutdownGrace  time.Duration
+	AppEnv               string
+	ServiceName          string
+	HTTPAddr             string
+	IntegrationDSN       string
+	EngineDSN            string
+	AdminTokenHMACSecret string
+	OutboxHMACSecret     string
+	ShutdownGrace        time.Duration
 
 	// HTTP server network timeouts. They protect against slowloris and
 	// resource exhaustion; zero values would disable the corresponding limit.
@@ -54,6 +56,8 @@ func Load(serviceName string) (Config, error) {
 		HTTPAddr:              envOrDefault("HTTP_ADDR", ":8080"),
 		IntegrationDSN:        os.Getenv("INTEGRATION_DB_DSN"),
 		EngineDSN:             os.Getenv("ENGINE_DB_DSN"),
+		AdminTokenHMACSecret:  os.Getenv("ADMIN_TOKEN_HMAC_SECRET"),
+		OutboxHMACSecret:      os.Getenv("OUTBOX_HMAC_SECRET"),
 		ShutdownGrace:         durationOrDefault("SHUTDOWN_GRACE_PERIOD", 15*time.Second),
 		HTTPReadTimeout:       durationOrDefault("HTTP_READ_TIMEOUT", 5*time.Second),
 		HTTPReadHeaderTimeout: durationOrDefault("HTTP_READ_HEADER_TIMEOUT", 2*time.Second),

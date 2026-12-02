@@ -20,9 +20,9 @@ func NewLogger(serviceName, levelStr string) *slog.Logger {
 		level = slog.LevelInfo
 	}
 
-	handler := slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{
+	handler := newRedactingHandler(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{
 		Level: level,
-	})
+	}))
 
 	return slog.New(handler).With("service", serviceName)
 }

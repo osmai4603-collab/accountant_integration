@@ -3,17 +3,20 @@ package testsupport
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/osmai4603-collab/accountant_integration/internal/connectors"
 	"github.com/osmai4603-collab/accountant_integration/internal/contracts"
@@ -328,6 +331,11 @@ func (f *SaleFixture) seedIntegrationMapping(ctx context.Context) error {
 
 func newIntegrationPool(t *testing.T, ctx context.Context, dsn string) *pgxpool.Pool {
 	t.Helper()
+	releaseSchemaDDL, err := AcquireSchemaDDL(ctx, dsn)
+	if err != nil {
+		t.Fatalf("lock integration schema migrations: %v", err)
+	}
+	defer releaseSchemaDDL()
 	admin, err := pgxpool.New(ctx, dsn)
 	if err != nil {
 		t.Fatalf("connect to integration PostgreSQL: %v", err)
@@ -349,7 +357,7 @@ func newIntegrationPool(t *testing.T, ctx context.Context, dsn string) *pgxpool.
 		dropSchema(t, admin, schema)
 		t.Fatalf("connect isolated integration schema: %v", err)
 	}
-	for _, name := range []string{"000001_init_integration_core.up.sql", "000002_align_lifecycle_and_idempotency.up.sql"} {
+	for _, name := range []string{"000001_init_integration_core.up.sql", "000002_align_lifecycle_and_idempotency.up.sql", "000003_p4_reliability_governance.up.sql"} {
 		migration, err := os.ReadFile(filepath.Join(repoRoot(), "migrations", name))
 		if err != nil {
 			pool.Close()
@@ -364,18 +372,18 @@ func newIntegrationPool(t *testing.T, ctx context.Context, dsn string) *pgxpool.
 	}
 	t.Cleanup(func() {
 		pool.Close()
-		cleanupCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		if _, err := admin.Exec(cleanupCtx, `DROP SCHEMA "`+schema+`" CASCADE`); err != nil {
-			t.Errorf("drop isolated integration schema: %v", err)
-		}
-		admin.Close()
+		dropSchema(t, admin, schema)
 	})
 	return pool
 }
 
 func newEngineStorage(t *testing.T, ctx context.Context, dsn string) (*pgxpool.Pool, *enginepostgres.Adapter) {
 	t.Helper()
+	releaseSchemaDDL, err := AcquireSchemaDDL(ctx, dsn)
+	if err != nil {
+		t.Fatalf("lock engine schema migrations: %v", err)
+	}
+	defer releaseSchemaDDL()
 	admin, err := pgxpool.New(ctx, dsn)
 	if err != nil {
 		t.Fatalf("connect to engine PostgreSQL: %v", err)
@@ -404,21 +412,59 @@ func newEngineStorage(t *testing.T, ctx context.Context, dsn string) (*pgxpool.P
 	storage := enginepostgres.NewWithPool(pool)
 	t.Cleanup(func() {
 		storage.Close()
-		cleanupCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		if _, err := admin.Exec(cleanupCtx, `DROP SCHEMA "`+schema+`" CASCADE`); err != nil {
-			t.Errorf("drop isolated engine schema: %v", err)
-		}
-		admin.Close()
+		dropSchema(t, admin, schema)
 	})
 	return pool, storage
+}
+
+// AcquireSchemaDDL serializes test schema creation and migrations that touch
+// database-wide PostgreSQL objects such as extensions and operator classes.
+// The lock is advisory and is released by the returned function.
+func AcquireSchemaDDL(ctx context.Context, dsn string) (func(), error) {
+	pool, err := pgxpool.New(ctx, dsn)
+	if err != nil {
+		return nil, fmt.Errorf("open schema lock connection: %w", err)
+	}
+	connection, err := pool.Acquire(ctx)
+	if err != nil {
+		pool.Close()
+		return nil, fmt.Errorf("acquire schema lock connection: %w", err)
+	}
+	if _, err := connection.Exec(ctx, `SELECT pg_advisory_lock(hashtextextended('accountant-integration:test-schema-ddl',0))`); err != nil {
+		connection.Release()
+		pool.Close()
+		return nil, fmt.Errorf("acquire schema DDL advisory lock: %w", err)
+	}
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			releaseCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			_, _ = connection.Exec(releaseCtx, `SELECT pg_advisory_unlock(hashtextextended('accountant-integration:test-schema-ddl',0))`)
+			connection.Release()
+			pool.Close()
+		})
+	}, nil
 }
 
 func dropSchema(t *testing.T, admin *pgxpool.Pool, schema string) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	if _, err := admin.Exec(ctx, `DROP SCHEMA "`+schema+`" CASCADE`); err != nil {
+	var err error
+	for attempt := 0; attempt < 4; attempt++ {
+		_, err = admin.Exec(ctx, `DROP SCHEMA "`+schema+`" CASCADE`)
+		if err == nil {
+			admin.Close()
+			return
+		}
+		var postgresErr *pgconn.PgError
+		if !errors.As(err, &postgresErr) || postgresErr.Code != "40P01" || attempt == 3 {
+			break
+		}
+		time.Sleep(time.Duration(attempt+1) * 50 * time.Millisecond)
+	}
+	if err != nil {
 		t.Errorf("drop isolated schema: %v", err)
 	}
 	admin.Close()

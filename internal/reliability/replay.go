@@ -1,0 +1,87 @@
+package reliability
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/google/uuid"
+	"github.com/osmai4603-collab/accountant_integration/internal/contracts"
+	"github.com/osmai4603-collab/accountant_integration/internal/engine/gateway"
+)
+
+var (
+	ErrReplayNotAllowed     = errors.New("reliability: event is not eligible for replay")
+	ErrReplayInProgress     = errors.New("reliability: engine submission is still in progress")
+	ErrReplayUnknownStatus  = errors.New("reliability: engine status could not be confirmed")
+	ErrReplayTargetNotFound = errors.New("reliability: scoped replay target not found")
+)
+
+type ReplayTarget struct {
+	EventID        string
+	TenantID       string
+	CompanyID      uuid.UUID
+	SourceSystem   string
+	IdempotencyKey string
+	Status         contracts.EventStatus
+	Version        int64
+	FencingToken   int64
+}
+
+type ReplayStore interface {
+	LoadReplayTarget(context.Context, string, uuid.UUID, string) (ReplayTarget, error)
+	MarkReplayPosted(context.Context, ReplayTarget, gateway.EngineResult) error
+	QueueReplay(context.Context, ReplayTarget, bool) error
+}
+
+type EngineStatusReader interface {
+	GetStatus(context.Context, uuid.UUID, string, string) (gateway.EngineResult, error)
+}
+
+type ReplayService struct {
+	store  ReplayStore
+	engine EngineStatusReader
+}
+
+func NewReplayService(store ReplayStore, engine EngineStatusReader) (*ReplayService, error) {
+	if store == nil || engine == nil {
+		return nil, errors.New("reliability: replay store and engine status reader are required")
+	}
+	return &ReplayService{store: store, engine: engine}, nil
+}
+
+func (s *ReplayService) Replay(ctx context.Context, tenantID string, companyID uuid.UUID, eventID string) error {
+	if strings.TrimSpace(tenantID) == "" || companyID == uuid.Nil || strings.TrimSpace(eventID) == "" {
+		return ErrReplayNotAllowed
+	}
+	target, err := s.store.LoadReplayTarget(ctx, tenantID, companyID, eventID)
+	if err != nil {
+		return err
+	}
+	if target.Status != contracts.StatusTerminalFailed && target.Status != contracts.StatusEngineRejected && target.Status != contracts.StatusReconciliationRequired {
+		return ErrReplayNotAllowed
+	}
+	result, err := s.engine.GetStatus(ctx, companyID, target.SourceSystem, target.IdempotencyKey)
+	if err != nil && !errors.Is(err, gateway.ErrStatusNotFound) {
+		return fmt.Errorf("reliability: check engine status before replay: %w", err)
+	}
+	if err == nil {
+		switch result.Status {
+		case gateway.StatusPosted:
+			return s.store.MarkReplayPosted(ctx, target, result)
+		case gateway.StatusInProgress:
+			return ErrReplayInProgress
+		case gateway.StatusRetryableFailure, gateway.StatusEngineRejected:
+			// A human-authorized replay may follow a confirmed failure. The
+			// repository rotates the key for a known permanent rejection.
+		default:
+			return ErrReplayUnknownStatus
+		}
+	}
+	rotateKey := err == nil && result.Status == gateway.StatusEngineRejected
+	if target.Status == contracts.StatusReconciliationRequired && err == nil && result.Status != gateway.StatusRetryableFailure {
+		return ErrReplayUnknownStatus
+	}
+	return s.store.QueueReplay(ctx, target, rotateKey)
+}

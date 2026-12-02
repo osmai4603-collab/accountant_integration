@@ -1,0 +1,383 @@
+package admin
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/osmai4603-collab/accountant_integration/internal/reconciliation"
+	"github.com/osmai4603-collab/accountant_integration/internal/reliability"
+	"github.com/osmai4603-collab/accountant_integration/internal/security"
+)
+
+type EventSummary struct {
+	EventID       string    `json:"event_id"`
+	EventType     string    `json:"event_type"`
+	Status        string    `json:"status"`
+	CorrelationID string    `json:"correlation_id"`
+	ReceivedAt    time.Time `json:"received_at"`
+}
+
+type EventStore interface {
+	ListEvents(context.Context, string, uuid.UUID, string, int) ([]EventSummary, error)
+	GetEvent(context.Context, string, uuid.UUID, string) (EventSummary, error)
+}
+
+type ReplayRunner interface {
+	Replay(context.Context, string, uuid.UUID, string) error
+}
+
+type ReconciliationRunner interface {
+	Run(context.Context, reconciliation.RunRequest) (reconciliation.Run, error)
+}
+
+type DiscrepancyResolver interface {
+	ResolveDiscrepancy(context.Context, string, uuid.UUID, uuid.UUID, string, string, string) error
+}
+
+type Dependencies struct {
+	Events         EventStore
+	Replay         ReplayRunner
+	Reconciliation ReconciliationRunner
+	Discrepancies  DiscrepancyResolver
+	Audit          security.AuditLogStore
+	Verifier       *security.Verifier
+}
+
+type Handler struct {
+	deps       Dependencies
+	authorizer security.Authorizer
+	tenant     security.TenantGuard
+}
+
+func NewHandler(deps Dependencies) (*Handler, error) {
+	if deps.Events == nil || deps.Replay == nil || deps.Reconciliation == nil || deps.Discrepancies == nil || deps.Audit == nil || deps.Verifier == nil {
+		return nil, errors.New("admin: event, replay, reconciliation, discrepancy, audit, and token services are required")
+	}
+	return &Handler{deps: deps}, nil
+}
+
+func (h *Handler) Register(mux *http.ServeMux) {
+	mux.Handle("GET /admin/v1/events", h.deps.Verifier.Middleware(http.HandlerFunc(h.listEvents)))
+	mux.Handle("POST /admin/v1/events/{id}/replay", h.deps.Verifier.Middleware(http.HandlerFunc(h.replay)))
+	mux.Handle("POST /admin/v1/reconciliation/runs", h.deps.Verifier.Middleware(http.HandlerFunc(h.createReconciliation)))
+	mux.Handle("POST /admin/v1/reconciliation/items/{id}/resolve", h.deps.Verifier.Middleware(http.HandlerFunc(h.resolveDiscrepancy)))
+}
+
+func (h *Handler) listEvents(w http.ResponseWriter, r *http.Request) {
+	principal, ok := principal(w, r)
+	if !ok {
+		return
+	}
+	if err := h.authorizer.Require(principal, security.RoleReadOnlyAudit, security.RoleReplayOperator, security.RoleConfigAdmin); err != nil {
+		if !h.auditDenied(w, r, principal, "EVENTS_LISTED", "company") {
+			return
+		}
+		allowed(w, err)
+		return
+	}
+	companyID, ok := h.companyScope(w, r, principal, "EVENTS_LISTED")
+	if !ok {
+		return
+	}
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	status := strings.TrimSpace(r.URL.Query().Get("status"))
+	if !audit(w, r, h.deps.Audit, principal, companyID, "EVENTS_LISTED", "company", companyID.String(), "", map[string]string{"status": status}) {
+		return
+	}
+	events, err := h.deps.Events.ListEvents(r.Context(), principal.TenantID, companyID, status, limit)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "ADMIN_QUERY_FAILED")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"events": events})
+}
+
+func (h *Handler) replay(w http.ResponseWriter, r *http.Request) {
+	principal, ok := principal(w, r)
+	if !ok {
+		return
+	}
+	if err := h.authorizer.Require(principal, security.RoleReplayOperator); err != nil {
+		if !h.auditDenied(w, r, principal, "EVENT_REPLAY_REQUESTED", r.PathValue("id")) {
+			return
+		}
+		allowed(w, err)
+		return
+	}
+	companyID, ok := h.companyScope(w, r, principal, "EVENT_REPLAY_REQUESTED")
+	if !ok {
+		return
+	}
+	var body struct {
+		Reason string `json:"reason"`
+	}
+	if !decode(w, r, &body) {
+		return
+	}
+	if strings.TrimSpace(body.Reason) == "" {
+		writeError(w, http.StatusBadRequest, "REASON_REQUIRED")
+		return
+	}
+	eventID := strings.TrimSpace(r.PathValue("id"))
+	event, err := h.deps.Events.GetEvent(r.Context(), principal.TenantID, companyID, eventID)
+	if err != nil {
+		writeError(w, http.StatusNotFound, "EVENT_NOT_FOUND")
+		return
+	}
+	before, _ := json.Marshal(map[string]string{"status": event.Status})
+	if !audit(w, r, h.deps.Audit, principal, companyID, "EVENT_REPLAY_REQUESTED", "event", eventID,
+		body.Reason, map[string]string{"event_id": eventID, "status": event.Status}, before, nil) {
+		return
+	}
+	if err := h.deps.Replay.Replay(r.Context(), principal.TenantID, companyID, eventID); err != nil {
+		switch {
+		case errors.Is(err, reliability.ErrReplayTargetNotFound):
+			writeError(w, http.StatusNotFound, "EVENT_NOT_FOUND")
+		case errors.Is(err, reliability.ErrReplayNotAllowed), errors.Is(err, reliability.ErrReplayInProgress), errors.Is(err, reliability.ErrReplayUnknownStatus):
+			writeError(w, http.StatusConflict, "REPLAY_NOT_AVAILABLE")
+		default:
+			writeError(w, http.StatusServiceUnavailable, "REPLAY_FAILED")
+		}
+		return
+	}
+	writeJSON(w, http.StatusAccepted, map[string]string{"event_id": eventID, "status": "replay_accepted"})
+}
+
+func (h *Handler) createReconciliation(w http.ResponseWriter, r *http.Request) {
+	principal, ok := principal(w, r)
+	if !ok {
+		return
+	}
+	if err := h.authorizer.Require(principal, security.RoleConfigAdmin); err != nil {
+		if !h.auditDenied(w, r, principal, "RECONCILIATION_RUN_REQUESTED", "reconciliation_run") {
+			return
+		}
+		allowed(w, err)
+		return
+	}
+	var body struct {
+		CompanyID    uuid.UUID                     `json:"company_id"`
+		SourceSystem string                        `json:"source_system"`
+		LedgerID     string                        `json:"ledger_id"`
+		PeriodStart  time.Time                     `json:"period_start"`
+		PeriodEnd    time.Time                     `json:"period_end"`
+		Currency     string                        `json:"currency"`
+		Source       []reconciliation.SourceRecord `json:"source"`
+	}
+	if !decode(w, r, &body) {
+		return
+	}
+	if err := h.tenant.RequireCompany(principal, principal.TenantID, body.CompanyID); err != nil {
+		if !h.auditDenied(w, r, principal, "RECONCILIATION_RUN_REQUESTED", body.CompanyID.String()) {
+			return
+		}
+		allowed(w, err)
+		return
+	}
+	runID := uuid.New()
+	request := reconciliation.RunRequest{RunID: runID, TenantID: principal.TenantID,
+		CompanyID: body.CompanyID, SourceSystem: body.SourceSystem, LedgerID: body.LedgerID,
+		PeriodStart: body.PeriodStart, PeriodEnd: body.PeriodEnd, Currency: body.Currency, Source: body.Source}
+	if err := request.Validate(); err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_RECONCILIATION_REQUEST")
+		return
+	}
+	if !audit(w, r, h.deps.Audit, principal, body.CompanyID, "RECONCILIATION_RUN_REQUESTED", "reconciliation_run", runID.String(), "",
+		map[string]string{"run_id": runID.String(), "result": "requested"}) {
+		return
+	}
+	run, err := h.deps.Reconciliation.Run(r.Context(), request)
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "RECONCILIATION_FAILED")
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{
+		"run_id": run.ID, "source_count": run.SourceCount,
+		"integration_count": run.IntegrationCount, "posted_count": run.PostedCount,
+		"discrepancies": run.Discrepancies,
+	})
+}
+
+func (h *Handler) resolveDiscrepancy(w http.ResponseWriter, r *http.Request) {
+	principal, ok := principal(w, r)
+	if !ok {
+		return
+	}
+	if err := h.authorizer.Require(principal, security.RoleConfigAdmin); err != nil {
+		if !h.auditDenied(w, r, principal, "DISCREPANCY_RESOLUTION_REQUESTED", r.PathValue("id")) {
+			return
+		}
+		allowed(w, err)
+		return
+	}
+	companyID, ok := h.companyScope(w, r, principal, "DISCREPANCY_RESOLUTION_REQUESTED")
+	if !ok {
+		return
+	}
+	itemID, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_ITEM_ID")
+		return
+	}
+	var body struct {
+		Reason   string `json:"reason"`
+		Evidence string `json:"evidence_reference"`
+	}
+	if !decode(w, r, &body) {
+		return
+	}
+	if err := (reconciliation.RunRequest{}).ValidateResolution(principal.ActorID, body.Reason, body.Evidence); err != nil {
+		writeError(w, http.StatusBadRequest, "RESOLUTION_EVIDENCE_REQUIRED")
+		return
+	}
+	if !audit(w, r, h.deps.Audit, principal, companyID, "DISCREPANCY_RESOLUTION_REQUESTED", "reconciliation_item", itemID.String(),
+		body.Reason, map[string]string{"item_id": itemID.String()}) {
+		return
+	}
+	if err := h.deps.Discrepancies.ResolveDiscrepancy(r.Context(), principal.TenantID, companyID, itemID, principal.ActorID, body.Reason, body.Evidence); err != nil {
+		if errors.Is(err, reconciliation.ErrDiscrepancyNotFound) {
+			writeError(w, http.StatusNotFound, "DISCREPANCY_NOT_FOUND")
+		} else {
+			writeError(w, http.StatusServiceUnavailable, "DISCREPANCY_RESOLUTION_FAILED")
+		}
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"item_id": itemID.String(), "status": "resolved"})
+}
+
+func principal(w http.ResponseWriter, r *http.Request) (security.ActorPrincipal, bool) {
+	value, ok := security.PrincipalFromContext(r.Context())
+	if !ok {
+		writeError(w, http.StatusUnauthorized, "UNAUTHENTICATED")
+		return security.ActorPrincipal{}, false
+	}
+	return value, true
+}
+
+func (h *Handler) companyScope(w http.ResponseWriter, r *http.Request, principal security.ActorPrincipal, action string) (uuid.UUID, bool) {
+	companyID, err := uuid.Parse(strings.TrimSpace(r.URL.Query().Get("company_id")))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "COMPANY_SCOPE_REQUIRED")
+		return uuid.Nil, false
+	}
+	if err := h.tenant.RequireCompany(principal, principal.TenantID, companyID); err != nil {
+		if !h.auditDenied(w, r, principal, action, companyID.String()) {
+			return uuid.Nil, false
+		}
+		writeError(w, http.StatusForbidden, "FORBIDDEN")
+		return uuid.Nil, false
+	}
+	return companyID, true
+}
+
+func (h *Handler) auditDenied(w http.ResponseWriter, r *http.Request, principal security.ActorPrincipal, action, requestedTarget string) bool {
+	role := security.Role("unknown")
+	if len(principal.Roles) > 0 {
+		role = principal.Roles[0]
+	}
+	targetID := strings.TrimSpace(requestedTarget)
+	if targetID == "" || len(targetID) > 120 {
+		targetID = "unscoped"
+	}
+	if err := h.deps.Audit.Append(r.Context(), security.AuditRecord{
+		ID: uuid.New(), ActorID: principal.ActorID, ActorRole: role,
+		TenantID: principal.TenantID, Action: "AUTHORIZATION_DENIED",
+		TargetType: "admin_action", TargetID: action + ":" + targetID,
+		Reason: "role or tenant scope denied", CorrelationID: correlationID(r),
+		Details: map[string]string{"result": "denied"}, OccurredAt: time.Now().UTC(),
+	}); err != nil {
+		writeError(w, http.StatusServiceUnavailable, "AUDIT_UNAVAILABLE")
+		return false
+	}
+	return true
+}
+
+func allowed(w http.ResponseWriter, err error) bool {
+	if err == nil {
+		return true
+	}
+	if errors.Is(err, security.ErrForbidden) {
+		writeError(w, http.StatusForbidden, "FORBIDDEN")
+	} else {
+		writeError(w, http.StatusUnauthorized, "UNAUTHENTICATED")
+	}
+	return false
+}
+
+func audit(w http.ResponseWriter, r *http.Request, store security.AuditLogStore, principal security.ActorPrincipal,
+	companyID uuid.UUID, action, targetType, targetID, reason string, details map[string]string,
+	states ...json.RawMessage) bool {
+	var before, after json.RawMessage
+	if len(states) > 0 {
+		before = states[0]
+	}
+	if len(states) > 1 {
+		after = states[1]
+	}
+	role := security.Role("unknown")
+	if len(principal.Roles) > 0 {
+		role = principal.Roles[0]
+	}
+	reason = security.LogRedactor{}.Redact(strings.TrimSpace(reason))
+	if len(reason) > 500 {
+		reason = reason[:500]
+	}
+	record := security.AuditRecord{ID: uuid.New(), ActorID: principal.ActorID, ActorRole: role,
+		TenantID: principal.TenantID, CompanyID: &companyID, Action: action,
+		TargetType: targetType, TargetID: targetID, Reason: reason,
+		CorrelationID: correlationID(r), BeforeState: before, AfterState: after,
+		Details: security.SafeAuditDetails(details), OccurredAt: time.Now().UTC()}
+	if err := store.Append(r.Context(), record); err != nil {
+		writeError(w, http.StatusServiceUnavailable, "AUDIT_UNAVAILABLE")
+		return false
+	}
+	return true
+}
+
+func correlationID(r *http.Request) string {
+	value := strings.TrimSpace(r.Header.Get("X-Correlation-ID"))
+	if len(value) > 100 {
+		return uuid.NewString()
+	}
+	for _, char := range value {
+		if !((char >= 'a' && char <= 'z') || (char >= 'A' && char <= 'Z') || (char >= '0' && char <= '9') || char == '-' || char == '_') {
+			return uuid.NewString()
+		}
+	}
+	if value == "" {
+		return uuid.NewString()
+	}
+	return value
+}
+
+func decode(w http.ResponseWriter, r *http.Request, target any) bool {
+	decoder := json.NewDecoder(io.LimitReader(r.Body, 1<<20))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(target); err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_JSON")
+		return false
+	}
+	var extra any
+	if err := decoder.Decode(&extra); err != io.EOF {
+		writeError(w, http.StatusBadRequest, "INVALID_JSON")
+		return false
+	}
+	return true
+}
+
+func writeJSON(w http.ResponseWriter, status int, body any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(body)
+}
+
+func writeError(w http.ResponseWriter, status int, code string) {
+	writeJSON(w, status, map[string]string{"error": code})
+}

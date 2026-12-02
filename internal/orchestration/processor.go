@@ -2,6 +2,7 @@ package orchestration
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -12,6 +13,7 @@ import (
 	"github.com/osmai4603-collab/accountant_integration/internal/identity"
 	"github.com/osmai4603-collab/accountant_integration/internal/mapping"
 	"github.com/osmai4603-collab/accountant_integration/internal/normalization"
+	"github.com/osmai4603-collab/accountant_integration/internal/reliability"
 	"github.com/osmai4603-collab/accountant_integration/internal/routing"
 	"github.com/osmai4603-collab/accountant_integration/internal/validation"
 )
@@ -30,6 +32,13 @@ type WorkItem struct {
 	Version       int64
 	FencingToken  int64
 	AttemptCount  int
+	RetryAttempt  int
+}
+
+// CanonicalEventStore persists the validated economic representation for
+// reconciliation without changing the lifecycle persistence port.
+type CanonicalEventStore interface {
+	SaveCanonicalEvent(ctx context.Context, event contracts.EconomicEvent, validationOK bool, validationErrors []byte) error
 }
 
 type LifecycleStore interface {
@@ -50,25 +59,32 @@ type EventTransition struct {
 	EngineResult    *gateway.EngineResult
 	MappingID       uuid.UUID
 	MappingVersion  int
+	NextRetryAt     time.Time
 }
 
 type Processor struct {
-	store      LifecycleStore
-	normalizer normalization.Normalizer
-	validator  validation.Validator
-	identity   identity.IdentityResolver
-	router     routing.RouteSelector
-	mapper     mapping.Mapper
-	engine     gateway.EngineGateway
-	workerID   string
-	lease      time.Duration
-	engineWait time.Duration
+	store       LifecycleStore
+	normalizer  normalization.Normalizer
+	validator   validation.Validator
+	identity    identity.IdentityResolver
+	router      routing.RouteSelector
+	mapper      mapping.Mapper
+	engine      gateway.EngineGateway
+	workerID    string
+	lease       time.Duration
+	engineWait  time.Duration
+	retryPolicy reliability.RetryPolicy
+	retryBudget *reliability.RetryBudget
+	circuit     *reliability.CircuitBreaker
 }
 
 type ProcessorOptions struct {
-	WorkerID      string
-	LeaseDuration time.Duration
-	EngineTimeout time.Duration
+	WorkerID       string
+	LeaseDuration  time.Duration
+	EngineTimeout  time.Duration
+	RetryPolicy    reliability.RetryPolicy
+	RetryBudget    *reliability.RetryBudget
+	CircuitBreaker *reliability.CircuitBreaker
 }
 
 func NewProcessor(store LifecycleStore, normalizer normalization.Normalizer, validator validation.Validator,
@@ -86,11 +102,22 @@ func NewProcessor(store LifecycleStore, normalizer normalization.Normalizer, val
 	if options.EngineTimeout <= 0 {
 		options.EngineTimeout = 30 * time.Second
 	}
+	if options.RetryPolicy.MaxAttempts <= 0 {
+		options.RetryPolicy = reliability.DefaultRetryPolicy()
+	}
+	if options.RetryBudget == nil {
+		options.RetryBudget, _ = reliability.NewRetryBudget(100, time.Minute)
+	}
+	if options.CircuitBreaker == nil {
+		options.CircuitBreaker, _ = reliability.NewCircuitBreaker(5, 30*time.Second)
+	}
 	return &Processor{
 		store: store, normalizer: normalizer, validator: validator,
 		identity: identityResolver, router: selector, mapper: mapper,
 		engine: engine, workerID: options.WorkerID,
 		lease: options.LeaseDuration, engineWait: options.EngineTimeout,
+		retryPolicy: options.RetryPolicy, retryBudget: options.RetryBudget,
+		circuit: options.CircuitBreaker,
 	}, nil
 }
 
@@ -116,6 +143,19 @@ func (p *Processor) ProcessOne(ctx context.Context) (bool, error) {
 		return true, p.fail(ctx, item, contracts.StatusTerminalFailed, "NORMALIZATION_FAILED", "normalization", err.Error())
 	}
 	report := p.validator.Validate(ctx, canonical)
+	if store, ok := p.store.(CanonicalEventStore); ok {
+		validationErrors := []byte("[]")
+		if !report.Valid() {
+			var encodeErr error
+			validationErrors, encodeErr = json.Marshal(report.Issues)
+			if encodeErr != nil {
+				return true, fmt.Errorf("orchestration: encode validation issues: %w", encodeErr)
+			}
+		}
+		if err := store.SaveCanonicalEvent(ctx, canonical, report.Valid(), validationErrors); err != nil {
+			return true, err
+		}
+	}
 	if ctx.Err() != nil {
 		return true, ctx.Err()
 	}
@@ -144,6 +184,9 @@ func (p *Processor) ProcessOne(ctx context.Context) (bool, error) {
 	mapped, err := p.mapper.Map(ctx, tenant, canonical, route)
 	if err != nil {
 		return true, p.fail(ctx, item, contracts.StatusTerminalFailed, "MAPPING_FAILED", "mapping", err.Error())
+	}
+	if !p.circuit.Allow() {
+		return true, p.scheduleRetry(ctx, item, contracts.StatusProcessing, item.Version, mapped, "CIRCUIT_BREAKER_OPEN", "retryable", "engine circuit breaker is open")
 	}
 
 	submittedVersion, err := p.store.Transition(ctx, EventTransition{
@@ -177,9 +220,11 @@ func (p *Processor) resolveAmbiguous(ctx context.Context, item WorkItem, mapped 
 	result, lookupErr := p.engine.GetStatus(lookupCtx, companyID, item.Envelope.SourceSystem, item.Envelope.IdempotencyKey)
 	cancel()
 	if lookupErr != nil {
+		p.circuit.ReleaseProbe()
 		return p.transition(ctx, item, contracts.StatusReconciliationRequired, "ENGINE_STATUS_UNKNOWN", "reconciliation", "engine result could not be confirmed", nil, mapped.MappingID, mapped.MappingVersion)
 	}
 	if result.Status == gateway.StatusInProgress {
+		p.circuit.ReleaseProbe()
 		return p.transition(ctx, item, contracts.StatusReconciliationRequired, "ENGINE_SUBMISSION_IN_PROGRESS", "reconciliation", "engine submission is still in progress", &result, mapped.MappingID, mapped.MappingVersion)
 	}
 	return p.applyEngineResult(ctx, item, item.Status, item.Version, mapped, result)
@@ -187,6 +232,7 @@ func (p *Processor) resolveAmbiguous(ctx context.Context, item WorkItem, mapped 
 
 func (p *Processor) recordSubmissionFailure(ctx context.Context, item WorkItem, version int64, mapped mapping.MappingResult, result gateway.EngineResult, submitErr error) error {
 	if errors.Is(submitErr, context.DeadlineExceeded) || errors.Is(submitErr, context.Canceled) || result.Status == gateway.StatusInProgress {
+		p.circuit.ReleaseProbe()
 		reconciliationVersion, err := p.store.Transition(ctx, EventTransition{
 			EventID: item.Envelope.EventID, From: contracts.StatusSubmitted,
 			To: contracts.StatusReconciliationRequired, ExpectedVersion: version,
@@ -212,14 +258,42 @@ func (p *Processor) recordSubmissionFailure(ctx context.Context, item WorkItem, 
 func (p *Processor) applyEngineResult(ctx context.Context, item WorkItem, from contracts.EventStatus, expectedVersion int64, mapped mapping.MappingResult, result gateway.EngineResult) error {
 	switch result.Status {
 	case gateway.StatusPosted:
+		p.circuit.RecordSuccess()
 		return p.transitionAtVersion(ctx, item, from, expectedVersion, contracts.StatusPosted, "", "", "", &result, mapped.MappingID, mapped.MappingVersion)
 	case gateway.StatusRetryableFailure:
-		return p.transitionAtVersion(ctx, item, from, expectedVersion, contracts.StatusRetryWait, result.FailureCode, result.FailureClass, result.Message, &result, mapped.MappingID, mapped.MappingVersion)
+		p.circuit.RecordFailure()
+		if item.RetryAttempt+1 >= p.retryPolicy.MaxAttempts {
+			return p.transitionAtVersion(ctx, item, from, expectedVersion, contracts.StatusTerminalFailed, "RETRY_ATTEMPTS_EXHAUSTED", result.FailureClass, result.Message, &result, mapped.MappingID, mapped.MappingVersion)
+		}
+		return p.scheduleRetry(ctx, item, from, expectedVersion, mapped, result.FailureCode, result.FailureClass, result.Message)
 	case gateway.StatusEngineRejected:
+		p.circuit.RecordSuccess()
 		return p.transitionAtVersion(ctx, item, from, expectedVersion, contracts.StatusEngineRejected, result.FailureCode, result.FailureClass, result.Message, &result, mapped.MappingID, mapped.MappingVersion)
 	default:
 		return p.transitionAtVersion(ctx, item, from, expectedVersion, contracts.StatusReconciliationRequired, "ENGINE_RESULT_UNKNOWN", "reconciliation", "engine did not return a confirmed terminal result", &result, mapped.MappingID, mapped.MappingVersion)
 	}
+}
+
+func (p *Processor) scheduleRetry(ctx context.Context, item WorkItem, from contracts.EventStatus, version int64, mapped mapping.MappingResult, code, class, message string) error {
+	if item.RetryAttempt+1 >= p.retryPolicy.MaxAttempts || !p.retryBudget.TryAcquire(time.Now()) {
+		if item.RetryAttempt+1 >= p.retryPolicy.MaxAttempts {
+			code = "RETRY_ATTEMPTS_EXHAUSTED"
+		} else {
+			code = "RETRY_BUDGET_EXHAUSTED"
+		}
+		return p.transitionAtVersion(ctx, item, from, version, contracts.StatusTerminalFailed, code, class, message, nil, mapped.MappingID, mapped.MappingVersion)
+	}
+	nextRetryAt, err := p.retryPolicy.NextRetryAt(item.RetryAttempt+1, time.Now())
+	if err != nil {
+		return err
+	}
+	_, err = p.store.Transition(ctx, EventTransition{
+		EventID: item.Envelope.EventID, From: from, To: contracts.StatusRetryWait,
+		ExpectedVersion: version, FencingToken: item.FencingToken, AttemptCount: item.AttemptCount,
+		FailureCode: code, FailureClass: class, FailureMessage: message,
+		MappingID: mapped.MappingID, MappingVersion: mapped.MappingVersion, NextRetryAt: nextRetryAt,
+	})
+	return err
 }
 
 func (p *Processor) fail(ctx context.Context, item WorkItem, to contracts.EventStatus, code, class, message string) error {

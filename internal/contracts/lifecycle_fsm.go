@@ -35,6 +35,7 @@ var allowedTransitions = map[EventStatus]map[EventStatus]struct{}{
 	StatusSubmitted: {
 		StatusPosted:                 {},
 		StatusRetryWait:              {},
+		StatusTerminalFailed:         {},
 		StatusReconciliationRequired: {},
 		StatusEngineRejected:         {},
 	},
@@ -45,13 +46,16 @@ var allowedTransitions = map[EventStatus]map[EventStatus]struct{}{
 	StatusReconciliationRequired: {
 		StatusPosted:         {},
 		StatusRetryWait:      {},
+		StatusTerminalFailed: {},
 		StatusEngineRejected: {},
 	},
 	StatusTerminalFailed: {
 		StatusQueued: {},
+		StatusPosted: {},
 	},
 	StatusEngineRejected: {
 		StatusQueued: {},
+		StatusPosted: {},
 	},
 }
 

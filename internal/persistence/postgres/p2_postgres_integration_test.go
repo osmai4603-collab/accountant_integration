@@ -52,7 +52,7 @@ func newIsolatedIntegrationDB(t *testing.T) *pgxpool.Pool {
 		admin.Close()
 		t.Fatalf("connect isolated test schema: %v", err)
 	}
-	for _, name := range []string{"000001_init_integration_core.up.sql", "000002_align_lifecycle_and_idempotency.up.sql"} {
+	for _, name := range []string{"000001_init_integration_core.up.sql", "000002_align_lifecycle_and_idempotency.up.sql", "000003_p4_reliability_governance.up.sql"} {
 		migration, err := os.ReadFile(filepath.Join("../../../migrations", name))
 		if err != nil {
 			pool.Close()
@@ -158,6 +158,8 @@ func TestLifecycleStoreEnforcesConvoyAndRejectsStaleFencing(t *testing.T) {
 	}
 	valid := staleToken
 	valid.FencingToken = item.FencingToken
+	valid.FailureCode = "TEST_TERMINAL_FAILURE"
+	valid.FailureClass = "test"
 	version, err := lifecycle.Transition(context.Background(), valid)
 	if err != nil || version != item.Version+1 {
 		t.Fatalf("valid lifecycle transition version=%d err=%v", version, err)

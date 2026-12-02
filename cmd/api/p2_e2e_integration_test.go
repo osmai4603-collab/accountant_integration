@@ -28,6 +28,7 @@ import (
 	postgresstore "github.com/osmai4603-collab/accountant_integration/internal/persistence/postgres"
 	"github.com/osmai4603-collab/accountant_integration/internal/routing"
 	"github.com/osmai4603-collab/accountant_integration/internal/validation"
+	"github.com/osmai4603-collab/accountant_integration/tests/testsupport"
 	"github.com/osmai4603-collab/accounting_engine/pkg/api/v1/types"
 	"github.com/osmai4603-collab/accounting_engine/pkg/sdk"
 	publicmasterdata "github.com/osmai4603-collab/accounting_engine/pkg/spi/masterdata"
@@ -45,8 +46,13 @@ func TestP2VerticalSlicePostsSignedSaleThroughSDK(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
 
+	releaseIntegrationDDL, err := testsupport.AcquireSchemaDDL(ctx, integrationDSN)
+	if err != nil {
+		t.Fatalf("lock integration schema migrations: %v", err)
+	}
+	defer releaseIntegrationDDL()
 	integrationPool := isolatedSchemaPool(t, ctx, integrationDSN, "p2_integration_", true)
-	for _, name := range []string{"000001_init_integration_core.up.sql", "000002_align_lifecycle_and_idempotency.up.sql"} {
+	for _, name := range []string{"000001_init_integration_core.up.sql", "000002_align_lifecycle_and_idempotency.up.sql", "000003_p4_reliability_governance.up.sql"} {
 		migration, err := os.ReadFile(filepath.Join("../../migrations", name))
 		if err != nil {
 			t.Fatalf("read integration migration %s: %v", name, err)
@@ -55,11 +61,18 @@ func TestP2VerticalSlicePostsSignedSaleThroughSDK(t *testing.T) {
 			t.Fatalf("apply integration migration %s: %v", name, err)
 		}
 	}
+	releaseIntegrationDDL()
 
+	releaseSchemaDDL, err := testsupport.AcquireSchemaDDL(ctx, engineDSN)
+	if err != nil {
+		t.Fatalf("lock accountant_engine schema migration: %v", err)
+	}
+	defer releaseSchemaDDL()
 	enginePool := isolatedSchemaPool(t, ctx, engineDSN, "p2_engine_", false)
 	if err := enginepostgres.EnsureSchema(ctx, enginePool); err != nil {
 		t.Fatalf("apply accountant_engine migrations: %v", err)
 	}
+	releaseSchemaDDL()
 	engineStorage := enginepostgres.NewWithPool(enginePool)
 	t.Cleanup(engineStorage.Close)
 	companyID, journalID := uuid.New(), uuid.New()

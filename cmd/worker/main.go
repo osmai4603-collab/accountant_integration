@@ -23,6 +23,7 @@ import (
 	"github.com/osmai4603-collab/accountant_integration/internal/observability"
 	"github.com/osmai4603-collab/accountant_integration/internal/orchestration"
 	postgresstore "github.com/osmai4603-collab/accountant_integration/internal/persistence/postgres"
+	"github.com/osmai4603-collab/accountant_integration/internal/reliability"
 	"github.com/osmai4603-collab/accountant_integration/internal/routing"
 	"github.com/osmai4603-collab/accountant_integration/internal/server"
 	"github.com/osmai4603-collab/accountant_integration/internal/validation"
@@ -125,7 +126,7 @@ runLoop:
 				go func() {
 					defer wg.Done()
 					defer func() { <-batchSlot }()
-					processBatch(batchCtx, logger, runtime.processor, cfg.WorkerBatch)
+					processBatch(batchCtx, logger, runtime.processor, runtime.outbox, cfg.WorkerBatch)
 				}()
 			default:
 				logger.Debug("previous worker batch still running; skipping poll tick")
@@ -164,7 +165,7 @@ runLoop:
 	return errors.Join(healthErr, runCleanup(cleanupCtx, logger, runtime.cleanup...))
 }
 
-func processBatch(ctx context.Context, logger *slog.Logger, processor *orchestration.Processor, batchSize int) {
+func processBatch(ctx context.Context, logger *slog.Logger, processor *orchestration.Processor, outbox *reliability.OutboxRelay, batchSize int) {
 	processed := 0
 	for processed < batchSize {
 		if ctx.Err() != nil {
@@ -184,10 +185,16 @@ func processBatch(ctx context.Context, logger *slog.Logger, processor *orchestra
 	if processed > 0 {
 		logger.Debug("worker batch completed", "processed_count", processed)
 	}
+	if outbox != nil && ctx.Err() == nil {
+		if _, err := outbox.ProcessOne(ctx); err != nil {
+			logger.Warn("outbox delivery attempt failed; retry was scheduled", "error_type", fmt.Sprintf("%T", err))
+		}
+	}
 }
 
 type workerRuntime struct {
 	processor      *orchestration.Processor
+	outbox         *reliability.OutboxRelay
 	readinessCheck func(context.Context) error
 	cleanup        []server.CleanupFunc
 }
@@ -260,10 +267,28 @@ func initWorkerRuntime(ctx context.Context, cfg config.Config, logger *slog.Logg
 	if err != nil {
 		return fail(err)
 	}
+	var outboxRelay *reliability.OutboxRelay
+	if cfg.OutboxHMACSecret != "" {
+		outboxStore, storeErr := postgresstore.NewOutboxStore(integrationPool)
+		if storeErr != nil {
+			return fail(storeErr)
+		}
+		publisher, publisherErr := reliability.NewSigningPublisher([]byte(cfg.OutboxHMACSecret), 10*time.Second)
+		if publisherErr != nil {
+			return fail(publisherErr)
+		}
+		outboxRelay, err = reliability.NewOutboxRelay(outboxStore, publisher, publisher,
+			reliability.DefaultRetryPolicy(), workerID, 30*time.Second)
+		if err != nil {
+			return fail(err)
+		}
+	} else {
+		logger.Warn("outbox relay is disabled; set OUTBOX_HMAC_SECRET to deliver configured notifications")
+	}
 	readinessCheck := func(checkCtx context.Context) error {
 		return errors.Join(integrationPool.Ping(checkCtx), postgresstore.CheckIntegrationSchema(checkCtx, integrationPool), engineGateway.HealthCheck(checkCtx))
 	}
-	return &workerRuntime{processor: processor, readinessCheck: readinessCheck, cleanup: cleanup}, nil
+	return &workerRuntime{processor: processor, outbox: outboxRelay, readinessCheck: readinessCheck, cleanup: cleanup}, nil
 }
 
 func workerInstanceID() string {

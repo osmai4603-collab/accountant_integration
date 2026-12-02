@@ -4,7 +4,7 @@
 - **الحالة:** معتمدة
 - **الخطة المرجعية:** [vertical_slice_impl_plan.md](../plans/vertical_slice_impl_plan.md)
 - **الخطة التفصيلية:** [P3-critical-integration-tests.md](../plans/P3-critical-integration-tests.md)
-- **Commit:** غير متاح؛ لم يُنشأ commit أو push.
+- **حالة Git عند التحقق النهائي:** `HEAD` هو `6ff724b` على `main`، والفرع مطابق لـ`origin/main` (لا commits متقدمة أو متأخرة). لم أُنشئ commit أو push إضافياً عند إغلاق المرحلة.
 
 ## الملخص
 
@@ -50,5 +50,6 @@
 ## حالة المستودع
 
 - `P1` و`P2` و`P3` معتمدة؛ `P4` معلقة بوصفها المرحلة التالية.
-- الفرع `main` ولم ينشأ commit أو push.
+- عند فحص حالة المستودع كان الفرع `main` متزامناً مع `origin/main` وشجرة العمل نظيفة؛ `HEAD` هو `6ff724b`. لم أُنشئ commit أو push إضافياً عند إغلاق المرحلة.
+- صححت في هذا التحديث وصف حالة Git في هذا التقرير؛ تعديل التقرير نفسه غير مثبت في commit.
 - أثناء التنفيذ ظهرت تغييرات أخرى خارج نطاق P3 في `.agent/skills/go-server-lifecycle/*` و`docs/plans/P4-reliability-and-governance.md`. بقيت دون تعديل ولم تُنسب إلى هذه المرحلة.

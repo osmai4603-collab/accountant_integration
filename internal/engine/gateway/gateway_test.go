@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/osmai4603-collab/accounting_engine/pkg/api/v1/journal"
 	"github.com/osmai4603-collab/accounting_engine/pkg/api/v1/types"
 	"github.com/osmai4603-collab/accounting_engine/pkg/sdk"
 	"github.com/osmai4603-collab/accounting_engine/storage/memory"
@@ -48,6 +49,25 @@ func TestBuildJournalDraftUsesStableIDsForIdempotentRetries(t *testing.T) {
 		if first.Lines[i].ID != second.Lines[i].ID {
 			t.Errorf("journal line %d IDs differ across retries: %s and %s", i, first.Lines[i].ID, second.Lines[i].ID)
 		}
+	}
+}
+
+func TestEntryTotalsReadConfirmedTransactionAmountFromPostedLines(t *testing.T) {
+	amount, err := types.NewMoney(decimal.RequireFromString("12.50"), "SAR")
+	if err != nil {
+		t.Fatal(err)
+	}
+	zero, err := types.Zero("SAR")
+	if err != nil {
+		t.Fatal(err)
+	}
+	entry := journal.JournalEntry{TransactionCurrency: "SAR", Lines: []journal.EntryLine{
+		{TransactionAmount: amount, TransactionCurrency: "SAR", FunctionalDebit: amount, FunctionalCredit: zero},
+		{TransactionAmount: amount, TransactionCurrency: "SAR", FunctionalDebit: zero, FunctionalCredit: amount},
+	}}
+	gotAmount, gotCurrency := entryTotals(entry)
+	if !gotAmount.Equal(decimal.RequireFromString("12.50")) || gotCurrency != "SAR" {
+		t.Fatalf("posted entry totals = %s %s; want 12.50 SAR", gotAmount, gotCurrency)
 	}
 }
 

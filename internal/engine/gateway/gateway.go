@@ -7,7 +7,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"hash/fnv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -19,6 +21,8 @@ import (
 	publicevents "github.com/osmai4603-collab/accounting_engine/pkg/spi/events"
 	"github.com/shopspring/decimal"
 )
+
+var ErrStatusNotFound = errors.New("gateway: engine status not found")
 
 // SubmissionStatus normalizes the engine's outcome for the orchestration layer.
 type SubmissionStatus string
@@ -71,6 +75,8 @@ type EngineResult struct {
 	Status       SubmissionStatus
 	EntryID      string
 	EntryNumber  string
+	Amount       decimal.Decimal
+	Currency     string
 	FailureClass string
 	FailureCode  string
 	Message      string
@@ -91,9 +97,10 @@ type EngineGateway interface {
 
 // SDKGateway implements EngineGateway using an in-process sdk.Engine instance.
 type SDKGateway struct {
-	engine      sdk.Engine
-	idemStore   publicevents.IdempotencyStore
-	healthCheck HealthChecker
+	engine          sdk.Engine
+	idemStore       publicevents.IdempotencyStore
+	healthCheck     HealthChecker
+	submissionLocks [64]sync.Mutex
 }
 
 // NewSDKGateway constructs a gateway wrapping an in-process sdk.Engine.
@@ -111,6 +118,14 @@ func NewSDKGateway(engine sdk.Engine, idemStore publicevents.IdempotencyStore, h
 // Submit translates EngineCommand into an AccountingEvent with a ready
 // JournalDraft and submits it to Engine.Events().ProcessEvent.
 func (g *SDKGateway) Submit(ctx context.Context, cmd EngineCommand) (EngineResult, error) {
+	lockKey := strings.Join([]string{cmd.CompanyID.String(), strings.TrimSpace(cmd.LedgerID),
+		strings.TrimSpace(cmd.SourceSystem), strings.TrimSpace(cmd.IdempotencyKey)}, "\x00")
+	hash := fnv.New32a()
+	_, _ = hash.Write([]byte(lockKey))
+	lock := &g.submissionLocks[hash.Sum32()%uint32(len(g.submissionLocks))]
+	lock.Lock()
+	defer lock.Unlock()
+
 	if err := validateCommand(cmd); err != nil {
 		return EngineResult{
 			Status:       StatusEngineRejected,
@@ -156,13 +171,37 @@ func (g *SDKGateway) Submit(ctx context.Context, cmd EngineCommand) (EngineResul
 		Status:      StatusPosted,
 		EntryID:     uuid.UUID(entry.ID).String(),
 		EntryNumber: entry.EntryNumber,
+		Amount:      postedEntryAmount(entry),
+		Currency:    postedEntryCurrency(entry),
 	}, nil
 }
 
 // GetStatus queries the engine's durable idempotency store because sdk.Engine
 // does not expose a public GetStatus method.
 func (g *SDKGateway) GetStatus(ctx context.Context, companyID uuid.UUID, sourceSystem, idempotencyKey string) (EngineResult, error) {
-	if g.idemStore == nil {
+	return lookupStatus(ctx, g.idemStore, companyID, sourceSystem, idempotencyKey)
+}
+
+// StatusReader exposes the read-only engine status port to control-plane
+// services without constructing or importing sdk.Engine.
+type StatusReader struct{ idemStore publicevents.IdempotencyStore }
+
+func NewStatusReader(store publicevents.IdempotencyStore) (*StatusReader, error) {
+	if store == nil {
+		return nil, errors.New("gateway: idempotency store is required for status lookup")
+	}
+	return &StatusReader{idemStore: store}, nil
+}
+
+func (r *StatusReader) GetStatus(ctx context.Context, companyID uuid.UUID, sourceSystem, idempotencyKey string) (EngineResult, error) {
+	if r == nil {
+		return EngineResult{}, errors.New("gateway: status reader is not configured")
+	}
+	return lookupStatus(ctx, r.idemStore, companyID, sourceSystem, idempotencyKey)
+}
+
+func lookupStatus(ctx context.Context, idemStore publicevents.IdempotencyStore, companyID uuid.UUID, sourceSystem, idempotencyKey string) (EngineResult, error) {
+	if idemStore == nil {
 		return EngineResult{}, errors.New("gateway: idempotency store is not configured for status lookup")
 	}
 	if companyID == uuid.Nil || strings.TrimSpace(idempotencyKey) == "" {
@@ -174,17 +213,20 @@ func (g *SDKGateway) GetStatus(ctx context.Context, companyID uuid.UUID, sourceS
 		ok  bool
 		err error
 	)
-	if scoped, isScoped := g.idemStore.(publicevents.ScopedIdempotencyStore); isScoped {
+	if scoped, isScoped := idemStore.(publicevents.ScopedIdempotencyStore); isScoped {
 		rec, ok, err = scoped.GetPublicEventIngestionForSource(ctx, companyID, sourceSystem, idempotencyKey)
 	} else {
 		scopedKey := publicevents.ScopedIdempotencyKey(sourceSystem, idempotencyKey)
-		rec, ok, err = g.idemStore.GetPublicEventIngestion(ctx, companyID, scopedKey)
+		rec, ok, err = idemStore.GetPublicEventIngestion(ctx, companyID, scopedKey)
 	}
 	if err != nil {
+		if errors.Is(err, publicevents.ErrRecordNotFound) {
+			return EngineResult{}, fmt.Errorf("%w: %v", ErrStatusNotFound, err)
+		}
 		return EngineResult{}, fmt.Errorf("gateway: lookup ingestion status: %w", err)
 	}
 	if !ok {
-		return EngineResult{}, publicevents.ErrRecordNotFound
+		return EngineResult{}, ErrStatusNotFound
 	}
 
 	switch publicevents.NormalizeStatus(rec.Status) {
@@ -193,6 +235,8 @@ func (g *SDKGateway) GetStatus(ctx context.Context, companyID uuid.UUID, sourceS
 			Status:      StatusPosted,
 			EntryID:     rec.EntryID.String(),
 			EntryNumber: rec.Entry.EntryNumber,
+			Amount:      postedEntryAmount(rec.Entry),
+			Currency:    postedEntryCurrency(rec.Entry),
 		}, nil
 	case publicevents.StatusStarted:
 		return EngineResult{Status: StatusInProgress}, nil
@@ -211,6 +255,50 @@ func (g *SDKGateway) GetStatus(ctx context.Context, companyID uuid.UUID, sourceS
 	default:
 		return EngineResult{}, fmt.Errorf("gateway: unknown ingestion status %q", rec.Status)
 	}
+}
+
+func postedEntryAmount(entry journal.JournalEntry) decimal.Decimal {
+	amount, _ := entryTotals(entry)
+	return amount
+}
+
+func postedEntryCurrency(entry journal.JournalEntry) string {
+	_, currency := entryTotals(entry)
+	return currency
+}
+
+func entryTotals(entry journal.JournalEntry) (decimal.Decimal, string) {
+	debitSide := false
+	for _, line := range entry.Lines {
+		if line.FunctionalDebit.Amount().IsPositive() {
+			debitSide = true
+			break
+		}
+	}
+	var amount decimal.Decimal
+	currency := ""
+	for _, line := range entry.Lines {
+		include := line.FunctionalDebit.Amount().IsPositive()
+		if !debitSide {
+			include = line.FunctionalCredit.Amount().IsPositive()
+		}
+		if !include {
+			continue
+		}
+		lineCurrency := strings.TrimSpace(line.TransactionCurrency)
+		if lineCurrency == "" {
+			lineCurrency = line.TransactionAmount.Currency()
+		}
+		if currency != "" && lineCurrency != currency {
+			return decimal.Zero, "MULTI"
+		}
+		currency = lineCurrency
+		amount = amount.Add(line.TransactionAmount.Amount())
+	}
+	if currency == "" {
+		currency = strings.TrimSpace(entry.TransactionCurrency)
+	}
+	return amount, currency
 }
 
 // HealthCheck verifies engine storage readiness when a HealthChecker is provided.

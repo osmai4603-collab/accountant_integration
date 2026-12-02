@@ -25,11 +25,11 @@ func TestLifecycleTransitions(t *testing.T) {
 		StatusAccepted:               {StatusQueued},
 		StatusQueued:                 {StatusProcessing},
 		StatusProcessing:             {StatusSubmitted, StatusRetryWait, StatusTerminalFailed},
-		StatusSubmitted:              {StatusPosted, StatusRetryWait, StatusReconciliationRequired, StatusEngineRejected},
+		StatusSubmitted:              {StatusPosted, StatusRetryWait, StatusTerminalFailed, StatusReconciliationRequired, StatusEngineRejected},
 		StatusRetryWait:              {StatusProcessing, StatusTerminalFailed},
-		StatusReconciliationRequired: {StatusPosted, StatusRetryWait, StatusEngineRejected},
-		StatusTerminalFailed:         {StatusQueued},
-		StatusEngineRejected:         {StatusQueued},
+		StatusReconciliationRequired: {StatusPosted, StatusRetryWait, StatusTerminalFailed, StatusEngineRejected},
+		StatusTerminalFailed:         {StatusQueued, StatusPosted},
+		StatusEngineRejected:         {StatusQueued, StatusPosted},
 	}
 
 	if len(knownEventStatuses) != len(statuses) {
