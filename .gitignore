@@ -1,0 +1,25 @@
+# Binaries & build artifacts
+/bin/
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+
+# Environment & local secrets
+.env
+.env.local
+configs/*.local.yaml
+
+# IDE & OS
+.idea/
+.vscode/
+*.swp
+.DS_Store
+
+# Frontend console dependencies (when added)
+web/console/node_modules/
+web/console/.next/
+web/console/dist/

@@ -1,0 +1,12 @@
+DROP TABLE IF EXISTS audit_records;
+DROP TABLE IF EXISTS reconciliation_items;
+DROP TABLE IF EXISTS reconciliation_runs;
+DROP TABLE IF EXISTS outbox_messages;
+DROP TABLE IF EXISTS dead_letter_events;
+DROP TABLE IF EXISTS engine_submissions;
+DROP TABLE IF EXISTS mapping_configs;
+DROP TABLE IF EXISTS normalization_records;
+DROP TABLE IF EXISTS event_processing_attempts;
+DROP TABLE IF EXISTS inbox_events;
+DROP TABLE IF EXISTS connector_configs;
+DROP TABLE IF EXISTS connected_systems;
