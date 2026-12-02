@@ -26,6 +26,12 @@ func CheckIntegrationSchema(ctx context.Context, pool *pgxpool.Pool) error {
 		   AND to_regclass(current_schema() || '.reconciliation_runs') IS NOT NULL
 		   AND to_regclass(current_schema() || '.reconciliation_items') IS NOT NULL
 		   AND to_regclass(current_schema() || '.audit_records') IS NOT NULL
+		   AND to_regclass(current_schema() || '.ufis_knowledge_releases') IS NOT NULL
+		   AND to_regclass(current_schema() || '.ufis_financial_events_catalog') IS NOT NULL
+		   AND to_regclass(current_schema() || '.ufis_financial_rules') IS NOT NULL
+		   AND to_regclass(current_schema() || '.ufis_accounting_mappings') IS NOT NULL
+		   AND to_regclass(current_schema() || '.derivation_decisions') IS NOT NULL
+		   AND to_regclass(current_schema() || '.derived_financial_events') IS NOT NULL
 		   AND EXISTS (
 			SELECT 1 FROM information_schema.columns
 			WHERE table_schema=current_schema() AND table_name='inbox_events'
@@ -40,7 +46,7 @@ func CheckIntegrationSchema(ctx context.Context, pool *pgxpool.Pool) error {
 		return fmt.Errorf("postgres: inspect integration schema: %w", err)
 	}
 	if !ready {
-		return errors.New("postgres: integration schema is missing; apply migrations/000001_init_integration_core.up.sql through migrations/000003_p4_reliability_governance.up.sql")
+		return errors.New("postgres: integration schema is missing; apply migrations/000001_init_integration_core.up.sql through migrations/000004_ufis_foundations_and_dictionaries.up.sql")
 	}
 	return nil
 }

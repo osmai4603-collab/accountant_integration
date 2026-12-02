@@ -52,7 +52,7 @@ func TestP2VerticalSlicePostsSignedSaleThroughSDK(t *testing.T) {
 	}
 	defer releaseIntegrationDDL()
 	integrationPool := isolatedSchemaPool(t, ctx, integrationDSN, "p2_integration_", true)
-	for _, name := range []string{"000001_init_integration_core.up.sql", "000002_align_lifecycle_and_idempotency.up.sql", "000003_p4_reliability_governance.up.sql"} {
+	for _, name := range []string{"000001_init_integration_core.up.sql", "000002_align_lifecycle_and_idempotency.up.sql", "000003_p4_reliability_governance.up.sql", "000004_ufis_foundations_and_dictionaries.up.sql"} {
 		migration, err := os.ReadFile(filepath.Join("../../migrations", name))
 		if err != nil {
 			t.Fatalf("read integration migration %s: %v", name, err)

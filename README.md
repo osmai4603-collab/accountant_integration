@@ -17,6 +17,7 @@
 | `P2` — المسار العمودي MVP | معتمدة بتاريخ 2026-12-02 بعد إعادة التحقق من `P2-04` | [تقرير إتمام المرحلة](docs/ard/P2-completion-report.md) · [ARD-P2-04](docs/ard/ARD-P2-04.md) |
 | `P3` — اختبارات التكامل الحرجة | معتمدة بتاريخ 2026-12-02؛ `E2E` و`Idempotency` و`Anti-BOLA + GetStatus` ناجحة | [تقرير إتمام المرحلة](docs/ard/P3-completion-report.md) · [الخطة الرئيسية](docs/plans/vertical_slice_impl_plan.md) |
 | `P4` — الاعتمادية والحوكمة | معتمدة بتاريخ 2026-12-02؛ اكتملت المهام الأربع | [تقرير إتمام المرحلة](docs/ard/P4-completion-report.md) · [خطة P4](docs/plans/P4-reliability-and-governance.md) |
+| `P5` — تأسيس UFIS والمستودعات المعرفية | معتمدة بتاريخ 2026-12-03؛ حُسمت `ADQ-01`..`ADQ-07` واكتملت المهام الأربع | [تقرير إتمام المرحلة](docs/ard/P5-completion-report.md) · [خطة P5](docs/plans/P5-ufis-foundations-and-dictionaries.md) · [المواصفة](docs/architecture/UFIS_DICTIONARIES_SPEC_AR.md) |
 
 ## هيكل المشروع
 

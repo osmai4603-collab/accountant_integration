@@ -15,7 +15,8 @@ var (
 )
 
 // Keep this transition table synchronized with the status guard in
-// migrations/000002_align_lifecycle_and_idempotency.up.sql.
+// migrations/000004_ufis_foundations_and_dictionaries.up.sql (which supersedes
+// the guard in 000002/000003 after P5 is applied).
 var allowedTransitions = map[EventStatus]map[EventStatus]struct{}{
 	StatusReceived: {
 		StatusAccepted: {},
@@ -28,9 +29,11 @@ var allowedTransitions = map[EventStatus]map[EventStatus]struct{}{
 		StatusProcessing: {},
 	},
 	StatusProcessing: {
-		StatusSubmitted:      {},
-		StatusRetryWait:      {},
-		StatusTerminalFailed: {},
+		StatusSubmitted:         {},
+		StatusRetryWait:         {},
+		StatusTerminalFailed:    {},
+		StatusNoFinancialImpact: {},
+		StatusPartiallyPosted:   {},
 	},
 	StatusSubmitted: {
 		StatusPosted:                 {},
@@ -38,16 +41,18 @@ var allowedTransitions = map[EventStatus]map[EventStatus]struct{}{
 		StatusTerminalFailed:         {},
 		StatusReconciliationRequired: {},
 		StatusEngineRejected:         {},
+		StatusPartiallyPosted:        {},
 	},
 	StatusRetryWait: {
 		StatusProcessing:     {},
 		StatusTerminalFailed: {},
 	},
 	StatusReconciliationRequired: {
-		StatusPosted:         {},
-		StatusRetryWait:      {},
-		StatusTerminalFailed: {},
-		StatusEngineRejected: {},
+		StatusPosted:          {},
+		StatusRetryWait:       {},
+		StatusTerminalFailed:  {},
+		StatusEngineRejected:  {},
+		StatusPartiallyPosted: {},
 	},
 	StatusTerminalFailed: {
 		StatusQueued: {},
@@ -56,6 +61,12 @@ var allowedTransitions = map[EventStatus]map[EventStatus]struct{}{
 	StatusEngineRejected: {
 		StatusQueued: {},
 		StatusPosted: {},
+	},
+	StatusPartiallyPosted: {
+		StatusPosted:                 {},
+		StatusRetryWait:              {},
+		StatusTerminalFailed:         {},
+		StatusReconciliationRequired: {},
 	},
 }
 
@@ -71,6 +82,8 @@ var knownEventStatuses = map[EventStatus]struct{}{
 	StatusTerminalFailed:         {},
 	StatusEngineRejected:         {},
 	StatusReconciliationRequired: {},
+	StatusNoFinancialImpact:      {},
+	StatusPartiallyPosted:        {},
 }
 
 // CanTransition reports whether moving from one known lifecycle status to
@@ -105,8 +118,9 @@ func ValidateTransition(from, to EventStatus) error {
 }
 
 // IsTerminal reports whether a known status has no outgoing transition.
-// POSTED and REJECTED are terminal; failed statuses may leave only through
-// an explicit replay transition defined by the lifecycle contract.
+// POSTED, REJECTED, and NO_FINANCIAL_IMPACT are terminal; failed statuses may
+// leave only through an explicit replay transition defined by the lifecycle
+// contract. PARTIALLY_POSTED is deliberately not terminal under ADQ-07.
 func IsTerminal(status EventStatus) bool {
 	if !isKnownEventStatus(status) {
 		return false

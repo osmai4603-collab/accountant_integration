@@ -10,6 +10,14 @@ import (
 func TestP4MigrationRollsBackAndReappliesCleanly(t *testing.T) {
 	pool := newIsolatedIntegrationDB(t)
 	ctx := context.Background()
+	// P5 builds on P4, so unwind P5 first, then exercise P4 in isolation.
+	downP5, err := os.ReadFile(filepath.Join("../../../migrations", "000004_ufis_foundations_and_dictionaries.down.sql"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, string(downP5)); err != nil {
+		t.Fatalf("rollback P5 migration: %v", err)
+	}
 	down, err := os.ReadFile(filepath.Join("../../../migrations", "000003_p4_reliability_governance.down.sql"))
 	if err != nil {
 		t.Fatal(err)
@@ -23,6 +31,13 @@ func TestP4MigrationRollsBackAndReappliesCleanly(t *testing.T) {
 	}
 	if _, err := pool.Exec(ctx, string(up)); err != nil {
 		t.Fatalf("reapply P4 migration: %v", err)
+	}
+	upP5, err := os.ReadFile(filepath.Join("../../../migrations", "000004_ufis_foundations_and_dictionaries.up.sql"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, string(upP5)); err != nil {
+		t.Fatalf("reapply P5 migration: %v", err)
 	}
 	if err := CheckIntegrationSchema(ctx, pool); err != nil {
 		t.Fatalf("P4 schema readiness after reapply: %v", err)

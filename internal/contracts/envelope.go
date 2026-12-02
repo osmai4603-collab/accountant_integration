@@ -22,6 +22,17 @@ const (
 	StatusTerminalFailed         EventStatus = "TERMINAL_FAILED"
 	StatusEngineRejected         EventStatus = "ENGINE_REJECTED"
 	StatusReconciliationRequired EventStatus = "RECONCILIATION_REQUIRED"
+
+	// StatusNoFinancialImpact is a successful terminal state for an operational
+	// event that derives zero financial events. It is only valid when a
+	// DerivationDecision with NO_FINANCIAL_IMPACT and a rule/version/reason
+	// reference is persisted first.
+	StatusNoFinancialImpact EventStatus = "NO_FINANCIAL_IMPACT"
+	// StatusPartiallyPosted represents a parent operational event whose posting
+	// set is only partially confirmed under ADQ-07 (hybrid partial posting).
+	// It is not terminal: remaining eligible derived events may still complete,
+	// fail, or require reconciliation.
+	StatusPartiallyPosted EventStatus = "PARTIALLY_POSTED"
 )
 
 // EventEnvelope describes event identity, source context, timestamps, and

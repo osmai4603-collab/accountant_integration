@@ -18,18 +18,21 @@ func TestLifecycleTransitions(t *testing.T) {
 		StatusTerminalFailed,
 		StatusEngineRejected,
 		StatusReconciliationRequired,
+		StatusNoFinancialImpact,
+		StatusPartiallyPosted,
 	}
 
 	wantTransitions := map[EventStatus][]EventStatus{
 		StatusReceived:               {StatusAccepted, StatusRejected},
 		StatusAccepted:               {StatusQueued},
 		StatusQueued:                 {StatusProcessing},
-		StatusProcessing:             {StatusSubmitted, StatusRetryWait, StatusTerminalFailed},
-		StatusSubmitted:              {StatusPosted, StatusRetryWait, StatusTerminalFailed, StatusReconciliationRequired, StatusEngineRejected},
+		StatusProcessing:             {StatusSubmitted, StatusRetryWait, StatusTerminalFailed, StatusNoFinancialImpact, StatusPartiallyPosted},
+		StatusSubmitted:              {StatusPosted, StatusRetryWait, StatusTerminalFailed, StatusReconciliationRequired, StatusEngineRejected, StatusPartiallyPosted},
 		StatusRetryWait:              {StatusProcessing, StatusTerminalFailed},
-		StatusReconciliationRequired: {StatusPosted, StatusRetryWait, StatusTerminalFailed, StatusEngineRejected},
+		StatusReconciliationRequired: {StatusPosted, StatusRetryWait, StatusTerminalFailed, StatusEngineRejected, StatusPartiallyPosted},
 		StatusTerminalFailed:         {StatusQueued, StatusPosted},
 		StatusEngineRejected:         {StatusQueued, StatusPosted},
+		StatusPartiallyPosted:        {StatusPosted, StatusRetryWait, StatusTerminalFailed, StatusReconciliationRequired},
 	}
 
 	if len(knownEventStatuses) != len(statuses) {
@@ -90,6 +93,8 @@ func TestLifecycleTerminalStatuses(t *testing.T) {
 		StatusTerminalFailed:         false,
 		StatusEngineRejected:         false,
 		StatusReconciliationRequired: false,
+		StatusNoFinancialImpact:      true,
+		StatusPartiallyPosted:        false,
 	}
 
 	for status, want := range wantTerminal {
@@ -99,6 +104,33 @@ func TestLifecycleTerminalStatuses(t *testing.T) {
 	}
 	if IsTerminal(EventStatus("NOT_A_STATUS")) {
 		t.Error("IsTerminal(unknown) = true, want false")
+	}
+}
+
+func TestUFISLifecycleStates(t *testing.T) {
+	if !CanTransition(StatusProcessing, StatusNoFinancialImpact) {
+		t.Fatal("PROCESSING -> NO_FINANCIAL_IMPACT must be allowed")
+	}
+	if !CanTransition(StatusProcessing, StatusPartiallyPosted) {
+		t.Fatal("PROCESSING -> PARTIALLY_POSTED must be allowed")
+	}
+	if !CanTransition(StatusSubmitted, StatusPartiallyPosted) {
+		t.Fatal("SUBMITTED -> PARTIALLY_POSTED must be allowed")
+	}
+	if !CanTransition(StatusPartiallyPosted, StatusPosted) {
+		t.Fatal("PARTIALLY_POSTED -> POSTED must be allowed")
+	}
+	if !IsTerminal(StatusNoFinancialImpact) {
+		t.Fatal("NO_FINANCIAL_IMPACT must be terminal")
+	}
+	if IsTerminal(StatusPartiallyPosted) {
+		t.Fatal("PARTIALLY_POSTED must not be terminal")
+	}
+	if CanTransition(StatusNoFinancialImpact, StatusProcessing) {
+		t.Fatal("NO_FINANCIAL_IMPACT must not leave its terminal state")
+	}
+	if CanTransition(StatusPartiallyPosted, StatusNoFinancialImpact) {
+		t.Fatal("PARTIALLY_POSTED must not collapse into NO_FINANCIAL_IMPACT")
 	}
 }
 
