@@ -14,7 +14,7 @@
 | المرحلة | الحالة | الدليل |
 | --- | --- | --- |
 | `P1` — العقود والمخطط | معتمدة بتاريخ 2026-12-02 | [تقرير إتمام المرحلة](docs/ard/P1-completion-report.md) |
-| `P2` — المسار العمودي MVP | معلقة؛ لم تبدأ | [الخطة الرئيسية](docs/plans/vertical_slice_impl_plan.md) |
+| `P2` — المسار العمودي MVP | معتمدة بتاريخ 2026-12-02؛ المهام `P2-01..04` منفذة | [تقرير إتمام المرحلة](docs/ard/P2-completion-report.md) · [الخطة الرئيسية](docs/plans/vertical_slice_impl_plan.md) |
 
 ## هيكل المشروع
 
@@ -46,3 +46,14 @@ go mod tidy
 go build ./...
 go test ./...
 ```
+
+## تشغيل مسار P2
+
+- يتطلب `cmd/api` قيمة `INTEGRATION_DB_DSN` ومخطط التكامل مطبقاً عبر `migrations/000001_init_integration_core.up.sql` ثم `migrations/000002_align_lifecycle_and_idempotency.up.sql`.
+- يتطلب `cmd/worker` كلاً من `INTEGRATION_DB_DSN` و`ENGINE_DB_DSN`. يطبق العامل مخطط محرك `accountant_engine` عند بدء التشغيل، لكنه لا يطبق هجرات قاعدة التكامل.
+- عرّف سراً لكل موصل في `CONNECTOR_<SOURCE>_HMAC_SECRET`؛ يحول اسم المصدر إلى أحرف كبيرة ويستبدل `-` بـ `_`، مثل `CONNECTOR_POS_HMAC_SECRET`.
+- يرسل الموصل `POST /v1/inbound/{connector}/events` مع `X-Webhook-Timestamp` (Unix seconds) و`X-Webhook-Signature` (قيمة HMAC-SHA256 سداسية، اختيارياً ببادئة `sha256=`). التوقيع يحسب على `timestamp + "." + raw_body` والنافذة المقبولة خمس دقائق.
+- يجب أن يطابق `Idempotency-Key` في الرأس القيمة الموجودة في جسم الحدث عند إرسال كليهما. يُعاد `202` بعد الحفظ الدائم، و`409` عند إعادة المفتاح مع حمولة مختلفة.
+- مسار P2 الحالي يدعم حدث `commerce.sale.completed` للإصدار `1.0`، ويشترط أن تطابق عملة الحدث العملة الوظيفية وأن يكون سعر الصرف `1`؛ إعدادات الربط الفعالة تُحفظ في `mapping_configs`.
+
+تفاصيل التهيئة والعقد والأدلة في [خطة المرحلة P2](docs/plans/P2-vertical-slice-mvp.md) و[تقرير إتمامها](docs/ard/P2-completion-report.md).

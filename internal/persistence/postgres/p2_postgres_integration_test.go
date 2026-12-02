@@ -1,0 +1,196 @@
+package postgres
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/osmai4603-collab/accountant_integration/internal/contracts"
+	"github.com/osmai4603-collab/accountant_integration/internal/identity"
+	"github.com/osmai4603-collab/accountant_integration/internal/ingestion"
+	"github.com/osmai4603-collab/accountant_integration/internal/mapping"
+	"github.com/osmai4603-collab/accountant_integration/internal/orchestration"
+)
+
+func newIsolatedIntegrationDB(t *testing.T) *pgxpool.Pool {
+	t.Helper()
+	dsn := strings.TrimSpace(os.Getenv("INTEGRATION_DB_DSN"))
+	if dsn == "" {
+		t.Skip("INTEGRATION_DB_DSN is not set; PostgreSQL integration test not run")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	admin, err := pgxpool.New(ctx, dsn)
+	if err != nil {
+		t.Fatalf("connect integration database: %v", err)
+	}
+	schema := "p2_test_" + strings.ReplaceAll(uuid.NewString(), "-", "")
+	if _, err := admin.Exec(ctx, `CREATE SCHEMA "`+schema+`"`); err != nil {
+		admin.Close()
+		t.Fatalf("create isolated test schema: %v", err)
+	}
+	config, err := pgxpool.ParseConfig(dsn)
+	if err != nil {
+		admin.Close()
+		t.Fatalf("parse integration database config: %v", err)
+	}
+	config.ConnConfig.RuntimeParams["search_path"] = schema
+	config.ConnConfig.DefaultQueryExecMode = pgx.QueryExecModeSimpleProtocol
+	pool, err := pgxpool.NewWithConfig(ctx, config)
+	if err != nil {
+		_, _ = admin.Exec(ctx, `DROP SCHEMA "`+schema+`" CASCADE`)
+		admin.Close()
+		t.Fatalf("connect isolated test schema: %v", err)
+	}
+	for _, name := range []string{"000001_init_integration_core.up.sql", "000002_align_lifecycle_and_idempotency.up.sql"} {
+		migration, err := os.ReadFile(filepath.Join("../../../migrations", name))
+		if err != nil {
+			pool.Close()
+			_, _ = admin.Exec(ctx, `DROP SCHEMA "`+schema+`" CASCADE`)
+			admin.Close()
+			t.Fatalf("read %s: %v", name, err)
+		}
+		if _, err := pool.Exec(ctx, string(migration)); err != nil {
+			pool.Close()
+			_, _ = admin.Exec(ctx, `DROP SCHEMA "`+schema+`" CASCADE`)
+			admin.Close()
+			t.Fatalf("apply %s: %v", name, err)
+		}
+	}
+	t.Cleanup(func() {
+		pool.Close()
+		cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cleanupCancel()
+		_, _ = admin.Exec(cleanupCtx, `DROP SCHEMA "`+schema+`" CASCADE`)
+		admin.Close()
+	})
+	return pool
+}
+
+func testInboxEvent(body []byte, company uuid.UUID, receivedAt time.Time, sourceEventID, idempotencyKey, orderingKey string) ingestion.InboxEvent {
+	digest := sha256.Sum256(body)
+	return ingestion.InboxEvent{
+		Envelope: contracts.EventEnvelope{
+			EventID: uuid.NewString(), EventType: "commerce.sale.completed", SchemaVersion: "1.0",
+			TenantID: "tenant-p2-test", CompanyID: company.String(), LedgerID: "ledger-p2-test",
+			SourceSystem: "pos", SourceEventID: sourceEventID,
+			CorrelationID: uuid.NewString(), IdempotencyKey: idempotencyKey,
+			OccurredAt: receivedAt, EffectiveAt: receivedAt, ReceivedAt: receivedAt,
+			Payload: json.RawMessage(`{"currency":"SAR"}`),
+		},
+		RawPayload: append([]byte(nil), body...), PayloadDigest: hex.EncodeToString(digest[:]), OrderingKey: orderingKey,
+	}
+}
+
+func TestInboxStorePersistsRawBytesAndResolvesIdempotency(t *testing.T) {
+	pool := newIsolatedIntegrationDB(t)
+	store, err := NewInboxStore(pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	company := uuid.New()
+	body := []byte(`{"event_type":"commerce.sale.completed","idempotency_key":"idem-1","payload":{"amount":12.50}}`)
+	event := testInboxEvent(body, company, time.Now().UTC(), "source-event-1", "idem-1", "")
+	first, err := store.Save(context.Background(), event)
+	if err != nil || first.Duplicate {
+		t.Fatalf("first Save() = %#v, %v", first, err)
+	}
+	var raw []byte
+	if err := pool.QueryRow(context.Background(), `SELECT raw_payload_bytes FROM inbox_events WHERE event_id=$1`, first.EventID).Scan(&raw); err != nil {
+		t.Fatal(err)
+	}
+	if string(raw) != string(body) {
+		t.Fatalf("stored raw bytes differ: %q", raw)
+	}
+
+	duplicateEvent := testInboxEvent(body, company, time.Now().UTC(), "source-event-1", "idem-1", "")
+	duplicate, err := store.Save(context.Background(), duplicateEvent)
+	if err != nil || !duplicate.Duplicate || duplicate.EventID != first.EventID || duplicate.CorrelationID != first.CorrelationID {
+		t.Fatalf("duplicate Save() = %#v, %v", duplicate, err)
+	}
+	conflictBody := []byte(`{"event_type":"commerce.sale.completed","idempotency_key":"idem-1","payload":{"amount":13.00}}`)
+	conflictEvent := testInboxEvent(conflictBody, company, time.Now().UTC(), "source-event-2", "idem-1", "")
+	if _, err := store.Save(context.Background(), conflictEvent); !errors.Is(err, ingestion.ErrIdempotencyConflict) {
+		t.Fatalf("payload conflict error = %v", err)
+	}
+}
+
+func TestLifecycleStoreEnforcesConvoyAndRejectsStaleFencing(t *testing.T) {
+	pool := newIsolatedIntegrationDB(t)
+	inbox, _ := NewInboxStore(pool)
+	lifecycle, _ := NewLifecycleStore(pool)
+	company := uuid.New()
+	orderingKey := "convoy-" + uuid.NewString()
+	base := time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)
+	first, err := inbox.Save(context.Background(), testInboxEvent([]byte(`{"n":1}`), company, base, "convoy-1", "convoy-1", orderingKey))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := inbox.Save(context.Background(), testInboxEvent([]byte(`{"n":2}`), company, base.Add(time.Second), "convoy-2", "convoy-2", orderingKey)); err != nil {
+		t.Fatal(err)
+	}
+	item, ok, err := lifecycle.ClaimNext(context.Background(), "worker-p2-test", time.Minute)
+	if err != nil || !ok || item.Envelope.EventID != first.EventID {
+		t.Fatalf("ClaimNext() = %#v, %v, %v", item, ok, err)
+	}
+	if _, ok, err := lifecycle.ClaimNext(context.Background(), "worker-p2-test-2", time.Minute); err != nil || ok {
+		t.Fatalf("later convoy item should remain blocked: ok=%v err=%v", ok, err)
+	}
+	staleVersion := orchestration.EventTransition{EventID: item.Envelope.EventID, From: contracts.StatusProcessing, To: contracts.StatusTerminalFailed, ExpectedVersion: item.Version - 1, FencingToken: item.FencingToken}
+	if _, err := lifecycle.Transition(context.Background(), staleVersion); !errors.Is(err, orchestration.ErrStaleLease) {
+		t.Fatalf("stale version error = %v", err)
+	}
+	staleToken := staleVersion
+	staleToken.ExpectedVersion = item.Version
+	staleToken.FencingToken = item.FencingToken + 1
+	if _, err := lifecycle.Transition(context.Background(), staleToken); !errors.Is(err, orchestration.ErrStaleLease) {
+		t.Fatalf("stale fencing token error = %v", err)
+	}
+	valid := staleToken
+	valid.FencingToken = item.FencingToken
+	version, err := lifecycle.Transition(context.Background(), valid)
+	if err != nil || version != item.Version+1 {
+		t.Fatalf("valid lifecycle transition version=%d err=%v", version, err)
+	}
+}
+
+func TestMappingStoreChecksAuthorizationAndEffectiveWindow(t *testing.T) {
+	pool := newIsolatedIntegrationDB(t)
+	store, _ := NewIdentityMappingStore(pool)
+	ctx := context.Background()
+	company, mappingID := uuid.New(), uuid.New()
+	if _, err := pool.Exec(ctx, `INSERT INTO connected_systems (id,tenant_id,company_id,source_system,system_type,status) VALUES ($1,$2,$3,$4,$5,'ACTIVE')`, uuid.New(), "tenant-p2-test", company, "pos", "POS"); err != nil {
+		t.Fatal(err)
+	}
+	binding, err := store.ActiveBinding(ctx, "pos", "tenant-p2-test", company)
+	if err != nil || binding.CompanyID != company {
+		t.Fatalf("ActiveBinding() = %#v, %v", binding, err)
+	}
+	if _, err := store.ActiveBinding(ctx, "pos", "tenant-p2-test", uuid.New()); !errors.Is(err, identity.ErrUnauthorizedSourceBinding) {
+		t.Fatalf("unauthorized binding error = %v", err)
+	}
+	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	end := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
+	rules := []byte(`{"journal_id":"` + uuid.NewString() + `"}`)
+	if _, err := pool.Exec(ctx, `INSERT INTO mapping_configs (id,tenant_id,company_id,ledger_id,event_type,version,effective_from,effective_to,mapping_rules,status,created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,'ACTIVE','test')`, mappingID, binding.TenantID, company, "ledger-p2-test", "commerce.sale.completed", 1, start, end, string(rules)); err != nil {
+		t.Fatal(err)
+	}
+	tenant := identity.TenantContext{TenantID: binding.TenantID, CompanyID: company, LedgerID: "ledger-p2-test", SourceSystem: "pos"}
+	selected, err := store.EffectiveMapping(ctx, tenant, "commerce.sale.completed", start)
+	if err != nil || selected.ID != mappingID || selected.Version != 1 {
+		t.Fatalf("effective mapping at inclusive start = %#v, %v", selected, err)
+	}
+	if _, err := store.EffectiveMapping(ctx, tenant, "commerce.sale.completed", end); !errors.Is(err, mapping.ErrMappingNotFound) {
+		t.Fatalf("effective mapping at exclusive end error = %v", err)
+	}
+}

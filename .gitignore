@@ -1,5 +1,8 @@
 # Binaries & build artifacts
 /bin/
+/api
+/admin
+/worker
 *.exe
 *.exe~
 *.dll

@@ -26,17 +26,29 @@ Go standard library documentation.
 
 ---
 
-## Lifecycle Overview (7 Phases)
+## Lifecycle Overview (7 Phases in Two Strict Stages)
 
+Separate **Bootstrap** (building and wiring) completely from **Run** (listening, serving, and shutting down):
+
+```text
+Stage A: Bootstrap (Composition Root — no network listen, no goroutines)
+  Phase 1: Initialization  → Load config, create dependencies
+  Phase 2: Configuration   → Wire routes, health checks, server timeouts, and cleanup hooks
+  → Return (*App, error). If any step fails, clean up partial resources and exit before listening.
+
+Stage B: Run (Execution & Lifecycle Loop — operates on an already-bootstrapped App)
+  Phase 3: Startup         → Non-blocking ListenAndServe in goroutine
+  Phase 4: Serving         → Health checks: /livez, /readyz, /startupz
+  Phase 5: Drain           → Mark not-ready, wait for LB removal
+  Phase 6: Graceful Shutdown → server.Shutdown(ctx) with timeout
+  Phase 7: Cleanup         → Close DB, workers, files (reverse order)
 ```
-Phase 1: Initialization  → Load config, create dependencies
-Phase 2: Configuration   → Set server timeouts and TLS
-Phase 3: Startup         → Non-blocking ListenAndServe in goroutine
-Phase 4: Serving         → Health checks: /livez, /readyz
-Phase 5: Drain           → Mark not-ready, wait for LB removal
-Phase 6: Graceful Shutdown → server.Shutdown(ctx) with timeout
-Phase 7: Cleanup         → Close DB, workers, files (reverse order)
-```
+
+### Rule: Strict Separation of Bootstrap and Run
+
+- **`bootstrap()`** must ONLY load configuration, initialize dependencies, wire handlers/routes, configure `http.Server` timeouts, and register cleanup functions. It must **never** call `ListenAndServe`, `Serve`, or spawn long-lived background goroutines.
+- **`app.Run(ctx)`** must **never** load configuration or construct dependencies. It receives the already-bootstrapped `App`, binds the network listener, starts workers and the HTTP server, handles OS signals, and executes drain → shutdown → reverse-order cleanup.
+- **`main()`** stays a thin entrypoint: call `bootstrap()`, exit on error, then call `app.Run(ctx)`. This makes the entire application wiring testable without opening ports.
 
 ---
 
@@ -88,11 +100,11 @@ Reference: [03_startup.go](./examples/03_startup.go)
 
 Register **separate** endpoints for each health probe:
 
-| Probe       | Path        | What to Check                    | What NOT to Check       |
-|:------------|:------------|:---------------------------------|:------------------------|
-| **Liveness**  | `/livez`  | Process is alive (return 200)    | External dependencies   |
-| **Readiness** | `/readyz` | Critical dependencies (DB, etc.) | Non-critical services   |
-| **Startup**   | `/startupz` | Initialization complete         | —                       |
+| Probe         | Path         | What to Check                    | What NOT to Check       |
+|:--------------|:------------ |:---------------------------------|:------------------------|
+| **Liveness**  | `/livez`     | Process is alive (return 200)    | External dependencies   |
+| **Readiness** | `/readyz`    | Critical dependencies (DB, etc.) | Non-critical services   |
+| **Startup**   | `/startupz`  | Initialization complete          | —                       |
 
 > **DANGER**: A liveness probe that checks external databases can cause
 > **cascading failures** — all pods restart due to a temporary DB flicker.
@@ -127,8 +139,8 @@ Reference: [06_drain_phase.go](./examples/06_drain_phase.go)
 
 Use `server.Shutdown(ctx)` — **NOT** `server.Close()`.
 
-| Method     | Behavior                              |
-|:-----------|:--------------------------------------|
+| Method     | Behavior                               |
+|:-----------|:---------------------------------------|
 | `Shutdown` | Waits for in-flight requests to finish |
 | `Close`    | Immediately kills all connections      |
 
@@ -144,7 +156,7 @@ Reference: [07_graceful_shutdown.go](./examples/07_graceful_shutdown.go)
 
 Close resources in **reverse order of creation**:
 
-```
+```text
 1. Stop accepting new requests     (Shutdown)
 2. Wait for in-flight requests     (Shutdown)
 3. Cancel background workers       (context cancel)
@@ -163,7 +175,9 @@ Reference: [08_cleanup.go](./examples/08_cleanup.go)
 
 After implementing the server lifecycle, verify these criteria:
 
-```
+```text
+[ ] Bootstrap (`bootstrap()`) is completely separated from Run (`app.Run(ctx)`)
+[ ] Bootstrap does NOT bind ports, call ListenAndServe, or spawn background goroutines
 [ ] Server timeouts are set (ReadTimeout, ReadHeaderTimeout, WriteTimeout, IdleTimeout)
 [ ] ListenAndServe runs in a goroutine
 [ ] ErrServerClosed is handled correctly (not treated as fatal)
@@ -190,6 +204,7 @@ see: [complete_server.go](./examples/complete_server.go)
 
 | Anti-Pattern | Why It's Wrong | Correct Approach |
 | :--- | :--- | :--- |
+| Mixing `Bootstrap` and `Run` in `main()` | Hard to test wiring without binding ports; couples init to serving | Separate `bootstrap() (*App, error)` from `app.Run(ctx) error` |
 | `ListenAndServe` in `main()` without goroutine | Blocks signal handling | Run in goroutine |
 | Zero-value `http.Server{}` | No timeouts = resource exhaustion | Set all 4 timeouts |
 | Using `Close()` instead of `Shutdown()` | Drops in-flight requests | Use `Shutdown(ctx)` |

@@ -3,11 +3,19 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
 	"os"
+	"strings"
+	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/osmai4603-collab/accountant_integration/internal/config"
+	"github.com/osmai4603-collab/accountant_integration/internal/connectors"
+	"github.com/osmai4603-collab/accountant_integration/internal/ingestion"
 	"github.com/osmai4603-collab/accountant_integration/internal/observability"
+	postgresstore "github.com/osmai4603-collab/accountant_integration/internal/persistence/postgres"
 	"github.com/osmai4603-collab/accountant_integration/internal/server"
 )
 
@@ -25,33 +33,106 @@ func run() error {
 		return err
 	}
 	logger := observability.NewLogger(cfg.ServiceName, cfg.LogLevel)
-
-	// TODO(P2-01): replace with integrationDB.Ping(ctx) once the pgxpool is
-	// initialized. Until then the critical dependency check is a no-op.
-	readinessCheck := func(context.Context) error { return nil }
+	if strings.TrimSpace(cfg.IntegrationDSN) == "" {
+		return errors.New("API requires INTEGRATION_DB_DSN")
+	}
+	startupCtx, cancelStartup := context.WithTimeout(context.Background(), cfg.ShutdownGrace)
+	defer cancelStartup()
+	integrationPool, err := pgxpool.New(startupCtx, cfg.IntegrationDSN)
+	if err != nil {
+		return errors.New("API could not initialize the integration database pool")
+	}
+	if err := integrationPool.Ping(startupCtx); err != nil {
+		integrationPool.Close()
+		return errors.New("API could not connect to the integration database")
+	}
+	if err := postgresstore.CheckIntegrationSchema(startupCtx, integrationPool); err != nil {
+		integrationPool.Close()
+		return errors.New("API integration schema is unavailable; apply the documented migrations")
+	}
+	inboxStore, err := postgresstore.NewInboxStore(integrationPool)
+	if err != nil {
+		integrationPool.Close()
+		return err
+	}
+	inbound, err := ingestion.NewService(inboxStore)
+	if err != nil {
+		integrationPool.Close()
+		return err
+	}
+	verifier, err := connectors.NewWebhookVerifier(connectors.EnvSecretProvider{})
+	if err != nil {
+		integrationPool.Close()
+		return err
+	}
+	readinessCheck := func(ctx context.Context) error {
+		checkCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+		defer cancel()
+		return errors.Join(integrationPool.Ping(checkCtx), postgresstore.CheckIntegrationSchema(checkCtx, integrationPool))
+	}
 	health := server.NewHealthRegistry(cfg.ServiceName, readinessCheck)
 
 	mux := http.NewServeMux()
 	health.Register(mux, "/livez", "/readyz", "/startupz")
 	health.Register(mux, "/v1/health/live", "/v1/health/ready", "")
-
-	mux.HandleFunc("POST /v1/inbound/{connector}/events", func(w http.ResponseWriter, r *http.Request) {
-		// TODO(Stage 3): Authenticate source, validate envelope, persist to Inbox, return 202 Accepted.
-		writeJSON(w, http.StatusNotImplemented, map[string]string{
-			"error": "inbound ingestion not yet implemented",
-		})
-	})
+	mux.Handle("POST /v1/inbound/{connector}/events", inboundHandler(inbound, verifier))
 
 	// Cleanup hooks are registered in creation order and executed in reverse.
-	// TODO(P2-01): register the IntegrationDB pool closer before this logger hook.
 	cleanup := []server.CleanupFunc{
 		func(context.Context) error {
 			logger.Info("API cleanup complete")
 			return nil
 		},
+		func(context.Context) error {
+			integrationPool.Close()
+			return nil
+		},
 	}
 
 	return server.RunHTTPServer(context.Background(), cfg, logger, mux, health, cleanup...)
+}
+
+func inboundHandler(inbound ingestion.InboundPort, verifier *connectors.WebhookVerifier) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sourceSystem := strings.TrimSpace(r.PathValue("connector"))
+		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
+		if err != nil {
+			writeJSON(w, http.StatusRequestEntityTooLarge, map[string]string{"error": "request body is too large or unreadable"})
+			return
+		}
+		message := connectors.RawInboundMessage{
+			SourceSystem: sourceSystem,
+			Body:         body,
+			Timestamp:    r.Header.Get(connectors.DefaultTimestampHeader),
+			Signature:    r.Header.Get(connectors.DefaultSignatureHeader),
+			ReceivedAt:   time.Now().UTC(),
+		}
+		if err := verifier.Verify(r.Context(), message); err != nil {
+			status := http.StatusUnauthorized
+			if errors.Is(err, connectors.ErrInvalidTimestamp) {
+				status = http.StatusBadRequest
+			}
+			writeJSON(w, status, map[string]string{"error": "webhook authentication failed"})
+			return
+		}
+		accepted, err := inbound.Accept(r.Context(), message, r.Header.Get("Idempotency-Key"))
+		if err != nil {
+			switch {
+			case errors.Is(err, ingestion.ErrIdempotencyConflict):
+				writeJSON(w, http.StatusConflict, map[string]string{"error": "IDEMPOTENCY_PAYLOAD_MISMATCH"})
+			case errors.Is(err, ingestion.ErrInvalidInbound):
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid inbound event"})
+			default:
+				writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "inbound event could not be durably accepted"})
+			}
+			return
+		}
+		writeJSON(w, http.StatusAccepted, map[string]any{
+			"event_id":       accepted.EventID,
+			"correlation_id": accepted.CorrelationID,
+			"status":         map[bool]string{true: "duplicate", false: "accepted"}[accepted.Duplicate],
+		})
+	})
 }
 
 func writeJSON(w http.ResponseWriter, status int, payload any) {

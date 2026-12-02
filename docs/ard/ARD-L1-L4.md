@@ -27,7 +27,8 @@
 | `internal/server/lifecycle_test.go` | أُنشئ | اختبارات المهلات، تحول `readyz` إلى `503`، إتمام الطلب قيد التنفيذ، ترتيب `Cleanup`، وتنظيف فشل الربط. | `L4-01` |
 | `cmd/api/main.go` | عُدّل | إزالة `panic`، تسجيل منظم، تسجيل المسارات القياسية والقديمة، `ReadinessCheck` جاهز لـ `pgxpool`، وخطاف تنظيف. | `L2-01` |
 | `cmd/admin/main.go` | عُدّل | نفس نمط `cmd/api` مع الحفاظ على مسارات `/admin/v1/health/*` وإضافة المسارات القياسية. | `L2-02` |
-| `cmd/worker/main.go` | عُدّل | `WaitGroup`، إيقاف السحب ثم انتظار المهام بمهلة، `Drain`، تنظيف عكسي، وخادم صحة اختياري عبر `WORKER_HEALTH_ADDR`. | `L3-01` |
+| `cmd/worker/main.go` | عُدّل | `WaitGroup`، إيقاف السحب ثم انتظار المهام بمهلة، `Drain`، تنظيف عكسي، خادم صحة اختياري عبر `WORKER_HEALTH_ADDR`، وأولوية للإشارة على الـ ticker مع حد أقصى دفعة واحدة قيد التنفيذ. | `L3-01` |
+| `.gitignore` | عُدّل | تجاهل ثنائيات `cmd/*` المحلية (`/api`, `/admin`, `/worker`) لمنع إدراجها في المستودع. | نظافة المستودع |
 | `README.md` | عُدّل | توثيق `internal/server` ومتغيرات دورة الحياة. | توثيق التنفيذ |
 | `docs/plans/vertical_slice_impl_plan.md` | عُدّل | تسجيل `CHG-003` وإضافة ملكية الحزمة وحدود التنسيق مع `P2` و`P4`. | توثيق التنفيذ |
 
@@ -46,6 +47,8 @@
 | إتمام الطلب قيد التنفيذ قبل انتهاء `Shutdown` | اختبار وحدة | `TestInFlightRequestCompletesDuringGracefulShutdown`. | محقق |
 | تنفيذ `Cleanup` بترتيب عكسي | اختبار وحدة | `TestCleanupRunsInReverseOrder` و`TestRunCleanupAttemptsEveryStepAndJoinsErrors`. | محقق |
 | انتظار مهام العامل الجارية عبر `WaitGroup` | مراجعة كود + بناء | `cmd/worker/main.go` يستخدم `wg.Add(1)`/`defer wg.Done()` و`wg.Wait()` بمهلة. | محقق |
+| عدم بدء دفعة جديدة بعد إشارة الإيقاف | مراجعة كود | فحص `ctx.Err()` قبل كل tick وداخله، مع أولوية لمسار `ctx.Done()`. | محقق |
+| عدم تضخم goroutines عند بطء المعالجة | مراجعة كود | `batchSlot` بسعة 1 يحد التنفيذ بدفعة واحدة، وتُتخطى الـ ticks أثناء الانشغال. | محقق |
 | عدم تعطيل عزل `cmd/api` عن `accountant_engine` | فحص ساكن | `go list` أظهر استيرادات `cmd/api` القياسية والداخلية فقط دون `accounting_engine`. | محقق |
 
 ## 4. الاختبارات والفحوصات
@@ -62,6 +65,7 @@
 | `go list -f '{{.Imports}}' ./cmd/api ./cmd/admin ./cmd/worker` | التحقق من العزل المعماري | لا استيراد لـ `accounting_engine` أو `sdk` | — |
 | `lifecycle-smoke.sh` | تشغيل الثنائيات الثلاثة وفحص `livez`/`readyz` ثم `SIGTERM` | `api live=200 ready=200 exit=0`، `admin live=200 ready=200 exit=0`، `worker live=200 ready=200 exit=0` | يستخدم `WORKER_HEALTH_ADDR=127.0.0.1:18082` |
 | `lifecycle-drain-smoke.sh` | التحقق الفعلي من `Drain` | `drain ready=503 live=200 exit=0` | `DRAIN_DELAY=2s` |
+| `go run ./cmd/worker` + `SIGTERM` مع `WORKER_HEALTH_ADDR` | التحقق من مسار العامل الكامل | سجل `shutdown signal received` ثم `all in-flight worker batches completed` ثم `HTTP server stopped gracefully` ثم `worker cleanup` | لا دفعات جديدة بعد الإشارة |
 
 - **الاختبارات التي لم تُنفذ:** لا اختبارات إجهاد أو WebSocket/Hijacked connections؛ لا توجد مسارات WebSocket في النطاق الحالي.
 - **الاختبارات التي فشلت:** لا توجد إخفاقات نهائية.

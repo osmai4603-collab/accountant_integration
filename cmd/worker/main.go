@@ -3,18 +3,31 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/osmai4603-collab/accountant_integration/internal/config"
+	"github.com/osmai4603-collab/accountant_integration/internal/engine/gateway"
+	"github.com/osmai4603-collab/accountant_integration/internal/identity"
+	"github.com/osmai4603-collab/accountant_integration/internal/mapping"
+	"github.com/osmai4603-collab/accountant_integration/internal/normalization"
 	"github.com/osmai4603-collab/accountant_integration/internal/observability"
+	"github.com/osmai4603-collab/accountant_integration/internal/orchestration"
+	postgresstore "github.com/osmai4603-collab/accountant_integration/internal/persistence/postgres"
+	"github.com/osmai4603-collab/accountant_integration/internal/routing"
 	"github.com/osmai4603-collab/accountant_integration/internal/server"
+	"github.com/osmai4603-collab/accountant_integration/internal/validation"
+	"github.com/osmai4603-collab/accounting_engine/pkg/sdk"
+	enginepostgres "github.com/osmai4603-collab/accounting_engine/storage/postgres"
 )
 
 func main() {
@@ -31,9 +44,12 @@ func run() error {
 		return err
 	}
 	logger := observability.NewLogger(cfg.ServiceName, cfg.LogLevel)
-
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	runtime, err := initWorkerRuntime(ctx, cfg, logger)
+	if err != nil {
+		return err
+	}
 
 	logger.Info("starting integration worker",
 		"env", cfg.AppEnv,
@@ -41,13 +57,9 @@ func run() error {
 		"batch_size", cfg.WorkerBatch,
 	)
 
-	// TODO(Stage 5 / P2-04): Initialize IntegrationDB, EngineDB, sdk.Engine and
-	// SDKGateway here, before the health server starts, so readiness reflects a
-	// fully initialized worker.
-
 	// Optional lightweight health server for Kubernetes deployments. A bind
 	// failure only disables probes; it must not stop event processing.
-	health := server.NewHealthRegistry(cfg.ServiceName, nil)
+	health := server.NewHealthRegistry(cfg.ServiceName, runtime.readinessCheck)
 	healthMux := http.NewServeMux()
 	health.Register(healthMux, "/livez", "/readyz", "/startupz")
 	healthCfg := cfg
@@ -84,18 +96,40 @@ func run() error {
 	batchCtx, cancelBatches := context.WithCancel(context.WithoutCancel(ctx))
 	defer cancelBatches()
 
+	// At most one batch runs at a time. This keeps the poll loop responsive
+	// without accumulating goroutines when processing is slower than the poll
+	// interval.
+	batchSlot := make(chan struct{}, 1)
+
 runLoop:
 	for {
+		// Give termination priority over a ready tick so no new batch is
+		// pulled after the signal has been observed.
+		if ctx.Err() != nil {
+			logger.Info("shutdown signal received; stopping new worker batches")
+			break runLoop
+		}
+
 		select {
 		case <-ctx.Done():
 			logger.Info("shutdown signal received; stopping new worker batches")
 			break runLoop
 		case <-ticker.C:
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
-				processBatch(batchCtx, logger)
-			}()
+			if ctx.Err() != nil {
+				logger.Info("shutdown signal received; stopping new worker batches")
+				break runLoop
+			}
+			select {
+			case batchSlot <- struct{}{}:
+				wg.Add(1)
+				go func() {
+					defer wg.Done()
+					defer func() { <-batchSlot }()
+					processBatch(batchCtx, logger, runtime.processor, cfg.WorkerBatch)
+				}()
+			default:
+				logger.Debug("previous worker batch still running; skipping poll tick")
+			}
 		}
 	}
 
@@ -127,39 +161,120 @@ runLoop:
 
 	cleanupCtx, cancelCleanup := context.WithTimeout(context.Background(), cfg.ShutdownGrace)
 	defer cancelCleanup()
-	return errors.Join(healthErr, runCleanup(cleanupCtx, logger))
+	return errors.Join(healthErr, runCleanup(cleanupCtx, logger, runtime.cleanup...))
 }
 
-// processBatch is a placeholder until P2-04 wires Processor.ProcessOne.
-func processBatch(_ context.Context, logger *slog.Logger) {
-	// TODO(Stage 3/5): Pull inbox_events, run the orchestration pipeline, and
-	// submit the engine command through SDKGateway.
-	logger.Debug("worker poll tick (no-op until Stage 3/5 inbox & engine wiring)")
+func processBatch(ctx context.Context, logger *slog.Logger, processor *orchestration.Processor, batchSize int) {
+	processed := 0
+	for processed < batchSize {
+		if ctx.Err() != nil {
+			logger.Debug("skipping remaining worker batch; context cancelled")
+			return
+		}
+		worked, err := processor.ProcessOne(ctx)
+		if err != nil {
+			logger.Error("worker event processing stopped", "error_type", fmt.Sprintf("%T", err))
+			return
+		}
+		if !worked {
+			break
+		}
+		processed++
+	}
+	if processed > 0 {
+		logger.Debug("worker batch completed", "processed_count", processed)
+	}
 }
 
-// runCleanup releases resources in reverse creation order. Hooks are declared
-// in creation order because server.RunCleanup reverses them.
-func runCleanup(ctx context.Context, logger *slog.Logger) error {
+type workerRuntime struct {
+	processor      *orchestration.Processor
+	readinessCheck func(context.Context) error
+	cleanup        []server.CleanupFunc
+}
+
+func initWorkerRuntime(ctx context.Context, cfg config.Config, logger *slog.Logger) (*workerRuntime, error) {
+	if strings.TrimSpace(cfg.IntegrationDSN) == "" || strings.TrimSpace(cfg.EngineDSN) == "" {
+		return nil, errors.New("worker requires INTEGRATION_DB_DSN and ENGINE_DB_DSN")
+	}
 	cleanup := []server.CleanupFunc{
 		func(context.Context) error {
-			logger.Info("worker cleanup: logger flushed")
-			return nil
-		},
-		func(context.Context) error {
-			// TODO(P2-04): close the IntegrationDB pool.
-			logger.Debug("worker cleanup: IntegrationDB pool")
-			return nil
-		},
-		func(context.Context) error {
-			// TODO(P2-04): close the EngineDB pool.
-			logger.Debug("worker cleanup: EngineDB pool")
-			return nil
-		},
-		func(context.Context) error {
-			// TODO(P2-04): close SDKGateway / sdk.Engine if they expose Close.
-			logger.Debug("worker cleanup: SDKGateway / sdk.Engine")
+			logger.Info("worker cleanup complete")
 			return nil
 		},
 	}
+	fail := func(cause error) (*workerRuntime, error) {
+		cleanupCtx, cancel := context.WithTimeout(context.Background(), cfg.ShutdownGrace)
+		defer cancel()
+		return nil, errors.Join(cause, server.RunCleanup(cleanupCtx, logger, cleanup...))
+	}
+
+	integrationPool, err := pgxpool.New(ctx, cfg.IntegrationDSN)
+	if err != nil {
+		return fail(errors.New("worker could not initialize the integration database pool"))
+	}
+	cleanup = append(cleanup, func(context.Context) error { integrationPool.Close(); return nil })
+	if err := integrationPool.Ping(ctx); err != nil {
+		return fail(errors.New("worker could not connect to the integration database"))
+	}
+	if err := postgresstore.CheckIntegrationSchema(ctx, integrationPool); err != nil {
+		return fail(errors.New("worker integration schema is unavailable; apply the documented migrations"))
+	}
+
+	engineStorage, err := enginepostgres.New(ctx, cfg.EngineDSN)
+	if err != nil {
+		return fail(errors.New("worker could not initialize accountant_engine PostgreSQL storage"))
+	}
+	cleanup = append(cleanup, func(context.Context) error { engineStorage.Close(); return nil })
+	engine, err := sdk.NewBuilder(sdk.WithStoragePorts(engineStorage.Ports())).Build(ctx)
+	if err != nil {
+		return fail(errors.New("worker could not build accountant_engine SDK"))
+	}
+	cleanup = append(cleanup, func(cleanupCtx context.Context) error { return engine.CloseWithContext(cleanupCtx) })
+
+	engineGateway, err := gateway.NewSDKGateway(engine, engineStorage.Driver(), engineStorage)
+	if err != nil {
+		return fail(errors.New("worker could not initialize SDKGateway"))
+	}
+	lifecycleStore, err := postgresstore.NewLifecycleStore(integrationPool)
+	if err != nil {
+		return fail(err)
+	}
+	identityMappingStore, err := postgresstore.NewIdentityMappingStore(integrationPool)
+	if err != nil {
+		return fail(err)
+	}
+	resolver, err := identity.NewResolver(identityMappingStore)
+	if err != nil {
+		return fail(err)
+	}
+	mapper, err := mapping.NewService(identityMappingStore, os.Getenv("WORKER_ACTOR_ID"))
+	if err != nil {
+		return fail(err)
+	}
+	workerID := workerInstanceID()
+	processor, err := orchestration.NewProcessor(
+		lifecycleStore, normalization.NewDefaultRegistry(), validation.NewValidator(),
+		resolver, routing.NewSelector(), mapper, engineGateway,
+		orchestration.ProcessorOptions{WorkerID: workerID, LeaseDuration: 2 * time.Minute, EngineTimeout: 30 * time.Second},
+	)
+	if err != nil {
+		return fail(err)
+	}
+	readinessCheck := func(checkCtx context.Context) error {
+		return errors.Join(integrationPool.Ping(checkCtx), postgresstore.CheckIntegrationSchema(checkCtx, integrationPool), engineGateway.HealthCheck(checkCtx))
+	}
+	return &workerRuntime{processor: processor, readinessCheck: readinessCheck, cleanup: cleanup}, nil
+}
+
+func workerInstanceID() string {
+	host, err := os.Hostname()
+	if err != nil || host == "" {
+		host = "worker"
+	}
+	return fmt.Sprintf("%s-%d", host, os.Getpid())
+}
+
+// runCleanup releases resources in reverse creation order.
+func runCleanup(ctx context.Context, logger *slog.Logger, cleanup ...server.CleanupFunc) error {
 	return server.RunCleanup(ctx, logger, cleanup...)
 }

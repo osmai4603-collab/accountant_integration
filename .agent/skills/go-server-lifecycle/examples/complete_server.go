@@ -37,7 +37,44 @@ import (
 //   - https://pkg.go.dev/sync#WaitGroup
 // =============================================================================
 
+// App holds all bootstrapped dependencies and the configured HTTP server.
+// Constructed in bootstrap(); executed in Run(ctx).
+type App struct {
+	cfg     *config
+	logger  *slog.Logger
+	db      *sql.DB
+	health  *healthChecker
+	srv     *http.Server
+	wm      *workerManager
+	cleanup []func()
+}
+
 func main() {
+	app, err := bootstrap()
+	if err != nil {
+		slog.New(slog.NewJSONHandler(os.Stdout, nil)).
+			Error("bootstrap failed", "error", err)
+		os.Exit(1)
+	}
+
+	ctx, stop := signal.NotifyContext(
+		context.Background(),
+		os.Interrupt,    // SIGINT (Ctrl+C)
+		syscall.SIGTERM, // SIGTERM (Kubernetes, systemd)
+	)
+	defer stop()
+
+	if err := app.Run(ctx); err != nil {
+		app.logger.Error("server exited with error", "error", err)
+		os.Exit(1)
+	}
+}
+
+// =============================================================================
+// STAGE A: Bootstrap (Phases 1 & 2) — No network listen, no goroutines
+// =============================================================================
+
+func bootstrap() (*App, error) {
 	// ─────────────────────────────────────────────────────────────────────
 	// PHASE 1: Initialization
 	// ─────────────────────────────────────────────────────────────────────
@@ -51,11 +88,10 @@ func main() {
 	cfg := loadConfig()
 
 	// 1c. Initialize dependencies (DB, cache, etc.)
-	// If this fails, exit immediately — don't start a broken server.
+	// If this fails, return error immediately — never start a broken server.
 	db, err := initDB(cfg.DatabaseDSN)
 	if err != nil {
-		logger.Error("failed to initialize database", "error", err)
-		os.Exit(1)
+		return nil, fmt.Errorf("initialize database: %w", err)
 	}
 	logger.Info("dependencies initialized")
 
@@ -84,109 +120,119 @@ func main() {
 		MaxHeaderBytes:    1 << 20, // 1 MB
 	}
 
+	wm := newWorkerManager(logger)
+
+	// Register cleanup hooks in creation order (executed in reverse).
+	var cleanup []func()
+	if db != nil {
+		cleanup = append(cleanup, func() {
+			if err := db.Close(); err != nil {
+				logger.Error("failed to close database", "error", err)
+			} else {
+				logger.Info("database connection closed")
+			}
+		})
+	}
+
+	return &App{
+		cfg:     cfg,
+		logger:  logger,
+		db:      db,
+		health:  health,
+		srv:     srv,
+		wm:      wm,
+		cleanup: cleanup,
+	}, nil
+}
+
+// =============================================================================
+// STAGE B: Run (Phases 3–7) — Operates on an already-bootstrapped App
+// =============================================================================
+
+func (a *App) Run(ctx context.Context) error {
 	// ─────────────────────────────────────────────────────────────────────
 	// PHASE 3: Startup (Non-blocking)
 	// ─────────────────────────────────────────────────────────────────────
 
-	// 3a. Create a worker manager for background tasks.
-	wm := newWorkerManager(logger)
-
-	// 3b. Start example background workers.
-	wm.start("metrics-reporter", func(ctx context.Context) {
+	// 3a. Start background workers.
+	a.wm.start("metrics-reporter", func(workerCtx context.Context) {
 		ticker := time.NewTicker(30 * time.Second)
 		defer ticker.Stop()
 		for {
 			select {
-			case <-ctx.Done():
+			case <-workerCtx.Done():
 				return
 			case <-ticker.C:
-				logger.Info("reporting metrics...")
+				a.logger.Info("reporting metrics...")
 			}
 		}
 	})
 
-	// 3c. Start the HTTP server in a goroutine.
+	// 3b. Start the HTTP server in a goroutine.
 	serverErr := make(chan error, 1)
 	go func() {
-		logger.Info("server starting", "addr", srv.Addr)
-		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		a.logger.Info("server starting", "addr", a.srv.Addr)
+		if err := a.srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			serverErr <- err
 		}
 	}()
 
-	// 3d. Mark the server as ready after startup.
-	health.markReady()
-	logger.Info("server is ready to accept traffic")
+	// 3c. Mark the server as ready after startup.
+	a.health.markReady()
+	a.logger.Info("server is ready to accept traffic")
 
 	// ─────────────────────────────────────────────────────────────────────
 	// PHASE 4: Serving (wait for signal or error)
 	// ─────────────────────────────────────────────────────────────────────
-
-	// 4a. Register signal handler.
-	sigCtx, sigStop := signal.NotifyContext(
-		context.Background(),
-		os.Interrupt,    // SIGINT (Ctrl+C)
-		syscall.SIGTERM, // SIGTERM (Kubernetes, systemd)
-	)
-	defer sigStop()
-
-	// 4b. Wait for either a shutdown signal or a server error.
+	var runErr error
+	shutdownRequested := false
 	select {
 	case err := <-serverErr:
-		logger.Error("server failed", "error", err)
-		os.Exit(1)
-	case <-sigCtx.Done():
-		logger.Info("shutdown signal received")
+		a.logger.Error("server failed", "error", err)
+		runErr = err
+	case <-ctx.Done():
+		a.logger.Info("shutdown signal received")
+		shutdownRequested = true
 	}
 
 	// ─────────────────────────────────────────────────────────────────────
 	// PHASE 5: Drain
 	// ─────────────────────────────────────────────────────────────────────
+	a.health.markNotReady()
+	a.logger.Info("drain phase: marked as not ready")
 
-	// 5a. Mark as not ready → LB stops sending new traffic.
-	health.markNotReady()
-	logger.Info("drain phase: marked as not ready")
-
-	// 5b. Wait for LB to update its routing table.
-	drainTimeout := time.Duration(cfg.DrainSeconds) * time.Second
-	logger.Info("drain phase: waiting for LB to update", "timeout", drainTimeout)
-	time.Sleep(drainTimeout)
+	if shutdownRequested && a.cfg.DrainSeconds > 0 {
+		drainTimeout := time.Duration(a.cfg.DrainSeconds) * time.Second
+		a.logger.Info("drain phase: waiting for LB to update", "timeout", drainTimeout)
+		time.Sleep(drainTimeout)
+	}
 
 	// ─────────────────────────────────────────────────────────────────────
 	// PHASE 6: Graceful Shutdown
 	// ─────────────────────────────────────────────────────────────────────
-
-	shutdownTimeout := time.Duration(cfg.ShutdownSeconds) * time.Second
+	shutdownTimeout := time.Duration(a.cfg.ShutdownSeconds) * time.Second
 	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), shutdownTimeout)
 	defer shutdownCancel()
 
-	logger.Info("graceful shutdown starting", "timeout", shutdownTimeout)
-
-	if err := srv.Shutdown(shutdownCtx); err != nil {
-		logger.Error("graceful shutdown failed — forcing close", "error", err)
-		srv.Close()
+	a.logger.Info("graceful shutdown starting", "timeout", shutdownTimeout)
+	if err := a.srv.Shutdown(shutdownCtx); err != nil {
+		a.logger.Error("graceful shutdown failed — forcing close", "error", err)
+		_ = a.srv.Close()
+		runErr = errors.Join(runErr, err)
 	} else {
-		logger.Info("graceful shutdown completed")
+		a.logger.Info("graceful shutdown completed")
 	}
 
 	// ─────────────────────────────────────────────────────────────────────
 	// PHASE 7: Cleanup (reverse order of creation)
 	// ─────────────────────────────────────────────────────────────────────
-
-	// 7a. Stop background workers (they may still be writing to DB).
-	wm.stopAll()
-
-	// 7b. Close database connection.
-	if db != nil {
-		if err := db.Close(); err != nil {
-			logger.Error("failed to close database", "error", err)
-		} else {
-			logger.Info("database connection closed")
-		}
+	a.wm.stopAll()
+	for i := len(a.cleanup) - 1; i >= 0; i-- {
+		a.cleanup[i]()
 	}
 
-	// 7c. Final message.
-	logger.Info("server exited cleanly")
+	a.logger.Info("server exited cleanly")
+	return runErr
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

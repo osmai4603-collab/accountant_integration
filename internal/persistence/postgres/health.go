@@ -1,0 +1,36 @@
+package postgres
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+// CheckIntegrationSchema verifies the P1 tables used by the vertical slice
+// and returns a safe, non-DSN diagnostic when the schema is not installed.
+func CheckIntegrationSchema(ctx context.Context, pool *pgxpool.Pool) error {
+	if pool == nil {
+		return errors.New("postgres: integration pool is required")
+	}
+	var ready bool
+	err := pool.QueryRow(ctx, `
+		SELECT to_regclass(current_schema() || '.connected_systems') IS NOT NULL
+		   AND to_regclass(current_schema() || '.inbox_events') IS NOT NULL
+		   AND to_regclass(current_schema() || '.mapping_configs') IS NOT NULL
+		   AND to_regclass(current_schema() || '.engine_submissions') IS NOT NULL
+		   AND to_regclass(current_schema() || '.event_processing_attempts') IS NOT NULL
+		   AND EXISTS (
+			SELECT 1 FROM information_schema.columns
+			WHERE table_schema=current_schema() AND table_name='inbox_events'
+			  AND column_name='raw_payload_bytes'
+		   )`).Scan(&ready)
+	if err != nil {
+		return fmt.Errorf("postgres: inspect integration schema: %w", err)
+	}
+	if !ready {
+		return errors.New("postgres: integration schema is missing; apply migrations/000001_init_integration_core.up.sql and migrations/000002_align_lifecycle_and_idempotency.up.sql")
+	}
+	return nil
+}
