@@ -89,3 +89,72 @@ func (s *IdentityMappingStore) EffectiveMapping(ctx context.Context, tenant iden
 	}
 	return selected, nil
 }
+
+func (s *IdentityMappingStore) EffectiveDerivedMapping(ctx context.Context, tenant identity.TenantContext, financialEventCode string, effectiveAt time.Time) (mapping.DerivedMapping, error) {
+	if s == nil || s.pool == nil {
+		return mapping.DerivedMapping{}, errors.New("postgres mapping: store is not configured")
+	}
+	if tenant.CompanyID == uuid.Nil || tenant.TenantID == "" || financialEventCode == "" || effectiveAt.IsZero() {
+		return mapping.DerivedMapping{}, mapping.ErrDerivedMappingNotFound
+	}
+	rows, err := s.pool.Query(ctx, `
+		SELECT CASE scope_type WHEN 'COMPANY' THEN 3 WHEN 'TENANT' THEN 2 ELSE 1 END,
+		       id, mapping_id, version, financial_event_code, functional_currency,
+		       COALESCE(exchange_rate_source, ''), journal_template,
+		       COALESCE(knowledge_release_id, '00000000-0000-0000-0000-000000000000'::uuid),
+		       effective_from, effective_to
+		FROM ufis_accounting_mappings
+		WHERE financial_event_code=$1
+		  AND is_active
+		  AND effective_from <= $2
+		  AND (effective_to IS NULL OR $2 < effective_to)
+		  AND (
+		      (scope_type='COMPANY' AND tenant_id=$3 AND company_id=$4)
+		      OR (scope_type='TENANT' AND tenant_id=$3 AND company_id IS NULL)
+		      OR (scope_type='GLOBAL' AND tenant_id IS NULL AND company_id IS NULL)
+		  )
+		ORDER BY CASE scope_type WHEN 'COMPANY' THEN 3 WHEN 'TENANT' THEN 2 ELSE 1 END DESC,
+		         effective_from DESC, mapping_id ASC, version DESC
+		LIMIT 2`, financialEventCode, effectiveAt, tenant.TenantID, tenant.CompanyID)
+	if err != nil {
+		return mapping.DerivedMapping{}, fmt.Errorf("postgres mapping: select derived mapping: %w", err)
+	}
+	defer rows.Close()
+
+	var selected mapping.DerivedMapping
+	var selectedPrecedence int
+	selectedCount := 0
+	for rows.Next() {
+		var candidate mapping.DerivedMapping
+		var effectiveTo sql.NullTime
+		var scopePrecedence int
+		if err := rows.Scan(&scopePrecedence, &candidate.ID, &candidate.MappingID, &candidate.Version, &candidate.FinancialEventCode,
+			&candidate.FunctionalCurrency, &candidate.ExchangeRateSource, &candidate.JournalTemplate,
+			&candidate.KnowledgeReleaseID, &candidate.EffectiveFrom, &effectiveTo); err != nil {
+			return mapping.DerivedMapping{}, fmt.Errorf("postgres mapping: read derived mapping: %w", err)
+		}
+		if effectiveTo.Valid {
+			v := effectiveTo.Time
+			candidate.EffectiveTo = &v
+		}
+		if selectedCount == 0 {
+			selected = candidate
+			selectedPrecedence = scopePrecedence
+			selectedCount = 1
+			continue
+		}
+		if scopePrecedence == selectedPrecedence {
+			return mapping.DerivedMapping{}, fmt.Errorf("%w: multiple active derived mappings overlap at %s", mapping.ErrInvalidMapping, effectiveAt.UTC().Format(time.RFC3339Nano))
+		}
+		// Rows are ordered from most to least specific. Lower-precedence
+		// tenant/global mappings are fallback candidates, not ambiguities.
+		break
+	}
+	if err := rows.Err(); err != nil {
+		return mapping.DerivedMapping{}, fmt.Errorf("postgres mapping: read derived mappings: %w", err)
+	}
+	if selectedCount == 0 {
+		return mapping.DerivedMapping{}, mapping.ErrDerivedMappingNotFound
+	}
+	return selected, nil
+}

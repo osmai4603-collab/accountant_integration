@@ -95,6 +95,12 @@ type EngineGateway interface {
 	HealthCheck(ctx context.Context) error
 }
 
+// ReversalGateway is an optional capability for compensation flows. Keeping
+// it separate preserves existing P2/P4 gateway fakes and integrations.
+type ReversalGateway interface {
+	ReverseEntry(ctx context.Context, companyID uuid.UUID, entryID, reason string) (EngineResult, error)
+}
+
 // SDKGateway implements EngineGateway using an in-process sdk.Engine instance.
 type SDKGateway struct {
 	engine          sdk.Engine
@@ -174,6 +180,36 @@ func (g *SDKGateway) Submit(ctx context.Context, cmd EngineCommand) (EngineResul
 		Amount:      postedEntryAmount(entry),
 		Currency:    postedEntryCurrency(entry),
 	}, nil
+}
+
+// ReverseEntry compensates a posted engine entry. SDK ReverseEntry does not
+// accept a caller idempotency key, so an ambiguous/error result is resolved by
+// reading the original and its ReversedByID before returning. Engine-level
+// uniqueness prevents a second reversal of the same original.
+func (g *SDKGateway) ReverseEntry(ctx context.Context, companyID uuid.UUID, entryID, reason string) (EngineResult, error) {
+	if g == nil || g.engine == nil || companyID == uuid.Nil || strings.TrimSpace(entryID) == "" || strings.TrimSpace(reason) == "" {
+		return EngineResult{Status: StatusEngineRejected, FailureClass: "validation", Message: "company, entry, and reason are required"}, errors.New("gateway: invalid reversal request")
+	}
+	originalID, err := uuid.Parse(entryID)
+	if err != nil {
+		return EngineResult{Status: StatusEngineRejected, FailureClass: "validation", Message: "entry id is invalid"}, err
+	}
+	reversed, reverseErr := g.engine.Ledger().ReverseEntry(ctx, types.CompanyID(companyID), types.JournalEntryID(originalID), reason)
+	if reverseErr == nil {
+		return EngineResult{Status: StatusPosted, EntryID: reversed.ID.String()}, nil
+	}
+	original, getErr := g.engine.Ledger().GetEntry(ctx, types.CompanyID(companyID), types.JournalEntryID(originalID))
+	if getErr != nil {
+		return EngineResult{Status: StatusInProgress, FailureClass: "reconciliation", Message: "reversal outcome is unknown"}, errors.Join(reverseErr, getErr)
+	}
+	if original.ReversedByID == nil {
+		return EngineResult{Status: StatusEngineRejected, FailureClass: "engine", Message: "original entry was not reversed"}, reverseErr
+	}
+	reversal, getErr := g.engine.Ledger().GetEntry(ctx, types.CompanyID(companyID), *original.ReversedByID)
+	if getErr != nil {
+		return EngineResult{Status: StatusInProgress, FailureClass: "reconciliation", Message: "reversal exists but could not be loaded"}, getErr
+	}
+	return EngineResult{Status: StatusPosted, EntryID: reversal.ID.String()}, nil
 }
 
 // GetStatus queries the engine's durable idempotency store because sdk.Engine

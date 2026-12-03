@@ -60,19 +60,20 @@ func (o DerivationOutcome) Valid() bool {
 type DerivedEventStatus string
 
 const (
-	DerivedStatusPending   DerivedEventStatus = "PENDING"
-	DerivedStatusSubmitted DerivedEventStatus = "SUBMITTED"
-	DerivedStatusPosted    DerivedEventStatus = "POSTED"
-	DerivedStatusDeferred  DerivedEventStatus = "DEFERRED"
-	DerivedStatusFailed    DerivedEventStatus = "FAILED"
-	DerivedStatusReversed  DerivedEventStatus = "REVERSED"
+	DerivedStatusPending       DerivedEventStatus = "PENDING"
+	DerivedStatusSubmitted     DerivedEventStatus = "SUBMITTED"
+	DerivedStatusPosted        DerivedEventStatus = "POSTED"
+	DerivedStatusDeferred      DerivedEventStatus = "DEFERRED"
+	DerivedStatusNotApplicable DerivedEventStatus = "NOT_APPLICABLE"
+	DerivedStatusFailed        DerivedEventStatus = "FAILED"
+	DerivedStatusReversed      DerivedEventStatus = "REVERSED"
 )
 
 // Valid reports whether the derived status belongs to the published contract.
 func (s DerivedEventStatus) Valid() bool {
 	switch s {
 	case DerivedStatusPending, DerivedStatusSubmitted, DerivedStatusPosted,
-		DerivedStatusDeferred, DerivedStatusFailed, DerivedStatusReversed:
+		DerivedStatusDeferred, DerivedStatusNotApplicable, DerivedStatusFailed, DerivedStatusReversed:
 		return true
 	default:
 		return false
@@ -118,11 +119,47 @@ type DerivedFinancialEvent struct {
 
 	Status DerivedEventStatus `json:"derived_status"`
 
+	PostingSetID  string        `json:"posting_set_id,omitempty"`
+	PostingPolicy PostingPolicy `json:"posting_policy,omitempty"`
+
 	Currency string `json:"currency"`
 	Amount   Money  `json:"amount"`
 
 	OccurredAt  time.Time `json:"occurred_at"`
 	EffectiveAt time.Time `json:"effective_at"`
+}
+
+// PostingPolicy determines whether siblings must all post or may complete
+// independently under ADQ-07.
+type PostingPolicy string
+
+const (
+	PostingPolicyAtomic      PostingPolicy = "ATOMIC"
+	PostingPolicyIndependent PostingPolicy = "INDEPENDENT"
+)
+
+func (p PostingPolicy) Valid() bool {
+	return p == PostingPolicyAtomic || p == PostingPolicyIndependent
+}
+
+// RuleEvaluation is immutable evidence for one rule decision on one derived
+// event. It is stored separately from DerivationDecision because multiple
+// children of one parent may independently be NOT_APPLICABLE.
+type RuleEvaluation struct {
+	ID                       string    `json:"id"`
+	DerivedEventID           string    `json:"derived_event_id"`
+	Outcome                  string    `json:"outcome"`
+	ReasonCode               string    `json:"reason_code"`
+	RuleID                   string    `json:"rule_id"`
+	RuleVersion              string    `json:"rule_version"`
+	KnowledgeReleaseID       string    `json:"knowledge_release_id"`
+	EventDictionaryVersion   string    `json:"event_dictionary_version"`
+	DataDictionaryVersion    string    `json:"data_dictionary_version"`
+	FinancialRulesVersion    string    `json:"financial_rules_version"`
+	AccountingMappingVersion string    `json:"accounting_mapping_version"`
+	ContractSchemaVersion    string    `json:"contract_schema_version"`
+	MeasuredAmount           Money     `json:"measured_amount"`
+	EvaluatedAt              time.Time `json:"evaluated_at"`
 }
 
 // DerivationDecision records the deterministic 0/1/N outcome selected for a

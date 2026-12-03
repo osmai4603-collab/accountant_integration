@@ -151,7 +151,7 @@ func (s *LifecycleStore) Transition(ctx context.Context, transition orchestratio
 			return 0, err
 		}
 	}
-	if transition.To == contracts.StatusPosted || transition.To == contracts.StatusTerminalFailed || transition.To == contracts.StatusEngineRejected {
+	if transition.To == contracts.StatusPosted || transition.To == contracts.StatusNoFinancialImpact || transition.To == contracts.StatusPartiallyPosted || transition.To == contracts.StatusTerminalFailed || transition.To == contracts.StatusEngineRejected {
 		if err := s.enqueueTerminalNotification(ctx, tx, transition); err != nil {
 			return 0, err
 		}

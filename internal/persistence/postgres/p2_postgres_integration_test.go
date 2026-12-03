@@ -52,7 +52,7 @@ func newIsolatedIntegrationDB(t *testing.T) *pgxpool.Pool {
 		admin.Close()
 		t.Fatalf("connect isolated test schema: %v", err)
 	}
-	for _, name := range []string{"000001_init_integration_core.up.sql", "000002_align_lifecycle_and_idempotency.up.sql", "000003_p4_reliability_governance.up.sql", "000004_ufis_foundations_and_dictionaries.up.sql"} {
+	for _, name := range []string{"000001_init_integration_core.up.sql", "000002_align_lifecycle_and_idempotency.up.sql", "000003_p4_reliability_governance.up.sql", "000004_ufis_foundations_and_dictionaries.up.sql", "000005_p6_orchestration.up.sql"} {
 		migration, err := os.ReadFile(filepath.Join("../../../migrations", name))
 		if err != nil {
 			pool.Close()
@@ -194,5 +194,51 @@ func TestMappingStoreChecksAuthorizationAndEffectiveWindow(t *testing.T) {
 	}
 	if _, err := store.EffectiveMapping(ctx, tenant, "commerce.sale.completed", end); !errors.Is(err, mapping.ErrMappingNotFound) {
 		t.Fatalf("effective mapping at exclusive end error = %v", err)
+	}
+}
+
+func TestDerivedMappingStoreUsesScopePrecedenceAndFallback(t *testing.T) {
+	pool := newIsolatedIntegrationDB(t)
+	store, err := NewIdentityMappingStore(pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	company := uuid.New()
+	effectiveFrom := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	insert := func(scope, tenant string, companyID *uuid.UUID, code string) {
+		t.Helper()
+		var tenantValue, companyValue any
+		if tenant != "" {
+			tenantValue = tenant
+		}
+		if companyID != nil {
+			companyValue = *companyID
+		}
+		if _, err := pool.Exec(ctx, `
+			INSERT INTO ufis_accounting_mappings (
+				id, mapping_id, version, financial_event_code, name_ar, description,
+				journal_template, functional_currency, scope_type, tenant_id, company_id,
+				effective_from, created_by
+			) VALUES ($1,$2,'1','SALE_REVENUE',$3,'test mapping','{}'::jsonb,'SAR',$4,$5,$6,$7,'test')`,
+			uuid.New(), code, code, scope, tenantValue, companyValue, effectiveFrom); err != nil {
+			t.Fatalf("insert %s mapping: %v", scope, err)
+		}
+	}
+	insert("GLOBAL", "", nil, "global-map")
+	insert("TENANT", "tenant-a", nil, "tenant-map")
+	insert("COMPANY", "tenant-a", &company, "company-map")
+
+	selected, err := store.EffectiveDerivedMapping(ctx, identity.TenantContext{TenantID: "tenant-a", CompanyID: company}, "SALE_REVENUE", effectiveFrom.Add(time.Hour))
+	if err != nil || selected.MappingID != "company-map" {
+		t.Fatalf("company lookup = %q, %v; want company-map", selected.MappingID, err)
+	}
+	selected, err = store.EffectiveDerivedMapping(ctx, identity.TenantContext{TenantID: "tenant-a", CompanyID: uuid.New()}, "SALE_REVENUE", effectiveFrom.Add(time.Hour))
+	if err != nil || selected.MappingID != "tenant-map" {
+		t.Fatalf("tenant fallback = %q, %v; want tenant-map", selected.MappingID, err)
+	}
+	selected, err = store.EffectiveDerivedMapping(ctx, identity.TenantContext{TenantID: "tenant-b", CompanyID: uuid.New()}, "SALE_REVENUE", effectiveFrom.Add(time.Hour))
+	if err != nil || selected.MappingID != "global-map" {
+		t.Fatalf("global fallback = %q, %v; want global-map", selected.MappingID, err)
 	}
 }
