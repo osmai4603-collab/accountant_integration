@@ -45,6 +45,9 @@ func (s *LifecycleStore) ClaimNext(ctx context.Context, workerID string, lease t
 			q.status IN ('ACCEPTED', 'QUEUED')
 			OR (q.status='RETRY_WAIT' AND q.next_retry_at <= NOW())
 			OR (q.status IN ('PROCESSING', 'SUBMITTED') AND q.lease_until <= NOW())
+			OR (q.status IN ('PARTIALLY_POSTED', 'RECONCILIATION_REQUIRED')
+			    AND EXISTS (SELECT 1 FROM posting_sets ps WHERE ps.parent_event_id=q.event_id)
+			    AND (q.lease_until IS NULL OR q.lease_until <= NOW()))
 		)
 		AND (
 			q.ordering_key IS NULL OR NOT EXISTS (

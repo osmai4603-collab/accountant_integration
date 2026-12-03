@@ -389,6 +389,12 @@ type RulesStore interface {
 	SaveDecision(ctx context.Context, decision contracts.DerivationDecision) error
 }
 
+// PinnedRuleStore resolves the exact rule/version carried by persisted
+// derivation evidence. It supports replay after a newer rule becomes active.
+type PinnedRuleStore interface {
+	PinnedRule(ctx context.Context, scope Scope, eventCode, ruleID, ruleVersion string, effectiveAt time.Time) (Rule, error)
+}
+
 // Evaluator inspects one derived financial event against the rule effective at
 // the event's EffectiveAt and returns an explicit ELIGIBLE/DEFERRED/
 // NOT_APPLICABLE decision.
@@ -425,7 +431,20 @@ func (s *Service) Evaluate(ctx context.Context, event contracts.DerivedFinancial
 		return Evaluation{}, fmt.Errorf("%w: company_id: %v", ErrInvalidEvent, err)
 	}
 	scope := Scope{TenantID: strings.TrimSpace(event.TenantID), CompanyID: companyID}
-	rule, err := s.store.EffectiveRule(ctx, scope, strings.TrimSpace(event.FinancialEventCode), event.EffectiveAt)
+	eventCode := strings.TrimSpace(event.FinancialEventCode)
+	var rule Rule
+	if event.RuleID != "" && event.RuleVersion != "" {
+		if pinned, ok := s.store.(PinnedRuleStore); ok {
+			rule, err = pinned.PinnedRule(ctx, scope, eventCode, event.RuleID, event.RuleVersion, event.EffectiveAt)
+		} else {
+			rule, err = s.store.EffectiveRule(ctx, scope, eventCode, event.EffectiveAt)
+			if err == nil && (rule.RuleID != event.RuleID || rule.Version != event.RuleVersion) {
+				err = fmt.Errorf("%w: selected rule differs from persisted derivation evidence", ErrInvalidRule)
+			}
+		}
+	} else {
+		rule, err = s.store.EffectiveRule(ctx, scope, eventCode, event.EffectiveAt)
+	}
 	if err != nil {
 		return Evaluation{}, err
 	}
@@ -437,6 +456,9 @@ func (s *Service) Evaluate(ctx context.Context, event contracts.DerivedFinancial
 	}
 	if rule.EventCode != strings.TrimSpace(event.FinancialEventCode) {
 		return Evaluation{}, fmt.Errorf("%w: selected rule event code %q does not match %q", ErrInvalidRule, rule.EventCode, event.FinancialEventCode)
+	}
+	if event.RuleID != "" && (rule.RuleID != event.RuleID || rule.Version != event.RuleVersion) {
+		return Evaluation{}, fmt.Errorf("%w: selected rule does not match persisted derivation rule %s/%s", ErrInvalidRule, event.RuleID, event.RuleVersion)
 	}
 	if !rule.IsEffectiveAt(event.EffectiveAt) {
 		return Evaluation{}, fmt.Errorf("%w: selected rule is not effective at %s", ErrInvalidRule, event.EffectiveAt.UTC().Format(time.RFC3339Nano))

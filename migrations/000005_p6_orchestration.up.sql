@@ -55,6 +55,7 @@ CREATE TABLE derived_rule_evaluations (
     measured_amount NUMERIC(38,12),
     evaluated_at TIMESTAMPTZ NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT derived_rule_evaluations_one_per_child UNIQUE (derived_event_id),
     CONSTRAINT derived_rule_evaluations_evidence_check CHECK (
         btrim(reason_code) <> '' AND btrim(rule_id) <> '' AND btrim(rule_version) <> ''
         AND btrim(event_dictionary_version) <> '' AND btrim(data_dictionary_version) <> ''
@@ -71,6 +72,7 @@ CREATE TABLE posting_sets (
     policy TEXT NOT NULL CHECK (policy IN ('ATOMIC', 'INDEPENDENT')),
     status TEXT NOT NULL CHECK (status IN ('PENDING', 'SUBMITTING', 'PARTIALLY_POSTED', 'COMPENSATING', 'POSTED', 'RECONCILIATION_REQUIRED', 'FAILED')),
     version BIGINT NOT NULL DEFAULT 1,
+    fencing_token BIGINT NOT NULL DEFAULT 0 CHECK (fencing_token >= 0),
     failure_code TEXT NOT NULL DEFAULT '',
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -81,6 +83,12 @@ CREATE TABLE posting_set_members (
     posting_set_id UUID NOT NULL REFERENCES posting_sets(id) ON DELETE RESTRICT,
     derived_event_id UUID NOT NULL REFERENCES derived_financial_events(derived_event_id) ON DELETE RESTRICT,
     command_key TEXT NOT NULL,
+    command_payload JSONB NOT NULL DEFAULT '{}'::jsonb,
+    mapping_id TEXT NOT NULL DEFAULT '',
+    mapping_version TEXT NOT NULL DEFAULT '',
+    rule_id TEXT NOT NULL DEFAULT '',
+    rule_version TEXT NOT NULL DEFAULT '',
+    knowledge_release_id UUID REFERENCES ufis_knowledge_releases(id) ON DELETE RESTRICT,
     engine_entry_id TEXT NOT NULL DEFAULT '',
     status TEXT NOT NULL CHECK (status IN ('PENDING', 'SUBMITTED', 'POSTED', 'DEFERRED', 'NOT_APPLICABLE', 'COMPENSATION_PENDING', 'COMPENSATED', 'FAILED', 'RECONCILIATION_REQUIRED')),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -103,6 +111,41 @@ CREATE TABLE posting_set_attempts (
 CREATE INDEX idx_posting_sets_parent_status ON posting_sets(parent_event_id, status);
 CREATE INDEX idx_posting_set_members_status ON posting_set_members(posting_set_id, status);
 CREATE INDEX idx_posting_set_attempts_event ON posting_set_attempts(derived_event_id, occurred_at);
+
+CREATE FUNCTION reject_append_only_evidence_mutation()
+RETURNS TRIGGER LANGUAGE plpgsql AS $$
+BEGIN
+    RAISE EXCEPTION 'P6 evidence rows are append-only: % on % is forbidden', TG_OP, TG_TABLE_NAME
+        USING ERRCODE='55000';
+END $$;
+
+CREATE TRIGGER derived_rule_evaluations_append_only
+    BEFORE UPDATE OR DELETE ON derived_rule_evaluations
+    FOR EACH ROW EXECUTE FUNCTION reject_append_only_evidence_mutation();
+CREATE TRIGGER posting_set_attempts_append_only
+    BEFORE UPDATE OR DELETE ON posting_set_attempts
+    FOR EACH ROW EXECUTE FUNCTION reject_append_only_evidence_mutation();
+
+CREATE FUNCTION enforce_posting_member_evidence_immutable()
+RETURNS TRIGGER LANGUAGE plpgsql AS $$
+BEGIN
+    IF OLD.posting_set_id IS DISTINCT FROM NEW.posting_set_id
+       OR OLD.derived_event_id IS DISTINCT FROM NEW.derived_event_id
+       OR OLD.command_key IS DISTINCT FROM NEW.command_key
+       OR OLD.command_payload IS DISTINCT FROM NEW.command_payload
+       OR OLD.mapping_id IS DISTINCT FROM NEW.mapping_id
+       OR OLD.mapping_version IS DISTINCT FROM NEW.mapping_version
+       OR OLD.rule_id IS DISTINCT FROM NEW.rule_id
+       OR OLD.rule_version IS DISTINCT FROM NEW.rule_version
+       OR OLD.knowledge_release_id IS DISTINCT FROM NEW.knowledge_release_id THEN
+        RAISE EXCEPTION 'posting-set command evidence is immutable'
+            USING ERRCODE='55000';
+    END IF;
+    RETURN NEW;
+END $$;
+CREATE TRIGGER posting_set_members_evidence_immutable
+    BEFORE UPDATE ON posting_set_members
+    FOR EACH ROW EXECUTE FUNCTION enforce_posting_member_evidence_immutable();
 
 CREATE OR REPLACE FUNCTION enforce_no_financial_impact_evidence()
 RETURNS TRIGGER LANGUAGE plpgsql AS $$

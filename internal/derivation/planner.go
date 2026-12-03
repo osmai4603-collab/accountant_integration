@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/osmai4603-collab/accountant_integration/internal/contracts"
@@ -41,14 +42,38 @@ func (p *Planner) Plan(ctx context.Context, event contracts.EconomicEvent) (Deri
 		return DerivationInput{}, fmt.Errorf("%w: plan lacks pinned rule or knowledge release", ErrInvalidDerivationInput)
 	}
 	if len(input.Derivatives) > 0 {
-		policy := input.Derivatives[0].PostingPolicy
-		if !policy.Valid() {
-			return DerivationInput{}, fmt.Errorf("%w: posting policy is required", ErrInvalidDerivationInput)
-		}
-		setID := uuid.NewSHA1(uuid.NameSpaceURL, []byte("ufis-posting-set-v1:"+event.Envelope.EventID)).String()
+		setIDs := make(map[string]string)
+		groupIdentities := make([]string, len(input.Derivatives))
+		groupCount := make(map[string]struct{})
+		legacyGroup := true
 		for i := range input.Derivatives {
-			if input.Derivatives[i].PostingPolicy != policy {
-				return DerivationInput{}, fmt.Errorf("%w: one plan cannot mix posting policies", ErrInvalidDerivationInput)
+			spec := &input.Derivatives[i]
+			if !spec.PostingPolicy.Valid() {
+				return DerivationInput{}, fmt.Errorf("%w: posting policy is required", ErrInvalidDerivationInput)
+			}
+			groupKey := strings.TrimSpace(spec.PostingGroupKey)
+			if groupKey == "" {
+				groupKey = string(spec.PostingPolicy)
+			} else {
+				legacyGroup = false
+			}
+			identity := string(spec.PostingPolicy) + "\x00" + groupKey
+			groupIdentities[i] = identity
+			groupCount[identity] = struct{}{}
+		}
+		if legacyGroup && len(groupCount) == 1 {
+			for _, identity := range groupIdentities {
+				setIDs[identity] = ""
+			}
+		}
+		for i, identity := range groupIdentities {
+			setID, ok := setIDs[identity]
+			if !ok {
+				setID = uuid.NewSHA1(uuid.NameSpaceURL, []byte("ufis-posting-set-v2:"+event.Envelope.EventID+":"+identity)).String()
+				setIDs[identity] = setID
+			} else if setID == "" {
+				setID = uuid.NewSHA1(uuid.NameSpaceURL, []byte("ufis-posting-set-v1:"+event.Envelope.EventID)).String()
+				setIDs[identity] = setID
 			}
 			input.Derivatives[i].PostingSetID = setID
 		}

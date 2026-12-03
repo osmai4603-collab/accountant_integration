@@ -91,8 +91,8 @@ func (s *DerivationPlanStore) EffectivePlan(ctx context.Context, event contracts
 	for i := range specs {
 		if specs[i].PostingPolicy == "" {
 			specs[i].PostingPolicy = contracts.PostingPolicy(policy)
-		} else if string(specs[i].PostingPolicy) != policy {
-			return derivation.DerivationInput{}, fmt.Errorf("%w: plan policy conflicts with template", derivation.ErrInvalidDerivationInput)
+		} else if !specs[i].PostingPolicy.Valid() {
+			return derivation.DerivationInput{}, fmt.Errorf("%w: invalid posting policy %q", derivation.ErrInvalidDerivationInput, specs[i].PostingPolicy)
 		}
 	}
 	_ = scope

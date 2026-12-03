@@ -357,7 +357,7 @@ func newIntegrationPool(t *testing.T, ctx context.Context, dsn string) *pgxpool.
 		dropSchema(t, admin, schema)
 		t.Fatalf("connect isolated integration schema: %v", err)
 	}
-	for _, name := range []string{"000001_init_integration_core.up.sql", "000002_align_lifecycle_and_idempotency.up.sql", "000003_p4_reliability_governance.up.sql"} {
+	for _, name := range []string{"000001_init_integration_core.up.sql", "000002_align_lifecycle_and_idempotency.up.sql", "000003_p4_reliability_governance.up.sql", "000004_ufis_foundations_and_dictionaries.up.sql", "000005_p6_orchestration.up.sql"} {
 		migration, err := os.ReadFile(filepath.Join(repoRoot(), "migrations", name))
 		if err != nil {
 			pool.Close()

@@ -8,7 +8,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// CheckIntegrationSchema verifies the integration tables used by P1-P4 services
+// CheckIntegrationSchema verifies the integration tables used by P1-P6 services
 // and returns a safe, non-DSN diagnostic when the schema is not installed.
 func CheckIntegrationSchema(ctx context.Context, pool *pgxpool.Pool) error {
 	if pool == nil {
@@ -46,6 +46,11 @@ func CheckIntegrationSchema(ctx context.Context, pool *pgxpool.Pool) error {
 			SELECT 1 FROM information_schema.columns
 			WHERE table_schema=current_schema() AND table_name='inbox_events'
 			  AND column_name='retry_attempt'
+		   )
+		   AND EXISTS (
+			SELECT 1 FROM information_schema.columns
+			WHERE table_schema=current_schema() AND table_name='posting_sets'
+			  AND column_name='fencing_token'
 		   )`).Scan(&ready)
 	if err != nil {
 		return fmt.Errorf("postgres: inspect integration schema: %w", err)

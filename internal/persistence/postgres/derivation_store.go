@@ -2,14 +2,17 @@ package postgres
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/osmai4603-collab/accountant_integration/internal/contracts"
 	"github.com/osmai4603-collab/accountant_integration/internal/derivation"
+	"github.com/shopspring/decimal"
 )
 
 // ErrDerivationReplayConflict means a derivation row with the same semantic
@@ -69,6 +72,122 @@ func (s *DerivationStore) Save(ctx context.Context, result derivation.Derivation
 		return fmt.Errorf("postgres derivation: commit transaction: %w", err)
 	}
 	return nil
+}
+
+// HasParent reports whether immutable derivation evidence already marks an
+// event as a UFIS-owned workflow. The worker uses it to resume the correct
+// path even if a rollout's event-type allowlist changes.
+func (s *DerivationStore) HasParent(ctx context.Context, parentEventID string) (bool, error) {
+	if s == nil || s.pool == nil || strings.TrimSpace(parentEventID) == "" {
+		return false, errors.New("postgres derivation: store and parent event ID are required")
+	}
+	var exists bool
+	err := s.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM derivation_decisions WHERE parent_event_id=$1)`, parentEventID).Scan(&exists)
+	if err != nil {
+		return false, fmt.Errorf("postgres derivation: check parent evidence: %w", err)
+	}
+	return exists, nil
+}
+
+// Load rehydrates immutable derivation evidence for replay. Mutable child
+// statuses are loaded as observations but Save is never called for a rehydrated
+// result, so the worker cannot reset progressed lifecycle state.
+func (s *DerivationStore) Load(ctx context.Context, parentEventID string) (derivation.DerivationResult, bool, error) {
+	if s == nil || s.pool == nil || strings.TrimSpace(parentEventID) == "" {
+		return derivation.DerivationResult{}, false, errors.New("postgres derivation: store and parent event ID are required")
+	}
+	rows, err := s.pool.Query(ctx, `SELECT id,parent_event_id,parent_idempotency_key,sub_idempotency_key,outcome,derived_count,
+		rule_id,rule_version,reason_code,knowledge_release_id,event_dictionary_version,data_dictionary_version,contract_schema_version,decided_at
+		FROM derivation_decisions WHERE parent_event_id=$1 ORDER BY (sub_idempotency_key='') DESC,sub_idempotency_key`, parentEventID)
+	if err != nil {
+		return derivation.DerivationResult{}, false, fmt.Errorf("postgres derivation: load decisions: %w", err)
+	}
+	defer rows.Close()
+	var result derivation.DerivationResult
+	var found bool
+	for rows.Next() {
+		var decision contracts.DerivationDecision
+		var outcome string
+		var releaseID uuid.UUID
+		if err := rows.Scan(&decision.ID, &decision.ParentEventID, &decision.ParentIdempotencyKey, &decision.SubIdempotencyKey,
+			&outcome, &decision.DerivedCount, &decision.RuleID, &decision.RuleVersion, &decision.ReasonCode, &releaseID,
+			&decision.EventDictionaryVersion, &decision.DataDictionaryVersion, &decision.ContractSchemaVersion, &decision.DecidedAt); err != nil {
+			return derivation.DerivationResult{}, false, err
+		}
+		decision.Outcome = contracts.DerivationOutcome(outcome)
+		decision.KnowledgeReleaseID = releaseID.String()
+		if !found || decision.SubIdempotencyKey == "" {
+			if found && result.Decision.SubIdempotencyKey == "" {
+				result.SupportingDecisions = append(result.SupportingDecisions, decision)
+			} else {
+				result.Decision = decision
+			}
+		} else {
+			result.SupportingDecisions = append(result.SupportingDecisions, decision)
+		}
+		found = true
+	}
+	if err := rows.Err(); err != nil {
+		return derivation.DerivationResult{}, false, fmt.Errorf("postgres derivation: read decisions: %w", err)
+	}
+	if !found {
+		return derivation.DerivationResult{}, false, nil
+	}
+	rows.Close()
+	eventRows, err := s.pool.Query(ctx, `SELECT derived_event_id,parent_event_id,parent_idempotency_key,sub_idempotency_key,
+		tenant_id,company_id,ledger_id,source_system,financial_event_code,source_line_key,semantic_target_key,business_discriminator,
+		derived_seq,rule_id,rule_version,mapping_id,mapping_version,knowledge_release_id,event_dictionary_version,
+		data_dictionary_version,contract_schema_version,derivation_decision_id,reversal_of_event_id,derived_status,
+		currency,amount::text,occurred_at,effective_at,posting_set_id,posting_policy
+		FROM derived_financial_events WHERE parent_event_id=$1 ORDER BY derived_seq,derived_event_id`, parentEventID)
+	if err != nil {
+		return derivation.DerivationResult{}, false, fmt.Errorf("postgres derivation: load derived events: %w", err)
+	}
+	defer eventRows.Close()
+	for eventRows.Next() {
+		var event contracts.DerivedFinancialEvent
+		var companyID, releaseID, decisionID uuid.UUID
+		var reversalID, postingSetID *uuid.UUID
+		var postingPolicy sql.NullString
+		var status string
+		var currency, amountText string
+		if err := eventRows.Scan(&event.DerivedEventID, &event.ParentEventID, &event.ParentIdempotencyKey, &event.SubIdempotencyKey,
+			&event.TenantID, &companyID, &event.LedgerID, &event.SourceSystem, &event.FinancialEventCode, &event.SourceLineKey,
+			&event.SemanticTargetKey, &event.BusinessDiscriminator, &event.DerivedSeq, &event.RuleID, &event.RuleVersion,
+			&event.MappingID, &event.MappingVersion, &releaseID, &event.EventDictionaryVersion, &event.DataDictionaryVersion,
+			&event.ContractSchemaVersion, &decisionID, &reversalID, &status, &currency, &amountText, &event.OccurredAt, &event.EffectiveAt,
+			&postingSetID, &postingPolicy); err != nil {
+			return derivation.DerivationResult{}, false, err
+		}
+		amount, err := decimal.NewFromString(amountText)
+		if err != nil {
+			return derivation.DerivationResult{}, false, fmt.Errorf("postgres derivation: parse amount: %w", err)
+		}
+		event.Amount, err = contracts.NewMoney(amount, currency)
+		if err != nil {
+			return derivation.DerivationResult{}, false, fmt.Errorf("postgres derivation: validate amount: %w", err)
+		}
+		event.CompanyID, event.KnowledgeReleaseID, event.DerivationDecisionID = companyID.String(), releaseID.String(), decisionID.String()
+		event.Status = contracts.DerivedEventStatus(status)
+		event.Currency = currency
+		if reversalID != nil {
+			event.ReversalOfEventID = reversalID.String()
+		}
+		if postingSetID != nil {
+			event.PostingSetID = postingSetID.String()
+		}
+		if postingPolicy.Valid {
+			event.PostingPolicy = contracts.PostingPolicy(postingPolicy.String)
+		}
+		result.Events = append(result.Events, event)
+	}
+	if err := eventRows.Err(); err != nil {
+		return derivation.DerivationResult{}, false, err
+	}
+	if err := result.Validate(); err != nil {
+		return derivation.DerivationResult{}, false, fmt.Errorf("postgres derivation: persisted evidence is invalid: %w", err)
+	}
+	return result, true, nil
 }
 
 func insertDerivationDecision(ctx context.Context, tx pgx.Tx, decision contracts.DerivationDecision) error {

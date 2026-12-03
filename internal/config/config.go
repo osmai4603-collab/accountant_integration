@@ -37,6 +37,7 @@ type Config struct {
 
 	WorkerPollWait time.Duration
 	WorkerBatch    int
+	UFISEventTypes []string
 	LogLevel       string
 }
 
@@ -67,6 +68,7 @@ func Load(serviceName string) (Config, error) {
 		WorkerHealthAddr:      strings.TrimSpace(os.Getenv("WORKER_HEALTH_ADDR")),
 		WorkerPollWait:        durationOrDefault("WORKER_POLL_INTERVAL", 2*time.Second),
 		WorkerBatch:           intOrDefault("WORKER_BATCH_SIZE", 50),
+		UFISEventTypes:        csvOrEmpty("UFIS_EVENT_TYPES"),
 		LogLevel:              envOrDefault("LOG_LEVEL", "info"),
 	}
 
@@ -74,6 +76,21 @@ func Load(serviceName string) (Config, error) {
 		return Config{}, err
 	}
 	return cfg, nil
+}
+
+func csvOrEmpty(key string) []string {
+	value := strings.TrimSpace(os.Getenv(key))
+	if value == "" {
+		return nil
+	}
+	parts := strings.Split(value, ",")
+	values := make([]string, 0, len(parts))
+	for _, part := range parts {
+		if part = strings.TrimSpace(part); part != "" {
+			values = append(values, part)
+		}
+	}
+	return values
 }
 
 func validate(cfg Config) error {

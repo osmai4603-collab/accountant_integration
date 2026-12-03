@@ -10,9 +10,11 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/osmai4603-collab/accountant_integration/internal/contracts"
 	"github.com/osmai4603-collab/accountant_integration/internal/rules"
+	"github.com/shopspring/decimal"
 )
 
 const zeroUUIDLiteral = "00000000-0000-0000-0000-000000000000"
@@ -96,6 +98,57 @@ func (s *RulesStore) EffectiveRule(ctx context.Context, scope rules.Scope, event
 	if count == 0 {
 		return rules.Rule{}, fmt.Errorf("%w: event_code=%s effective_at=%s",
 			rules.ErrRuleNotFound, eventCode, effectiveAt.UTC().Format(time.RFC3339Nano))
+	}
+	return selected, nil
+}
+
+// PinnedRule loads the historical rule/version explicitly carried by a saved
+// derivation. It ignores the active-for-new-work flag but still checks scope
+// and half-open effective dates.
+func (s *RulesStore) PinnedRule(ctx context.Context, scope rules.Scope, eventCode, ruleID, version string, effectiveAt time.Time) (rules.Rule, error) {
+	if s == nil || s.pool == nil || strings.TrimSpace(eventCode) == "" || strings.TrimSpace(ruleID) == "" || strings.TrimSpace(version) == "" || effectiveAt.IsZero() {
+		return rules.Rule{}, fmt.Errorf("%w: pinned rule identity and effective time are required", rules.ErrRuleNotFound)
+	}
+	if err := scope.Validate(); err != nil {
+		return rules.Rule{}, err
+	}
+	rows, err := s.pool.Query(ctx, `SELECT id,rule_id,version,name_ar,description,event_code,eligibility_predicate,
+		recognition_basis,measurement_basis,reason_code,outcome,reversal_policy,scope_type,
+		COALESCE(tenant_id,''),COALESCE(company_id,'`+zeroUUIDLiteral+`'::uuid),
+		COALESCE(knowledge_release_id,'`+zeroUUIDLiteral+`'::uuid),effective_from,effective_to,is_active
+		FROM ufis_financial_rules WHERE event_code=$1 AND rule_id=$2 AND version=$3
+		AND effective_from<=$4 AND (effective_to IS NULL OR $4<effective_to)
+		AND ((scope_type='COMPANY' AND tenant_id=$5 AND company_id=$6)
+		 OR (scope_type='TENANT' AND tenant_id=$5 AND company_id IS NULL)
+		 OR (scope_type='GLOBAL' AND tenant_id IS NULL AND company_id IS NULL))
+		ORDER BY id LIMIT 2`, strings.TrimSpace(eventCode), strings.TrimSpace(ruleID), strings.TrimSpace(version), effectiveAt,
+		strings.TrimSpace(scope.TenantID), scope.CompanyID)
+	if err != nil {
+		return rules.Rule{}, fmt.Errorf("postgres rules: select pinned rule: %w", err)
+	}
+	defer rows.Close()
+	var selected rules.Rule
+	selectedPrecedence, count := 0, 0
+	for rows.Next() {
+		candidate, err := scanRule(rows)
+		if err != nil {
+			return rules.Rule{}, err
+		}
+		if !candidate.AppliesTo(scope) {
+			continue
+		}
+		precedence := candidate.ScopeType.Precedence()
+		if precedence > selectedPrecedence {
+			selected, selectedPrecedence, count = candidate, precedence, 1
+		} else if precedence == selectedPrecedence {
+			count++
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return rules.Rule{}, err
+	}
+	if count != 1 {
+		return rules.Rule{}, fmt.Errorf("%w: expected one pinned %s/%s rule, found %d", rules.ErrRuleNotFound, ruleID, version, count)
 	}
 	return selected, nil
 }
@@ -222,6 +275,101 @@ func (s *RulesStore) SaveEvaluation(ctx context.Context, evaluation contracts.Ru
 	if s == nil || s.pool == nil {
 		return errors.New("postgres rules: store is not configured")
 	}
+	return persistRuleEvaluation(ctx, s.pool, evaluation)
+}
+
+// SaveEvaluationAndStatus atomically records immutable rule evidence and moves
+// the derived event into the corresponding non-posted state. A replay never
+// resets a child that has already advanced through posting.
+func (s *RulesStore) SaveEvaluationAndStatus(ctx context.Context, evaluation contracts.RuleEvaluation) error {
+	if s == nil || s.pool == nil {
+		return errors.New("postgres rules: store is not configured")
+	}
+	derivedID, err := uuid.Parse(evaluation.DerivedEventID)
+	if err != nil {
+		return fmt.Errorf("%w: derived event id: %v", rules.ErrInvalidDecision, err)
+	}
+	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{})
+	if err != nil {
+		return fmt.Errorf("postgres rules: begin evaluation transaction: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if err := persistRuleEvaluation(ctx, tx, evaluation); err != nil {
+		return err
+	}
+	status := contracts.DerivedStatusPending
+	switch evaluation.Outcome {
+	case "DEFERRED":
+		status = contracts.DerivedStatusDeferred
+	case "NOT_APPLICABLE":
+		status = contracts.DerivedStatusNotApplicable
+	case "ELIGIBLE":
+	default:
+		return fmt.Errorf("%w: unknown outcome %q", rules.ErrInvalidDecision, evaluation.Outcome)
+	}
+	if _, err := tx.Exec(ctx, `UPDATE derived_financial_events SET derived_status=$2,updated_at=NOW()
+		WHERE derived_event_id=$1 AND derived_status='PENDING'`, derivedID, string(status)); err != nil {
+		return fmt.Errorf("postgres rules: update derived event status: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("postgres rules: commit evaluation transaction: %w", err)
+	}
+	return nil
+}
+
+// LoadEvaluations returns the immutable saved decisions for a parent, keyed by
+// derived-event ID. Replays use these decisions instead of selecting a newer
+// rule and silently changing the original outcome.
+func (s *RulesStore) LoadEvaluations(ctx context.Context, parentEventID string) (map[string]contracts.RuleEvaluation, error) {
+	if s == nil || s.pool == nil || strings.TrimSpace(parentEventID) == "" {
+		return nil, errors.New("postgres rules: store and parent event ID are required")
+	}
+	rows, err := s.pool.Query(ctx, `SELECT r.id,r.derived_event_id,r.outcome,r.reason_code,r.rule_id,r.rule_version,
+		r.knowledge_release_id,r.event_dictionary_version,r.data_dictionary_version,r.financial_rules_version,
+		r.accounting_mapping_version,r.contract_schema_version,r.measured_currency,r.measured_amount::text,r.evaluated_at
+		FROM derived_rule_evaluations r JOIN derived_financial_events d USING (derived_event_id)
+		WHERE d.parent_event_id=$1 ORDER BY d.derived_seq,r.derived_event_id`, parentEventID)
+	if err != nil {
+		return nil, fmt.Errorf("postgres rules: load evaluations: %w", err)
+	}
+	defer rows.Close()
+	evaluations := make(map[string]contracts.RuleEvaluation)
+	for rows.Next() {
+		var evaluation contracts.RuleEvaluation
+		var releaseID uuid.UUID
+		var currency string
+		var amount sql.NullString
+		if err := rows.Scan(&evaluation.ID, &evaluation.DerivedEventID, &evaluation.Outcome, &evaluation.ReasonCode,
+			&evaluation.RuleID, &evaluation.RuleVersion, &releaseID, &evaluation.EventDictionaryVersion,
+			&evaluation.DataDictionaryVersion, &evaluation.FinancialRulesVersion, &evaluation.AccountingMappingVersion,
+			&evaluation.ContractSchemaVersion, &currency, &amount, &evaluation.EvaluatedAt); err != nil {
+			return nil, fmt.Errorf("postgres rules: scan evaluation: %w", err)
+		}
+		evaluation.KnowledgeReleaseID = releaseID.String()
+		if amount.Valid {
+			parsed, err := decimal.NewFromString(amount.String)
+			if err != nil {
+				return nil, fmt.Errorf("postgres rules: parse measured amount: %w", err)
+			}
+			evaluation.MeasuredAmount, err = contracts.NewMoney(parsed, currency)
+			if err != nil {
+				return nil, fmt.Errorf("postgres rules: validate measured amount: %w", err)
+			}
+		}
+		evaluations[evaluation.DerivedEventID] = evaluation
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("postgres rules: read evaluations: %w", err)
+	}
+	return evaluations, nil
+}
+
+type ruleEvaluationQuerier interface {
+	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
+	QueryRow(context.Context, string, ...any) pgx.Row
+}
+
+func persistRuleEvaluation(ctx context.Context, db ruleEvaluationQuerier, evaluation contracts.RuleEvaluation) error {
 	if strings.TrimSpace(evaluation.ID) == "" || strings.TrimSpace(evaluation.DerivedEventID) == "" ||
 		strings.TrimSpace(evaluation.Outcome) == "" || strings.TrimSpace(evaluation.ReasonCode) == "" || evaluation.EvaluatedAt.IsZero() {
 		return fmt.Errorf("%w: incomplete rule evaluation", rules.ErrInvalidDecision)
@@ -248,7 +396,7 @@ func (s *RulesStore) SaveEvaluation(ctx context.Context, evaluation contracts.Ru
 	} else if evaluation.Outcome != "DEFERRED" && evaluation.Outcome != "NOT_APPLICABLE" {
 		return fmt.Errorf("%w: unknown outcome %q", rules.ErrInvalidDecision, evaluation.Outcome)
 	}
-	tag, err := s.pool.Exec(ctx, `
+	tag, err := db.Exec(ctx, `
 		INSERT INTO derived_rule_evaluations (
 		 id, derived_event_id, outcome, reason_code, rule_id, rule_version, knowledge_release_id,
 		 event_dictionary_version, data_dictionary_version, financial_rules_version,
@@ -266,19 +414,27 @@ func (s *RulesStore) SaveEvaluation(ctx context.Context, evaluation contracts.Ru
 	}
 	var existingID uuid.UUID
 	var outcome, reason, ruleID, version, ed, dd, fr, am, cs string
+	var existingCurrency string
+	var existingAmount sql.NullString
 	var existingRelease uuid.UUID
 	var evaluatedAt time.Time
-	err = s.pool.QueryRow(ctx, `SELECT id,outcome,reason_code,rule_id,rule_version,knowledge_release_id,
+	err = db.QueryRow(ctx, `SELECT id,outcome,reason_code,rule_id,rule_version,knowledge_release_id,
 	 event_dictionary_version,data_dictionary_version,financial_rules_version,accounting_mapping_version,
-	 contract_schema_version,evaluated_at FROM derived_rule_evaluations WHERE derived_event_id=$1`, derivedID).
-		Scan(&existingID, &outcome, &reason, &ruleID, &version, &existingRelease, &ed, &dd, &fr, &am, &cs, &evaluatedAt)
+	 contract_schema_version,measured_currency,measured_amount::text,evaluated_at FROM derived_rule_evaluations WHERE derived_event_id=$1`, derivedID).
+		Scan(&existingID, &outcome, &reason, &ruleID, &version, &existingRelease, &ed, &dd, &fr, &am, &cs,
+			&existingCurrency, &existingAmount, &evaluatedAt)
 	if err != nil {
 		return fmt.Errorf("postgres rules: read evaluation: %w", err)
+	}
+	amountMatches := !existingAmount.Valid && evaluation.Outcome != "ELIGIBLE"
+	if existingAmount.Valid && evaluation.Outcome == "ELIGIBLE" {
+		parsed, parseErr := decimal.NewFromString(existingAmount.String)
+		amountMatches = parseErr == nil && parsed.Equal(evaluation.MeasuredAmount.Amount()) && existingCurrency == currency
 	}
 	if existingID != id || outcome != evaluation.Outcome || reason != evaluation.ReasonCode || ruleID != evaluation.RuleID ||
 		version != evaluation.RuleVersion || existingRelease != releaseID || ed != evaluation.EventDictionaryVersion ||
 		dd != evaluation.DataDictionaryVersion || fr != evaluation.FinancialRulesVersion || am != evaluation.AccountingMappingVersion ||
-		cs != evaluation.ContractSchemaVersion || !evaluatedAt.Equal(evaluation.EvaluatedAt) {
+		cs != evaluation.ContractSchemaVersion || !evaluatedAt.Equal(evaluation.EvaluatedAt) || !amountMatches {
 		return fmt.Errorf("%w: derived event %s", rules.ErrDecisionConflict, derivedID)
 	}
 	return nil

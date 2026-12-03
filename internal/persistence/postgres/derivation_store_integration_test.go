@@ -158,6 +158,15 @@ func TestDerivationStorePersistsMultipleAndReplaysIdempotently(t *testing.T) {
 	if stillPosted != len(result.Events) {
 		t.Fatalf("replay reset lifecycle fields: posted=%d, want %d", stillPosted, len(result.Events))
 	}
+	rehydrated, found, err := store.Load(ctx, parentID)
+	if err != nil || !found || len(rehydrated.Events) != len(result.Events) || len(rehydrated.SupportingDecisions) != len(result.SupportingDecisions) {
+		t.Fatalf("Load() found=%v result=%#v err=%v", found, rehydrated, err)
+	}
+	for _, event := range rehydrated.Events {
+		if event.Status != contracts.DerivedStatusPosted {
+			t.Fatalf("rehydrated child %s status = %s, want POSTED", event.DerivedEventID, event.Status)
+		}
+	}
 
 	// Different immutable evidence for the same semantic identity fails closed.
 	tampered := result

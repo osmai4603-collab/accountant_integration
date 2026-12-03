@@ -16,6 +16,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/osmai4603-collab/accountant_integration/internal/config"
+	"github.com/osmai4603-collab/accountant_integration/internal/derivation"
 	"github.com/osmai4603-collab/accountant_integration/internal/engine/gateway"
 	"github.com/osmai4603-collab/accountant_integration/internal/identity"
 	"github.com/osmai4603-collab/accountant_integration/internal/mapping"
@@ -25,6 +26,7 @@ import (
 	postgresstore "github.com/osmai4603-collab/accountant_integration/internal/persistence/postgres"
 	"github.com/osmai4603-collab/accountant_integration/internal/reliability"
 	"github.com/osmai4603-collab/accountant_integration/internal/routing"
+	"github.com/osmai4603-collab/accountant_integration/internal/rules"
 	"github.com/osmai4603-collab/accountant_integration/internal/server"
 	"github.com/osmai4603-collab/accountant_integration/internal/validation"
 	"github.com/osmai4603-collab/accounting_engine/pkg/sdk"
@@ -259,10 +261,46 @@ func initWorkerRuntime(ctx context.Context, cfg config.Config, logger *slog.Logg
 		return fail(err)
 	}
 	workerID := workerInstanceID()
+	var ufisProcessor *orchestration.UFISProcessor
+	if len(cfg.UFISEventTypes) > 0 {
+		planStore, storeErr := postgresstore.NewDerivationPlanStore(integrationPool)
+		if storeErr != nil {
+			return fail(storeErr)
+		}
+		planner, planErr := derivation.NewPlanner(planStore)
+		if planErr != nil {
+			return fail(planErr)
+		}
+		derivationStore, storeErr := postgresstore.NewDerivationStore(integrationPool)
+		if storeErr != nil {
+			return fail(storeErr)
+		}
+		rulesStore, storeErr := postgresstore.NewRulesStore(integrationPool)
+		if storeErr != nil {
+			return fail(storeErr)
+		}
+		evaluator, evalErr := rules.NewEvaluator(rulesStore)
+		if evalErr != nil {
+			return fail(evalErr)
+		}
+		postingStore, storeErr := postgresstore.NewPostingSetStore(integrationPool)
+		if storeErr != nil {
+			return fail(storeErr)
+		}
+		ufisProcessor, err = orchestration.NewUFISProcessor(lifecycleStore, normalization.NewDefaultRegistry(), validation.NewValidator(),
+			resolver, routing.NewSelector(), planner, derivation.NewService(), derivationStore, evaluator,
+			rulesStore, mapper, postingStore, engineGateway, engineGateway,
+			orchestration.UFISProcessorOptions{EngineTimeout: 30 * time.Second})
+		if err != nil {
+			return fail(err)
+		}
+		logger.Info("UFIS processing enabled", "event_type_count", len(cfg.UFISEventTypes))
+	}
 	processor, err := orchestration.NewProcessor(
 		lifecycleStore, normalization.NewDefaultRegistry(), validation.NewValidator(),
 		resolver, routing.NewSelector(), mapper, engineGateway,
-		orchestration.ProcessorOptions{WorkerID: workerID, LeaseDuration: 2 * time.Minute, EngineTimeout: 30 * time.Second},
+		orchestration.ProcessorOptions{WorkerID: workerID, LeaseDuration: 2 * time.Minute, EngineTimeout: 30 * time.Second,
+			UFISProcessor: ufisProcessor, UFISEventTypes: cfg.UFISEventTypes},
 	)
 	if err != nil {
 		return fail(err)

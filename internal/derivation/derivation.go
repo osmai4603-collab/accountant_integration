@@ -99,6 +99,9 @@ type DerivativeSpec struct {
 
 	PostingSetID  string                  `json:"posting_set_id,omitempty"`
 	PostingPolicy contracts.PostingPolicy `json:"posting_policy,omitempty"`
+	// PostingGroupKey separates ADQ-07 groups under one parent. When omitted,
+	// the planner groups derivatives by posting policy for compatibility.
+	PostingGroupKey string `json:"posting_group_key,omitempty"`
 }
 
 func (s DerivativeSpec) validate() error {

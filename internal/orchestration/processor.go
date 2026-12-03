@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -63,19 +64,21 @@ type EventTransition struct {
 }
 
 type Processor struct {
-	store       LifecycleStore
-	normalizer  normalization.Normalizer
-	validator   validation.Validator
-	identity    identity.IdentityResolver
-	router      routing.RouteSelector
-	mapper      mapping.Mapper
-	engine      gateway.EngineGateway
-	workerID    string
-	lease       time.Duration
-	engineWait  time.Duration
-	retryPolicy reliability.RetryPolicy
-	retryBudget *reliability.RetryBudget
-	circuit     *reliability.CircuitBreaker
+	store          LifecycleStore
+	normalizer     normalization.Normalizer
+	validator      validation.Validator
+	identity       identity.IdentityResolver
+	router         routing.RouteSelector
+	mapper         mapping.Mapper
+	engine         gateway.EngineGateway
+	workerID       string
+	lease          time.Duration
+	engineWait     time.Duration
+	retryPolicy    reliability.RetryPolicy
+	retryBudget    *reliability.RetryBudget
+	circuit        *reliability.CircuitBreaker
+	ufis           *UFISProcessor
+	ufisEventTypes map[string]struct{}
 }
 
 type ProcessorOptions struct {
@@ -85,6 +88,8 @@ type ProcessorOptions struct {
 	RetryPolicy    reliability.RetryPolicy
 	RetryBudget    *reliability.RetryBudget
 	CircuitBreaker *reliability.CircuitBreaker
+	UFISProcessor  *UFISProcessor
+	UFISEventTypes []string
 }
 
 func NewProcessor(store LifecycleStore, normalizer normalization.Normalizer, validator validation.Validator,
@@ -118,7 +123,18 @@ func NewProcessor(store LifecycleStore, normalizer normalization.Normalizer, val
 		lease: options.LeaseDuration, engineWait: options.EngineTimeout,
 		retryPolicy: options.RetryPolicy, retryBudget: options.RetryBudget,
 		circuit: options.CircuitBreaker,
+		ufis:    options.UFISProcessor, ufisEventTypes: eventTypeSet(options.UFISEventTypes),
 	}, nil
+}
+
+func eventTypeSet(values []string) map[string]struct{} {
+	set := make(map[string]struct{}, len(values))
+	for _, value := range values {
+		if value = strings.TrimSpace(value); value != "" {
+			set[value] = struct{}{}
+		}
+	}
+	return set
 }
 
 // ProcessOne claims and processes one durable inbox event. A false return
@@ -127,6 +143,15 @@ func (p *Processor) ProcessOne(ctx context.Context) (bool, error) {
 	item, ok, err := p.store.ClaimNext(ctx, p.workerID, p.lease)
 	if err != nil || !ok {
 		return ok, err
+	}
+	if p.ufis != nil {
+		useUFIS, err := p.ufis.ShouldProcess(ctx, item, p.ufisEventTypes)
+		if err != nil {
+			return true, err
+		}
+		if useUFIS {
+			return true, p.ufis.ProcessClaimed(ctx, item)
+		}
 	}
 	if item.Status == contracts.StatusSubmitted {
 		return true, p.resolveSubmitted(ctx, item)
