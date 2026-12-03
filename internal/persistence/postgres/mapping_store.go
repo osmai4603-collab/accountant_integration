@@ -106,6 +106,11 @@ func (s *IdentityMappingStore) EffectiveDerivedMapping(ctx context.Context, tena
 		FROM ufis_accounting_mappings
 		WHERE financial_event_code=$1
 		  AND is_active
+		  AND NOT EXISTS (
+		      SELECT 1 FROM ufis_admin_versions v
+		      WHERE v.dictionary_type='MAPPING' AND v.version_id=ufis_accounting_mappings.id
+		        AND v.status IN ('SUSPENDED','RETIRED','SUPERSEDED')
+		  )
 		  AND effective_from <= $2
 		  AND (effective_to IS NULL OR $2 < effective_to)
 		  AND (

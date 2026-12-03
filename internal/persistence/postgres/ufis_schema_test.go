@@ -116,12 +116,16 @@ func TestP5MigrationRollsBackAndReappliesCleanly(t *testing.T) {
 	pool := newIsolatedIntegrationDB(t)
 	requireUfisTables(t, pool, true)
 
+	applyMigrationFile(t, pool, "000007_p7_reconciliation_items.down.sql")
+	applyMigrationFile(t, pool, "000006_p7_admin_versioning.down.sql")
 	applyMigrationFile(t, pool, "000005_p6_orchestration.down.sql")
 	applyMigrationFile(t, pool, "000004_ufis_foundations_and_dictionaries.down.sql")
 	requireUfisTables(t, pool, false)
 
 	applyMigrationFile(t, pool, "000004_ufis_foundations_and_dictionaries.up.sql")
 	applyMigrationFile(t, pool, "000005_p6_orchestration.up.sql")
+	applyMigrationFile(t, pool, "000006_p7_admin_versioning.up.sql")
+	applyMigrationFile(t, pool, "000007_p7_reconciliation_items.up.sql")
 	requireUfisTables(t, pool, true)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)

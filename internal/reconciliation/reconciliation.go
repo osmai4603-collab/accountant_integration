@@ -14,11 +14,15 @@ import (
 type DiscrepancyType string
 
 const (
-	DiscrepancyMissing       DiscrepancyType = "MISSING"
-	DiscrepancyDuplicate     DiscrepancyType = "DUPLICATE"
-	DiscrepancyDelayed       DiscrepancyType = "DELAYED"
-	DiscrepancyRejected      DiscrepancyType = "REJECTED"
-	DiscrepancyValueMismatch DiscrepancyType = "VALUE_MISMATCH"
+	DiscrepancyMissing                 DiscrepancyType = "MISSING"
+	DiscrepancyDuplicate               DiscrepancyType = "DUPLICATE"
+	DiscrepancyDelayed                 DiscrepancyType = "DELAYED"
+	DiscrepancyRejected                DiscrepancyType = "REJECTED"
+	DiscrepancyValueMismatch           DiscrepancyType = "VALUE_MISMATCH"
+	DiscrepancyDeferred                DiscrepancyType = "DEFERRED"
+	DiscrepancyPending                 DiscrepancyType = "PENDING"
+	DiscrepancyUnsubstantiatedNoImpact DiscrepancyType = "UNSUBSTANTIATED_NO_IMPACT"
+	DiscrepancyPartialNEventMismatch   DiscrepancyType = "PARTIAL_N_EVENT_MISMATCH"
 )
 
 var (
@@ -35,17 +39,61 @@ type SourceRecord struct {
 }
 
 type IntegrationRecord struct {
-	EventID          string
-	SourceRef        string
-	Status           string
-	Amount           decimal.Decimal
-	Currency         string
-	EngineStatus     string
-	EngineEntryID    string
-	EngineValue      decimal.Decimal
-	EngineCurrency   string
-	EngineEntryCount int
-	OccurredAt       time.Time
+	EventID               string
+	SourceRef             string
+	Status                string
+	Amount                decimal.Decimal
+	Currency              string
+	EngineStatus          string
+	EngineEntryID         string
+	EngineValue           decimal.Decimal
+	EngineCurrency        string
+	EngineEntryCount      int
+	OccurredAt            time.Time
+	HasUFISEvidence       bool
+	DerivationOutcome     string
+	DerivationRuleID      string
+	DerivationRuleVersion string
+	DerivationReasonCode  string
+	KnowledgeReleaseID    string
+	ExpectedChildCount    int
+	PostingPolicy         string
+	PostingSetStatus      string
+	DerivedEvents         []DerivedRecord
+}
+
+type DerivedRecord struct {
+	DerivedEventID        string
+	SubIdempotencyKey     string
+	Amount                decimal.Decimal
+	Currency              string
+	Status                string
+	PostingStatus         string
+	EngineEntryID         string
+	EngineAmount          decimal.Decimal
+	EngineCurrency        string
+	EngineAmountPresent   bool
+	EngineSubmissionCount int
+	RuleID                string
+	RuleVersion           string
+	MappingVersion        string
+	KnowledgeReleaseID    string
+	PostingPolicy         string
+	PostingSetStatus      string
+	PostingLines          []PostingLine
+}
+
+type PostingLine struct {
+	AccountID           string          `json:"AccountID"`
+	PartnerID           *string         `json:"PartnerID"`
+	CostCenterID        *string         `json:"CostCenterID"`
+	ProjectID           *string         `json:"ProjectID"`
+	SegmentID           *string         `json:"SegmentID"`
+	BusinessUnitID      *string         `json:"BusinessUnitID"`
+	TransactionAmount   decimal.Decimal `json:"TransactionAmount"`
+	TransactionCurrency string          `json:"TransactionCurrency"`
+	FunctionalDebit     decimal.Decimal `json:"FunctionalDebit"`
+	FunctionalCredit    decimal.Decimal `json:"FunctionalCredit"`
 }
 
 type RunRequest struct {
@@ -61,16 +109,24 @@ type RunRequest struct {
 }
 
 type Discrepancy struct {
-	ID                uuid.UUID
-	EventID           string
-	SourceRef         string
-	Type              DiscrepancyType
-	ExpectedAmount    *decimal.Decimal
-	IntegrationAmount *decimal.Decimal
-	EngineAmount      *decimal.Decimal
-	Currency          string
-	IntegrationStatus string
-	EngineEntryID     string
+	ID                 uuid.UUID
+	EventID            string
+	SourceRef          string
+	Type               DiscrepancyType
+	ExpectedAmount     *decimal.Decimal
+	IntegrationAmount  *decimal.Decimal
+	EngineAmount       *decimal.Decimal
+	Currency           string
+	IntegrationStatus  string
+	EngineEntryID      string
+	KnowledgeReleaseID string
+	RuleVersion        string
+	MappingVersion     string
+	ExpectedChildCount int
+	PostedChildCount   int
+	PostingPolicy      string
+	PostingSetStatus   string
+	PostingDisposition string
 }
 
 type Run struct {
@@ -150,10 +206,24 @@ func Reconcile(request RunRequest, integration []IntegrationRecord, now time.Tim
 	}
 	for _, row := range integration {
 		integrationByRef[row.SourceRef] = append(integrationByRef[row.SourceRef], row)
-		if row.Currency == request.Currency {
+		if row.HasUFISEvidence {
+			for _, child := range row.DerivedEvents {
+				if child.Currency == request.Currency {
+					run.IntegrationAmount = run.IntegrationAmount.Add(child.Amount)
+				}
+				if confirmedPosted(child) {
+					run.PostedCount++
+					engineAmount := child.EngineAmount
+					if !child.EngineAmountPresent {
+						engineAmount = child.Amount
+					}
+					run.EngineAmount = run.EngineAmount.Add(engineAmount)
+				}
+			}
+		} else if row.Currency == request.Currency {
 			run.IntegrationAmount = run.IntegrationAmount.Add(row.Amount)
 		}
-		if row.EngineStatus == "POSTED" && row.EngineEntryID != "" {
+		if !row.HasUFISEvidence && row.EngineStatus == "POSTED" && row.EngineEntryID != "" {
 			run.PostedCount++
 			run.EngineAmount = run.EngineAmount.Add(row.EngineValue)
 		}
@@ -170,6 +240,10 @@ func Reconcile(request RunRequest, integration []IntegrationRecord, now time.Tim
 			continue
 		}
 		row := integrations[0]
+		if row.HasUFISEvidence {
+			run.Discrepancies = append(run.Discrepancies, reconcileUFIS(sourceRef, sources[0], row)...)
+			continue
+		}
 		if row.EngineEntryCount > 1 {
 			run.Discrepancies = append(run.Discrepancies, discrepancyFor(sourceRef, sources[0], row, DiscrepancyDuplicate))
 			continue
@@ -193,6 +267,215 @@ func Reconcile(request RunRequest, integration []IntegrationRecord, now time.Tim
 		}
 	}
 	return run
+}
+
+func reconcileUFIS(ref string, source SourceRecord, parent IntegrationRecord) []Discrepancy {
+	if parent.Status == "NO_FINANCIAL_IMPACT" {
+		if parent.DerivationOutcome == "NO_FINANCIAL_IMPACT" &&
+			parent.DerivationRuleID != "" && parent.DerivationRuleVersion != "" &&
+			parent.DerivationReasonCode != "" && parent.KnowledgeReleaseID != "" &&
+			parent.ExpectedChildCount == 0 && len(parent.DerivedEvents) == 0 {
+			return nil
+		}
+		return []Discrepancy{ufisDiscrepancy(ref, source, parent, DiscrepancyUnsubstantiatedNoImpact, DerivedRecord{})}
+	}
+	if parent.DerivationOutcome == "NO_FINANCIAL_IMPACT" {
+		if parent.Status == "PROCESSING" || parent.Status == "QUEUED" || parent.Status == "ACCEPTED" || parent.Status == "SUBMITTED" {
+			return []Discrepancy{ufisDiscrepancy(ref, source, parent, DiscrepancyPending, DerivedRecord{})}
+		}
+		return []Discrepancy{ufisDiscrepancy(ref, source, parent, DiscrepancyValueMismatch, DerivedRecord{})}
+	}
+
+	expected := parent.ExpectedChildCount
+	if expected == 0 {
+		expected = len(parent.DerivedEvents)
+	}
+	if len(parent.DerivedEvents) == 0 {
+		switch parent.Status {
+		case "DEFERRED":
+			return []Discrepancy{ufisDiscrepancy(ref, source, parent, DiscrepancyDeferred, DerivedRecord{})}
+		case "PENDING", "PROCESSING", "QUEUED", "ACCEPTED", "SUBMITTED":
+			return []Discrepancy{ufisDiscrepancy(ref, source, parent, DiscrepancyPending, DerivedRecord{})}
+		}
+	}
+	if expected == 0 {
+		return []Discrepancy{ufisDiscrepancy(ref, source, parent, DiscrepancyMissing, DerivedRecord{})}
+	}
+
+	seen := make(map[string]struct{}, len(parent.DerivedEvents))
+	posted := 0
+	var findings []Discrepancy
+	for _, child := range parent.DerivedEvents {
+		if child.SubIdempotencyKey == "" {
+			findings = append(findings, ufisDiscrepancy(ref, source, parent, DiscrepancyValueMismatch, child))
+			continue
+		}
+		if _, exists := seen[child.SubIdempotencyKey]; exists || child.EngineSubmissionCount > 1 {
+			findings = append(findings, ufisDiscrepancy(ref, source, parent, DiscrepancyDuplicate, child))
+			continue
+		}
+		seen[child.SubIdempotencyKey] = struct{}{}
+		if child.PostingStatus == "POSTED" && child.EngineEntryID != "" && child.Status != "POSTED" {
+			findings = append(findings, ufisDiscrepancy(ref, source, parent, DiscrepancyValueMismatch, child))
+			continue
+		}
+		if confirmedPosted(child) {
+			posted++
+			if !postedChildMatches(child) {
+				findings = append(findings, ufisDiscrepancy(ref, source, parent, DiscrepancyValueMismatch, child))
+			}
+			continue
+		}
+	}
+	if len(parent.DerivedEvents) > expected {
+		findings = append(findings, ufisDiscrepancy(ref, source, parent, DiscrepancyDuplicate, DerivedRecord{}))
+		return findings
+	}
+	if posted > 0 && (posted < expected || len(parent.DerivedEvents) < expected) {
+		item := ufisDiscrepancy(ref, source, parent, DiscrepancyPartialNEventMismatch, DerivedRecord{})
+		item.PostedChildCount = posted
+		switch {
+		case parent.PostingPolicy == "INDEPENDENT" && parent.Status == "PARTIALLY_POSTED" && parent.PostingSetStatus == "PARTIALLY_POSTED":
+			item.PostingDisposition = "EXPECTED_PARTIAL"
+		case parent.PostingPolicy == "ATOMIC":
+			item.PostingDisposition = "ATOMIC_POLICY_VIOLATION"
+		default:
+			item.PostingDisposition = "PARENT_STATE_OR_POLICY_MISMATCH"
+		}
+		findings = append(findings, item)
+		return findings
+	}
+	if len(parent.DerivedEvents) < expected {
+		findings = append(findings, ufisDiscrepancy(ref, source, parent, DiscrepancyMissing, DerivedRecord{}))
+		for _, child := range parent.DerivedEvents {
+			if child.PostingStatus == "DEFERRED" || child.Status == "DEFERRED" {
+				findings = append(findings, ufisDiscrepancy(ref, source, parent, DiscrepancyDeferred, child))
+			} else if child.Status == "FAILED" || child.Status == "REVERSED" || child.PostingStatus == "FAILED" {
+				findings = append(findings, ufisDiscrepancy(ref, source, parent, DiscrepancyRejected, child))
+			} else if !confirmedPosted(child) {
+				findings = append(findings, ufisDiscrepancy(ref, source, parent, DiscrepancyPending, child))
+			}
+		}
+		return findings
+	}
+	if posted == expected {
+		return findings
+	}
+	for _, child := range parent.DerivedEvents {
+		if child.PostingStatus == "POSTED" && child.EngineEntryID != "" && child.Status != "POSTED" {
+			continue
+		}
+		if child.PostingStatus == "DEFERRED" || child.Status == "DEFERRED" {
+			findings = append(findings, ufisDiscrepancy(ref, source, parent, DiscrepancyDeferred, child))
+		} else if child.Status == "FAILED" || child.Status == "REVERSED" || child.PostingStatus == "FAILED" {
+			findings = append(findings, ufisDiscrepancy(ref, source, parent, DiscrepancyRejected, child))
+		} else {
+			findings = append(findings, ufisDiscrepancy(ref, source, parent, DiscrepancyPending, child))
+		}
+	}
+	return findings
+}
+
+func postedChildMatches(child DerivedRecord) bool {
+	if !child.Amount.Equal(child.EngineAmount) && child.EngineAmountPresent {
+		return false
+	}
+	if child.Currency == "" || child.EngineCurrency != "" && child.Currency != child.EngineCurrency {
+		return false
+	}
+	if len(child.PostingLines) < 2 {
+		return false
+	}
+	transactionDebit, transactionCredit := decimal.Zero, decimal.Zero
+	functionalDebit, functionalCredit := decimal.Zero, decimal.Zero
+	var dimensions [5]*string
+	dimensionsSet := false
+	accounts := make(map[string]struct{}, len(child.PostingLines))
+	for _, line := range child.PostingLines {
+		if strings.TrimSpace(line.AccountID) == "" || line.TransactionCurrency != child.Currency ||
+			!line.TransactionAmount.IsPositive() {
+			return false
+		}
+		accounts[line.AccountID] = struct{}{}
+		switch {
+		case line.FunctionalDebit.IsPositive() && line.FunctionalCredit.IsZero():
+			transactionDebit = transactionDebit.Add(line.TransactionAmount)
+			functionalDebit = functionalDebit.Add(line.FunctionalDebit)
+		case line.FunctionalCredit.IsPositive() && line.FunctionalDebit.IsZero():
+			transactionCredit = transactionCredit.Add(line.TransactionAmount)
+			functionalCredit = functionalCredit.Add(line.FunctionalCredit)
+		default:
+			return false
+		}
+		current := [5]*string{line.PartnerID, line.CostCenterID, line.ProjectID, line.SegmentID, line.BusinessUnitID}
+		if !dimensionsSet {
+			dimensions, dimensionsSet = current, true
+		} else if !sameDimensions(dimensions, current) {
+			return false
+		}
+	}
+	return len(accounts) > 1 &&
+		transactionDebit.Equal(child.Amount.Abs()) && transactionCredit.Equal(child.Amount.Abs()) &&
+		functionalDebit.Equal(functionalCredit)
+}
+
+func sameDimensions(a, b [5]*string) bool {
+	for i := range a {
+		if (a[i] == nil) != (b[i] == nil) {
+			return false
+		}
+		if a[i] != nil && *a[i] != *b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+func ufisDiscrepancy(ref string, source SourceRecord, parent IntegrationRecord, class DiscrepancyType, child DerivedRecord) Discrepancy {
+	d := discrepancyFor(ref, source, IntegrationRecord{
+		EventID: parent.EventID, SourceRef: parent.SourceRef, Status: parent.Status,
+		Amount: child.Amount, Currency: child.Currency, EngineStatus: child.PostingStatus,
+		EngineEntryID: child.EngineEntryID, EngineValue: child.EngineAmount,
+	}, class)
+	d.KnowledgeReleaseID = child.KnowledgeReleaseID
+	d.RuleVersion = child.RuleVersion
+	d.MappingVersion = child.MappingVersion
+	if child.DerivedEventID == "" {
+		for _, row := range parent.DerivedEvents {
+			if d.KnowledgeReleaseID == "" {
+				d.KnowledgeReleaseID = row.KnowledgeReleaseID
+			}
+			if d.RuleVersion == "" {
+				d.RuleVersion = row.RuleVersion
+			}
+			if d.MappingVersion == "" {
+				d.MappingVersion = row.MappingVersion
+			}
+		}
+	}
+	if d.KnowledgeReleaseID == "" {
+		d.KnowledgeReleaseID = parent.KnowledgeReleaseID
+	}
+	if d.RuleVersion == "" {
+		d.RuleVersion = parent.DerivationRuleVersion
+	}
+	d.ExpectedChildCount = parent.ExpectedChildCount
+	if d.ExpectedChildCount == 0 {
+		d.ExpectedChildCount = len(parent.DerivedEvents)
+	}
+	d.PostedChildCount = 0
+	for _, row := range parent.DerivedEvents {
+		if confirmedPosted(row) {
+			d.PostedChildCount++
+		}
+	}
+	d.PostingPolicy = parent.PostingPolicy
+	d.PostingSetStatus = parent.PostingSetStatus
+	return d
+}
+
+func confirmedPosted(child DerivedRecord) bool {
+	return child.Status == "POSTED" && child.PostingStatus == "POSTED" && child.EngineEntryID != ""
 }
 
 func firstIntegration(rows []IntegrationRecord) IntegrationRecord {

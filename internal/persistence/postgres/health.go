@@ -8,7 +8,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// CheckIntegrationSchema verifies the integration tables used by P1-P6 services
+// CheckIntegrationSchema verifies the integration tables used by P1-P7 services
 // and returns a safe, non-DSN diagnostic when the schema is not installed.
 func CheckIntegrationSchema(ctx context.Context, pool *pgxpool.Pool) error {
 	if pool == nil {
@@ -37,6 +37,8 @@ func CheckIntegrationSchema(ctx context.Context, pool *pgxpool.Pool) error {
 		   AND to_regclass(current_schema() || '.posting_set_members') IS NOT NULL
 		   AND to_regclass(current_schema() || '.posting_set_attempts') IS NOT NULL
 		   AND to_regclass(current_schema() || '.ufis_derivation_plans') IS NOT NULL
+		   AND to_regclass(current_schema() || '.ufis_admin_versions') IS NOT NULL
+		   AND to_regclass(current_schema() || '.ufis_admin_version_events') IS NOT NULL
 		   AND EXISTS (
 			SELECT 1 FROM information_schema.columns
 			WHERE table_schema=current_schema() AND table_name='inbox_events'
@@ -51,12 +53,17 @@ func CheckIntegrationSchema(ctx context.Context, pool *pgxpool.Pool) error {
 			SELECT 1 FROM information_schema.columns
 			WHERE table_schema=current_schema() AND table_name='posting_sets'
 			  AND column_name='fencing_token'
+		   )
+		   AND EXISTS (
+			SELECT 1 FROM information_schema.columns
+			WHERE table_schema=current_schema() AND table_name='reconciliation_items'
+			  AND column_name='posting_disposition'
 		   )`).Scan(&ready)
 	if err != nil {
 		return fmt.Errorf("postgres: inspect integration schema: %w", err)
 	}
 	if !ready {
-		return errors.New("postgres: integration schema is missing; apply migrations/000001_init_integration_core.up.sql through migrations/000005_p6_orchestration.up.sql")
+		return errors.New("postgres: integration schema is missing; apply migrations/000001_init_integration_core.up.sql through migrations/000007_p7_reconciliation_items.up.sql")
 	}
 	return nil
 }

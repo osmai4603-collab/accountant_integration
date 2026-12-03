@@ -55,6 +55,11 @@ func (s *RulesStore) EffectiveRule(ctx context.Context, scope rules.Scope, event
 		FROM ufis_financial_rules
 		WHERE event_code=$1
 		  AND is_active
+		  AND NOT EXISTS (
+		      SELECT 1 FROM ufis_admin_versions v
+		      WHERE v.dictionary_type='RULE' AND v.version_id=ufis_financial_rules.id
+		        AND v.status IN ('SUSPENDED','RETIRED','SUPERSEDED')
+		  )
 		  AND effective_from <= $2
 		  AND (effective_to IS NULL OR $2 < effective_to)
 		  AND (

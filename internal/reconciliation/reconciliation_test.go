@@ -73,3 +73,152 @@ func TestRunRequestRejectsOutOfPeriodAndCurrencyMismatch(t *testing.T) {
 		t.Fatal("invalid source record was accepted")
 	}
 }
+
+func TestReconcileUFISCompleteZeroAndMissingEvidence(t *testing.T) {
+	now := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	request := ufisTestRequest(now, "no-impact")
+	parent := IntegrationRecord{
+		EventID: "parent-no-impact", SourceRef: "no-impact", Status: "NO_FINANCIAL_IMPACT",
+		HasUFISEvidence: true, DerivationOutcome: "NO_FINANCIAL_IMPACT",
+		DerivationRuleID: "rule-1", DerivationRuleVersion: "1",
+		DerivationReasonCode: "NOT_RECOGNIZED", KnowledgeReleaseID: uuid.NewString(),
+	}
+	if run := Reconcile(request, []IntegrationRecord{parent}, now); len(run.Discrepancies) != 0 {
+		t.Fatalf("evidence-backed zero impact produced discrepancies: %#v", run.Discrepancies)
+	}
+
+	parent.Status = "PROCESSING"
+	run := Reconcile(request, []IntegrationRecord{parent}, now)
+	if len(run.Discrepancies) != 1 || run.Discrepancies[0].Type != DiscrepancyPending {
+		t.Fatalf("persisted no-impact evidence before parent transition classified as %#v", run.Discrepancies)
+	}
+
+	parent.Status = "NO_FINANCIAL_IMPACT"
+	parent.DerivationReasonCode = ""
+	run = Reconcile(request, []IntegrationRecord{parent}, now)
+	if len(run.Discrepancies) != 1 || run.Discrepancies[0].Type != DiscrepancyUnsubstantiatedNoImpact {
+		t.Fatalf("missing no-impact evidence classified as %#v", run.Discrepancies)
+	}
+}
+
+func TestReconcileUFISCompleteNMatchesSemanticChildren(t *testing.T) {
+	now := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	parent := ufisParent("parent-n", "complete-n", "POSTED", "ATOMIC", "POSTED", 5)
+	for i := 0; i < 5; i++ {
+		parent.DerivedEvents = append(parent.DerivedEvents, postedDerivedRecord(i))
+	}
+	run := Reconcile(ufisTestRequest(now, "complete-n"), []IntegrationRecord{parent}, now)
+	if len(run.Discrepancies) != 0 {
+		t.Fatalf("complete N-event posting produced discrepancies: %#v", run.Discrepancies)
+	}
+	if run.PostedCount != 5 {
+		t.Fatalf("posted count = %d, want 5", run.PostedCount)
+	}
+}
+
+func TestReconcileUFISPartialIndependentPostingIsPolicyAware(t *testing.T) {
+	now := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	parent := ufisParent("parent-partial", "partial", "PARTIALLY_POSTED", "INDEPENDENT", "PARTIALLY_POSTED", 5)
+	for i := 0; i < 5; i++ {
+		child := postedDerivedRecord(i)
+		if i >= 3 {
+			child.Status = "PENDING"
+			child.PostingStatus = "PENDING"
+			child.EngineEntryID = ""
+			child.PostingLines = nil
+		}
+		parent.DerivedEvents = append(parent.DerivedEvents, child)
+	}
+	run := Reconcile(ufisTestRequest(now, "partial"), []IntegrationRecord{parent}, now)
+	if len(run.Discrepancies) != 1 {
+		t.Fatalf("partial N-event discrepancies = %#v, want one partial mismatch", run.Discrepancies)
+	}
+	item := run.Discrepancies[0]
+	if item.Type != DiscrepancyPartialNEventMismatch || item.ExpectedChildCount != 5 ||
+		item.PostedChildCount != 3 || item.PostingDisposition != "EXPECTED_PARTIAL" {
+		t.Fatalf("partial mismatch = %#v", item)
+	}
+}
+
+func TestReconcileUFISPendingAndDeferredAreNotMissing(t *testing.T) {
+	now := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	for _, status := range []struct {
+		posting string
+		child   string
+		want    DiscrepancyType
+	}{
+		{posting: "DEFERRED", child: "DEFERRED", want: DiscrepancyDeferred},
+		{posting: "PENDING", child: "PENDING", want: DiscrepancyPending},
+	} {
+		parent := ufisParent("parent-"+status.posting, status.posting, "PROCESSING", "ATOMIC", "PENDING", 1)
+		child := postedDerivedRecord(0)
+		child.Status = status.child
+		child.PostingStatus = status.posting
+		child.EngineEntryID = ""
+		child.PostingLines = nil
+		parent.DerivedEvents = []DerivedRecord{child}
+		run := Reconcile(ufisTestRequest(now, status.posting), []IntegrationRecord{parent}, now)
+		if len(run.Discrepancies) != 1 || run.Discrepancies[0].Type != status.want {
+			t.Errorf("%s classified as %#v, want %s", status.posting, run.Discrepancies, status.want)
+		}
+	}
+}
+
+func TestReconcileUFISPostedChildValidatesAccountsDimensionsAndAmount(t *testing.T) {
+	now := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	tests := []struct {
+		name   string
+		mutate func(*DerivedRecord)
+	}{
+		{name: "account", mutate: func(child *DerivedRecord) { child.PostingLines[1].AccountID = "" }},
+		{name: "dimension", mutate: func(child *DerivedRecord) {
+			other := "department-b"
+			child.PostingLines[1].PartnerID = &other
+		}},
+		{name: "amount", mutate: func(child *DerivedRecord) { child.PostingLines[0].TransactionAmount = decimal.NewFromInt(21) }},
+		{name: "currency", mutate: func(child *DerivedRecord) { child.PostingLines[0].TransactionCurrency = "USD" }},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			parent := ufisParent("parent-invalid", "invalid", "POSTED", "ATOMIC", "POSTED", 1)
+			child := postedDerivedRecord(0)
+			test.mutate(&child)
+			parent.DerivedEvents = []DerivedRecord{child}
+			run := Reconcile(ufisTestRequest(now, "invalid"), []IntegrationRecord{parent}, now)
+			if len(run.Discrepancies) != 1 || run.Discrepancies[0].Type != DiscrepancyValueMismatch {
+				t.Fatalf("invalid %s evidence classified as %#v", test.name, run.Discrepancies)
+			}
+		})
+	}
+}
+
+func ufisTestRequest(now time.Time, ref string) RunRequest {
+	return RunRequest{
+		TenantID: "tenant-a", CompanyID: uuid.New(), SourceSystem: "pos", LedgerID: "primary",
+		PeriodStart: now, PeriodEnd: now.Add(time.Hour), Currency: "SAR",
+		Source: []SourceRecord{{SourceRef: ref, Amount: decimal.NewFromInt(100), Currency: "SAR", OccurredAt: now}},
+	}
+}
+
+func ufisParent(eventID, ref, status, policy, setStatus string, expected int) IntegrationRecord {
+	return IntegrationRecord{
+		EventID: eventID, SourceRef: ref, Status: status, HasUFISEvidence: true,
+		ExpectedChildCount: expected, PostingPolicy: policy, PostingSetStatus: setStatus,
+	}
+}
+
+func postedDerivedRecord(seq int) DerivedRecord {
+	dimension := "department-a"
+	return DerivedRecord{
+		DerivedEventID: uuid.NewString(), SubIdempotencyKey: "semantic-key-" + string(rune('a'+seq)),
+		Amount: decimal.NewFromInt(20), Currency: "SAR", Status: "POSTED",
+		PostingStatus: "POSTED", EngineEntryID: uuid.NewString(), EngineAmount: decimal.NewFromInt(20),
+		EngineCurrency: "SAR", EngineAmountPresent: true,
+		PostingLines: []PostingLine{
+			{AccountID: uuid.NewString(), PartnerID: &dimension, TransactionAmount: decimal.NewFromInt(20),
+				TransactionCurrency: "SAR", FunctionalDebit: decimal.NewFromInt(20)},
+			{AccountID: uuid.NewString(), PartnerID: &dimension, TransactionAmount: decimal.NewFromInt(20),
+				TransactionCurrency: "SAR", FunctionalCredit: decimal.NewFromInt(20)},
+		},
+	}
+}

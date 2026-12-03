@@ -55,7 +55,9 @@ func run() error {
 		integrationPool.Close()
 		return errors.New("admin could not initialize the engine database pool")
 	}
-	if err := errors.Join(integrationPool.Ping(startupCtx), enginePool.Ping(startupCtx), postgresstore.CheckIntegrationSchema(startupCtx, integrationPool)); err != nil {
+	if err := errors.Join(integrationPool.Ping(startupCtx), enginePool.Ping(startupCtx),
+		postgresstore.CheckIntegrationSchema(startupCtx, integrationPool),
+		postgresstore.CheckUFISAdminSchema(startupCtx, integrationPool)); err != nil {
 		integrationPool.Close()
 		enginePool.Close()
 		return errors.New("admin database or integration schema is unavailable")
@@ -67,6 +69,12 @@ func run() error {
 		return err
 	}
 	eventStore, err := postgresstore.NewAdminStore(integrationPool)
+	if err != nil {
+		integrationPool.Close()
+		enginePool.Close()
+		return err
+	}
+	ufisAdminStore, err := postgresstore.NewUFISAdminStore(integrationPool)
 	if err != nil {
 		integrationPool.Close()
 		enginePool.Close()
@@ -111,7 +119,7 @@ func run() error {
 	}
 	adminHandler, err := admin.NewHandler(admin.Dependencies{
 		Events: eventStore, Replay: replayService, Reconciliation: reconciliationEngine,
-		Discrepancies: reconciliationStore, Audit: auditStore, Verifier: verifier,
+		Discrepancies: reconciliationStore, UFIS: ufisAdminStore, Audit: auditStore, Verifier: verifier,
 	})
 	if err != nil {
 		integrationPool.Close()
@@ -121,7 +129,9 @@ func run() error {
 	readinessCheck := func(ctx context.Context) error {
 		checkCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
 		defer cancel()
-		return errors.Join(integrationPool.Ping(checkCtx), enginePool.Ping(checkCtx), postgresstore.CheckIntegrationSchema(checkCtx, integrationPool))
+		return errors.Join(integrationPool.Ping(checkCtx), enginePool.Ping(checkCtx),
+			postgresstore.CheckIntegrationSchema(checkCtx, integrationPool),
+			postgresstore.CheckUFISAdminSchema(checkCtx, integrationPool))
 	}
 	health := server.NewHealthRegistry(cfg.ServiceName, readinessCheck)
 

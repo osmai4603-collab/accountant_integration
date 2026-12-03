@@ -46,6 +46,7 @@ type Dependencies struct {
 	Replay         ReplayRunner
 	Reconciliation ReconciliationRunner
 	Discrepancies  DiscrepancyResolver
+	UFIS           UFISAdminStore
 	Audit          security.AuditLogStore
 	Verifier       *security.Verifier
 }
@@ -68,6 +69,9 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.Handle("POST /admin/v1/events/{id}/replay", h.deps.Verifier.Middleware(http.HandlerFunc(h.replay)))
 	mux.Handle("POST /admin/v1/reconciliation/runs", h.deps.Verifier.Middleware(http.HandlerFunc(h.createReconciliation)))
 	mux.Handle("POST /admin/v1/reconciliation/items/{id}/resolve", h.deps.Verifier.Middleware(http.HandlerFunc(h.resolveDiscrepancy)))
+	if h.deps.UFIS != nil {
+		registerUFISAdminRoutes(mux, h.deps.Verifier, h)
+	}
 }
 
 func (h *Handler) listEvents(w http.ResponseWriter, r *http.Request) {
