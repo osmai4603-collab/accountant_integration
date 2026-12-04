@@ -10,7 +10,21 @@ import (
 func TestP4MigrationRollsBackAndReappliesCleanly(t *testing.T) {
 	pool := newIsolatedIntegrationDB(t)
 	ctx := context.Background()
-	// P9, P7, P6, and P5 build on P4, so unwind them in reverse order first.
+	// Unwind dependent migrations in reverse order before exercising P4 rollback.
+	downP12, err := os.ReadFile(filepath.Join("../../../migrations", "000010_p12_connector_framework.down.sql"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, string(downP12)); err != nil {
+		t.Fatalf("rollback P12 connector framework migration: %v", err)
+	}
+	downP11, err := os.ReadFile(filepath.Join("../../../migrations", "000009_p11_fx_rates.down.sql"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, string(downP11)); err != nil {
+		t.Fatalf("rollback P11 FX migration: %v", err)
+	}
 	downP9, err := os.ReadFile(filepath.Join("../../../migrations", "000008_p9_connected_system_ledgers.down.sql"))
 	if err != nil {
 		t.Fatal(err)
@@ -94,6 +108,15 @@ func TestP4MigrationRollsBackAndReappliesCleanly(t *testing.T) {
 	}
 	if _, err := pool.Exec(ctx, string(upP9)); err != nil {
 		t.Fatalf("reapply P9 ledger authorization migration: %v", err)
+	}
+	for _, name := range []string{"000009_p11_fx_rates.up.sql", "000010_p12_connector_framework.up.sql"} {
+		migration, err := os.ReadFile(filepath.Join("../../../migrations", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := pool.Exec(ctx, string(migration)); err != nil {
+			t.Fatalf("reapply %s: %v", name, err)
+		}
 	}
 	if err := CheckIntegrationSchema(ctx, pool); err != nil {
 		t.Fatalf("P4 schema readiness after reapply: %v", err)

@@ -41,3 +41,50 @@ func TestWebhookVerifier(t *testing.T) {
 		t.Fatalf("stale timestamp error = %v, want ErrStaleTimestamp", err)
 	}
 }
+
+type rotatingSecretFake struct {
+	candidates []SecretCandidate
+}
+
+func (s rotatingSecretFake) Secret(context.Context, string) ([]byte, error) {
+	return nil, ErrUnknownConnector
+}
+
+func (s rotatingSecretFake) SecretCandidates(context.Context, string, []byte) ([]SecretCandidate, error) {
+	return s.candidates, nil
+}
+
+func TestWebhookVerifierAcceptsPreviousKeyOnlyDuringGrace(t *testing.T) {
+	now := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
+	current := []byte("current-secret")
+	previous := []byte("previous-secret")
+	provider := rotatingSecretFake{candidates: []SecretCandidate{{
+		Current: current, Previous: previous, GraceUntil: now.Add(time.Minute),
+	}}}
+	verifier, err := NewWebhookVerifier(provider)
+	if err != nil {
+		t.Fatal(err)
+	}
+	verifier.Now = func() time.Time { return now }
+	body := []byte(`{"tenant_id":"tenant","company_id":"company"}`)
+	timestamp := strconv.FormatInt(now.Unix(), 10)
+	sign := func(secret []byte) string {
+		mac := hmac.New(sha256.New, secret)
+		_, _ = mac.Write([]byte(timestamp + "."))
+		_, _ = mac.Write(body)
+		return hex.EncodeToString(mac.Sum(nil))
+	}
+	message := RawInboundMessage{SourceSystem: "pos", Body: body, Timestamp: timestamp, Signature: sign(previous)}
+	if err := verifier.Verify(context.Background(), message); err != nil {
+		t.Fatalf("previous key rejected during grace: %v", err)
+	}
+	message.Signature = sign(current)
+	if err := verifier.Verify(context.Background(), message); err != nil {
+		t.Fatalf("current key rejected during grace: %v", err)
+	}
+	now = now.Add(time.Minute)
+	message.Signature = sign(previous)
+	if err := verifier.Verify(context.Background(), message); !errors.Is(err, ErrInvalidSignature) {
+		t.Fatalf("previous key accepted at grace expiry: %v", err)
+	}
+}

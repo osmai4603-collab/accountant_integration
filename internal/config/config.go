@@ -1,6 +1,7 @@
 package config
 
 import (
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"os"
@@ -37,10 +38,12 @@ type Config struct {
 	// disabled, which avoids colliding with cmd/api's HTTP_ADDR locally.
 	WorkerHealthAddr string
 
-	WorkerPollWait time.Duration
-	WorkerBatch    int
-	UFISEventTypes []string
-	LogLevel       string
+	WorkerPollWait              time.Duration
+	WorkerBatch                 int
+	ConnectorPullInterval       time.Duration
+	ConnectorTokenEncryptionKey []byte
+	UFISEventTypes              []string
+	LogLevel                    string
 }
 
 // Load reads configuration from environment variables with safe development defaults.
@@ -74,6 +77,20 @@ func Load(serviceName string) (Config, error) {
 		WorkerBatch:           intOrDefault("WORKER_BATCH_SIZE", 50),
 		UFISEventTypes:        csvOrEmpty("UFIS_EVENT_TYPES"),
 		LogLevel:              envOrDefault("LOG_LEVEL", "info"),
+	}
+	var err error
+	if rawInterval := strings.TrimSpace(os.Getenv("CONNECTOR_PULL_INTERVAL")); rawInterval != "" {
+		cfg.ConnectorPullInterval, err = time.ParseDuration(rawInterval)
+		if err != nil {
+			return Config{}, fmt.Errorf("config: invalid CONNECTOR_PULL_INTERVAL: %w", err)
+		}
+	}
+	if encodedKey := strings.TrimSpace(os.Getenv("CONNECTOR_TOKEN_ENCRYPTION_KEY")); encodedKey != "" {
+		key, err := base64.StdEncoding.DecodeString(encodedKey)
+		if err != nil || len(key) != 32 {
+			return Config{}, errors.New("config: CONNECTOR_TOKEN_ENCRYPTION_KEY must be base64-encoded 32-byte key material")
+		}
+		cfg.ConnectorTokenEncryptionKey = key
 	}
 
 	if err := validate(cfg); err != nil {
@@ -122,6 +139,9 @@ func validate(cfg Config) error {
 	}
 	if cfg.WorkerBatch <= 0 {
 		errs = append(errs, fmt.Errorf("config: WORKER_BATCH_SIZE must be positive, got %d", cfg.WorkerBatch))
+	}
+	if cfg.ConnectorPullInterval < 0 {
+		errs = append(errs, fmt.Errorf("config: CONNECTOR_PULL_INTERVAL must not be negative, got %s", cfg.ConnectorPullInterval))
 	}
 
 	return errors.Join(errs...)

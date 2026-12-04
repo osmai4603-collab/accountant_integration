@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -16,9 +17,11 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/osmai4603-collab/accountant_integration/internal/config"
+	"github.com/osmai4603-collab/accountant_integration/internal/connectors"
 	"github.com/osmai4603-collab/accountant_integration/internal/derivation"
 	"github.com/osmai4603-collab/accountant_integration/internal/engine/gateway"
 	"github.com/osmai4603-collab/accountant_integration/internal/identity"
+	"github.com/osmai4603-collab/accountant_integration/internal/ingestion"
 	"github.com/osmai4603-collab/accountant_integration/internal/mapping"
 	"github.com/osmai4603-collab/accountant_integration/internal/normalization"
 	"github.com/osmai4603-collab/accountant_integration/internal/observability"
@@ -72,8 +75,8 @@ func run() error {
 	healthCtx, stopHealth := context.WithCancel(context.Background())
 	defer stopHealth()
 	healthDone := make(chan error, 1)
-	switch {
-	case cfg.WorkerHealthAddr == "":
+	switch cfg.WorkerHealthAddr {
+	case "":
 		logger.Info("worker health server disabled; set WORKER_HEALTH_ADDR to enable probes")
 		healthDone <- nil
 	default:
@@ -90,6 +93,16 @@ func run() error {
 	}
 
 	var wg sync.WaitGroup
+	if cfg.ConnectorPullInterval > 0 && len(runtime.pullJobs) > 0 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			runConnectorPullSchedule(ctx, cfg, runtime.integrationPool, logger)
+		}()
+		logger.Info("connector pull scheduler enabled",
+			"connector_count", len(runtime.pullJobs),
+			"interval", cfg.ConnectorPullInterval.String())
+	}
 	ticker := time.NewTicker(cfg.WorkerPollWait)
 	defer ticker.Stop()
 
@@ -195,10 +208,36 @@ func processBatch(ctx context.Context, logger *slog.Logger, processor *orchestra
 }
 
 type workerRuntime struct {
-	processor      *orchestration.Processor
-	outbox         *reliability.OutboxRelay
-	readinessCheck func(context.Context) error
-	cleanup        []server.CleanupFunc
+	processor       *orchestration.Processor
+	outbox          *reliability.OutboxRelay
+	pullJobs        []connectorPullJob
+	integrationPool *pgxpool.Pool
+	readinessCheck  func(context.Context) error
+	cleanup         []server.CleanupFunc
+}
+
+type connectorPullJob struct {
+	source string
+	runner *connectors.PullRunner
+}
+
+type connectorRuntimeSettings struct {
+	BaseURL      string   `json:"base_url"`
+	CheckURL     string   `json:"check_url"`
+	AllowedHosts []string `json:"allowed_hosts"`
+	CursorParam  string   `json:"cursor_param"`
+	RequireHTTPS bool     `json:"require_https"`
+	PageLimit    int      `json:"page_limit"`
+	Retries      int      `json:"retries"`
+	OAuth        *struct {
+		TokenURL               string   `json:"token_url"`
+		AllowedHosts           []string `json:"allowed_hosts"`
+		ClientID               string   `json:"client_id"`
+		ClientSecretRef        string   `json:"client_secret_ref"`
+		InitialRefreshTokenRef string   `json:"initial_refresh_token_ref"`
+		Scope                  string   `json:"scope"`
+		Grant                  string   `json:"grant"`
+	} `json:"oauth,omitempty"`
 }
 
 func initWorkerRuntime(ctx context.Context, cfg config.Config, logger *slog.Logger) (*workerRuntime, error) {
@@ -227,6 +266,14 @@ func initWorkerRuntime(ctx context.Context, cfg config.Config, logger *slog.Logg
 	}
 	if err := postgresstore.CheckIntegrationSchema(ctx, integrationPool); err != nil {
 		return fail(errors.New("worker integration schema is unavailable; apply the documented migrations"))
+	}
+
+	var pullJobs []connectorPullJob
+	if cfg.ConnectorPullInterval > 0 {
+		pullJobs, err = buildConnectorPullJobs(ctx, cfg, integrationPool)
+		if err != nil {
+			return fail(err)
+		}
 	}
 
 	engineStorage, err := enginepostgres.New(ctx, cfg.EngineDSN)
@@ -340,7 +387,201 @@ func initWorkerRuntime(ctx context.Context, cfg config.Config, logger *slog.Logg
 	readinessCheck := func(checkCtx context.Context) error {
 		return errors.Join(integrationPool.Ping(checkCtx), postgresstore.CheckIntegrationSchema(checkCtx, integrationPool), engineGateway.HealthCheck(checkCtx))
 	}
-	return &workerRuntime{processor: processor, outbox: outboxRelay, readinessCheck: readinessCheck, cleanup: cleanup}, nil
+	return &workerRuntime{
+		processor: processor, outbox: outboxRelay, pullJobs: pullJobs, integrationPool: integrationPool,
+		readinessCheck: readinessCheck, cleanup: cleanup,
+	}, nil
+}
+
+func buildConnectorPullJobs(ctx context.Context, cfg config.Config, pool *pgxpool.Pool) ([]connectorPullJob, error) {
+	active, err := postgresstore.ListActivePullConfigs(ctx, pool)
+	if err != nil {
+		return nil, err
+	}
+	if len(active) == 0 {
+		return nil, nil
+	}
+	inboxStore, err := postgresstore.NewInboxStore(pool)
+	if err != nil {
+		return nil, err
+	}
+	inbound, err := ingestion.NewService(inboxStore)
+	if err != nil {
+		return nil, err
+	}
+	checkpoints, err := postgresstore.NewConnectorCheckpointStore(pool)
+	if err != nil {
+		return nil, err
+	}
+	secretResolver := postgresstore.EnvSecretRefResolver{}
+	jobs := make([]connectorPullJob, 0, len(active))
+	for _, registered := range active {
+		var settings connectorRuntimeSettings
+		decoder := json.NewDecoder(strings.NewReader(string(registered.Settings)))
+		decoder.DisallowUnknownFields()
+		if err := decoder.Decode(&settings); err != nil {
+			return nil, fmt.Errorf("worker connector %s has invalid REST settings: %w", registered.System.SourceSystem, err)
+		}
+		if !settings.RequireHTTPS || len(settings.AllowedHosts) == 0 {
+			return nil, fmt.Errorf("worker connector %s must require HTTPS and an explicit host allowlist", registered.System.SourceSystem)
+		}
+		restConfig := connectors.RESTPullConfig{
+			BaseURL: settings.BaseURL, CheckURL: settings.CheckURL, AllowedHosts: settings.AllowedHosts,
+			CursorParam: settings.CursorParam, RequireHTTPS: true, PageLimit: settings.PageLimit,
+			Retries: settings.Retries,
+			Mapper: func(raw json.RawMessage) (connectors.InboundRecord, error) {
+				var event struct {
+					TenantID       string `json:"tenant_id"`
+					CompanyID      string `json:"company_id"`
+					LedgerID       string `json:"ledger_id"`
+					SourceEventID  string `json:"source_event_id"`
+					IdempotencyKey string `json:"idempotency_key"`
+				}
+				if err := json.Unmarshal(raw, &event); err != nil {
+					return connectors.InboundRecord{}, errors.New("REST record is not a valid JSON event")
+				}
+				if event.TenantID != registered.System.TenantID || event.CompanyID != registered.System.CompanyID.String() {
+					return connectors.InboundRecord{}, errors.New("REST record does not match the registered tenant and company")
+				}
+				ledgerID := strings.TrimSpace(event.LedgerID)
+				if ledgerID == "" {
+					if len(registered.System.AllowedLedgerIDs) != 1 {
+						return connectors.InboundRecord{}, errors.New("REST record must identify one of the registered allowed ledgers")
+					}
+					ledgerID = registered.System.AllowedLedgerIDs[0]
+				}
+				allowedLedger := false
+				for _, allowed := range registered.System.AllowedLedgerIDs {
+					if ledgerID == allowed {
+						allowedLedger = true
+						break
+					}
+				}
+				if !allowedLedger {
+					return connectors.InboundRecord{}, errors.New("REST record ledger is not allowed for the connected system")
+				}
+				key := strings.TrimSpace(event.IdempotencyKey)
+				if key == "" {
+					key = strings.TrimSpace(event.SourceEventID)
+				}
+				if key == "" {
+					return connectors.InboundRecord{}, errors.New("REST record requires idempotency_key or source_event_id")
+				}
+				body, err := applyLedgerID(raw, ledgerID)
+				if err != nil {
+					return connectors.InboundRecord{}, err
+				}
+				return connectors.InboundRecord{
+					Message: connectors.RawInboundMessage{
+						SourceSystem: registered.System.SourceSystem,
+						Body:         body,
+						ReceivedAt:   time.Now().UTC(),
+					},
+					IdempotencyKey: key,
+				}, nil
+			},
+		}
+		if settings.OAuth != nil {
+			if len(cfg.ConnectorTokenEncryptionKey) != 32 {
+				return nil, errors.New("worker OAuth connectors require CONNECTOR_TOKEN_ENCRYPTION_KEY")
+			}
+			clientSecret, err := secretResolver.Resolve(ctx, settings.OAuth.ClientSecretRef)
+			if err != nil {
+				return nil, fmt.Errorf("worker OAuth client secret reference for connector %s is unavailable: %w",
+					registered.System.SourceSystem, err)
+			}
+			initialRefresh := ""
+			if settings.OAuth.InitialRefreshTokenRef != "" {
+				refresh, err := secretResolver.Resolve(ctx, settings.OAuth.InitialRefreshTokenRef)
+				if err != nil {
+					return nil, fmt.Errorf("worker OAuth refresh token reference for connector %s is unavailable: %w",
+						registered.System.SourceSystem, err)
+				}
+				initialRefresh = string(refresh)
+			}
+			tokenCipher, err := connectors.NewAESGCMTokenCipher(cfg.ConnectorTokenEncryptionKey)
+			if err != nil {
+				return nil, err
+			}
+			tokenStore, err := postgresstore.NewPostgresOAuthTokenStore(pool, tokenCipher)
+			if err != nil {
+				return nil, err
+			}
+			tokenManager, err := connectors.NewOAuth2TokenManager(connectors.OAuth2Config{
+				SystemID: registered.System.ID, TokenURL: settings.OAuth.TokenURL,
+				AllowedHosts: settings.OAuth.AllowedHosts, ClientID: settings.OAuth.ClientID,
+				ClientSecret: string(clientSecret), InitialRefreshToken: initialRefresh,
+				Scope: settings.OAuth.Scope, Grant: connectors.OAuthGrant(settings.OAuth.Grant),
+			}, tokenStore)
+			if err != nil {
+				return nil, fmt.Errorf("worker OAuth config for connector %s is invalid: %w", registered.System.SourceSystem, err)
+			}
+			restConfig.BearerToken = tokenManager.AccessToken
+		}
+		restConnector, err := connectors.NewRESTPullConnector(restConfig)
+		if err != nil {
+			return nil, fmt.Errorf("worker REST connector %s is invalid: %w", registered.System.SourceSystem, err)
+		}
+		runner, err := connectors.NewPullRunner(registered.System.ID, restConnector, checkpoints,
+			ingestion.ConnectorAcceptor(inbound))
+		if err != nil {
+			return nil, err
+		}
+		jobs = append(jobs, connectorPullJob{
+			source: registered.System.SourceSystem, runner: runner,
+		})
+	}
+	return jobs, nil
+}
+
+func applyLedgerID(raw json.RawMessage, ledgerID string) ([]byte, error) {
+	var event map[string]json.RawMessage
+	if json.Unmarshal(raw, &event) != nil {
+		return nil, errors.New("REST record must be a JSON object")
+	}
+	if event == nil {
+		return nil, errors.New("REST record must be a JSON object")
+	}
+	encoded, err := json.Marshal(ledgerID)
+	if err != nil {
+		return nil, fmt.Errorf("encode REST ledger ID: %w", err)
+	}
+	event["ledger_id"] = encoded
+	body, err := json.Marshal(event)
+	if err != nil {
+		return nil, fmt.Errorf("encode REST event: %w", err)
+	}
+	return body, nil
+}
+
+func runConnectorPullSchedule(ctx context.Context, cfg config.Config, pool *pgxpool.Pool, logger *slog.Logger) {
+	ticker := time.NewTicker(cfg.ConnectorPullInterval)
+	defer ticker.Stop()
+	for {
+		jobs, err := buildConnectorPullJobs(ctx, cfg, pool)
+		if err != nil {
+			logger.Error("connector pull configuration refresh failed", "error_type", fmt.Sprintf("%T", err))
+			jobs = nil
+		}
+		for _, job := range jobs {
+			if ctx.Err() != nil {
+				return
+			}
+			count, err := job.runner.Sync(ctx)
+			if err != nil {
+				logger.Error("connector pull failed", "source_system", job.source, "error_type", fmt.Sprintf("%T", err))
+				continue
+			}
+			if count > 0 {
+				logger.Info("connector pull accepted records", "source_system", job.source, "record_count", count)
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
 }
 
 func workerInstanceID() string {

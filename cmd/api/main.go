@@ -60,7 +60,13 @@ func run() error {
 		integrationPool.Close()
 		return err
 	}
-	verifier, err := connectors.NewWebhookVerifier(connectors.EnvSecretProvider{})
+	secretProvider, err := postgresstore.NewPostgresWebhookSecretProvider(
+		integrationPool, postgresstore.EnvSecretRefResolver{}, connectors.EnvSecretProvider{})
+	if err != nil {
+		integrationPool.Close()
+		return err
+	}
+	verifier, err := connectors.NewWebhookVerifier(secretProvider)
 	if err != nil {
 		integrationPool.Close()
 		return err

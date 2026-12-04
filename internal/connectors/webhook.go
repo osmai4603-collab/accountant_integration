@@ -49,6 +49,16 @@ func (f SecretProviderFunc) Secret(ctx context.Context, sourceSystem string) ([]
 	return f(ctx, sourceSystem)
 }
 
+type SecretCandidate struct {
+	Current    []byte
+	Previous   []byte
+	GraceUntil time.Time
+}
+
+type RotatingSecretProvider interface {
+	SecretCandidates(context.Context, string, []byte) ([]SecretCandidate, error)
+}
+
 // EnvSecretProvider reads CONNECTOR_<SOURCE>_HMAC_SECRET. Connector names are
 // restricted before they are translated into environment variable names.
 type EnvSecretProvider struct{}
@@ -107,10 +117,6 @@ func (v *WebhookVerifier) Verify(ctx context.Context, message RawInboundMessage)
 		return ErrStaleTimestamp
 	}
 
-	secret, err := v.Secrets.Secret(ctx, message.SourceSystem)
-	if err != nil {
-		return fmt.Errorf("webhook: resolve source secret: %w", err)
-	}
 	signature := strings.TrimSpace(message.Signature)
 	if after, ok := strings.CutPrefix(signature, "sha256="); ok {
 		signature = after
@@ -119,12 +125,39 @@ func (v *WebhookVerifier) Verify(ctx context.Context, message RawInboundMessage)
 	if err != nil || len(provided) != sha256.Size {
 		return ErrInvalidSignature
 	}
-	mac := hmac.New(sha256.New, secret)
-	_, _ = mac.Write([]byte(message.Timestamp))
-	_, _ = mac.Write([]byte("."))
-	_, _ = mac.Write(message.Body)
-	if subtle.ConstantTimeCompare(mac.Sum(nil), provided) != 1 {
+	var candidates []SecretCandidate
+	if rotating, ok := v.Secrets.(RotatingSecretProvider); ok {
+		candidates, err = rotating.SecretCandidates(ctx, message.SourceSystem, message.Body)
+	} else {
+		var secret []byte
+		secret, err = v.Secrets.Secret(ctx, message.SourceSystem)
+		if err == nil {
+			candidates = []SecretCandidate{{Current: secret}}
+		}
+	}
+	if err != nil {
+		return fmt.Errorf("webhook: resolve source secret: %w", err)
+	}
+	valid := 0
+	for _, candidate := range candidates {
+		valid |= verifyHMAC(candidate.Current, message.Timestamp, message.Body, provided)
+		if len(candidate.Previous) > 0 && now().Before(candidate.GraceUntil) {
+			valid |= verifyHMAC(candidate.Previous, message.Timestamp, message.Body, provided)
+		}
+	}
+	if valid != 1 {
 		return ErrInvalidSignature
 	}
 	return nil
+}
+
+func verifyHMAC(secret []byte, timestamp string, body, provided []byte) int {
+	if len(secret) == 0 {
+		return 0
+	}
+	mac := hmac.New(sha256.New, secret)
+	_, _ = mac.Write([]byte(timestamp))
+	_, _ = mac.Write([]byte("."))
+	_, _ = mac.Write(body)
+	return subtle.ConstantTimeCompare(mac.Sum(nil), provided)
 }

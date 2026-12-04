@@ -98,6 +98,18 @@ func run() error {
 		enginePool.Close()
 		return err
 	}
+	connectorStore, err := postgresstore.NewConnectorAdminStore(integrationPool)
+	if err != nil {
+		integrationPool.Close()
+		enginePool.Close()
+		return err
+	}
+	connectorChecker, err := postgresstore.NewPostgresConnectorChecker(integrationPool, cfg.ConnectorTokenEncryptionKey)
+	if err != nil {
+		integrationPool.Close()
+		enginePool.Close()
+		return err
+	}
 	engineAdapter := enginepostgres.NewWithPool(enginePool)
 	statusReader, err := gateway.NewStatusReader(engineAdapter.Ports().Events.Idempotency)
 	if err != nil {
@@ -119,7 +131,8 @@ func run() error {
 	}
 	adminHandler, err := admin.NewHandler(admin.Dependencies{
 		Events: eventStore, Replay: replayService, Reconciliation: reconciliationEngine,
-		Discrepancies: reconciliationStore, UFIS: ufisAdminStore, Audit: auditStore, Verifier: verifier,
+		Discrepancies: reconciliationStore, UFIS: ufisAdminStore, Connectors: connectorStore,
+		ConnectorChecker: connectorChecker, Audit: auditStore, Verifier: verifier,
 	})
 	if err != nil {
 		integrationPool.Close()

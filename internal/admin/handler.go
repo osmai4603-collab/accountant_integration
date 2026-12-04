@@ -42,13 +42,16 @@ type DiscrepancyResolver interface {
 }
 
 type Dependencies struct {
-	Events         EventStore
-	Replay         ReplayRunner
-	Reconciliation ReconciliationRunner
-	Discrepancies  DiscrepancyResolver
-	UFIS           UFISAdminStore
-	Audit          security.AuditLogStore
-	Verifier       *security.Verifier
+	Events               EventStore
+	Replay               ReplayRunner
+	Reconciliation       ReconciliationRunner
+	Discrepancies        DiscrepancyResolver
+	UFIS                 UFISAdminStore
+	Connectors           ConnectorAdminStore
+	ConnectorChecker     ConnectorSystemChecker
+	ConnectorSecretGrace time.Duration
+	Audit                security.AuditLogStore
+	Verifier             *security.Verifier
 }
 
 type Handler struct {
@@ -71,6 +74,9 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.Handle("POST /admin/v1/reconciliation/items/{id}/resolve", h.deps.Verifier.Middleware(http.HandlerFunc(h.resolveDiscrepancy)))
 	if h.deps.UFIS != nil {
 		registerUFISAdminRoutes(mux, h.deps.Verifier, h)
+	}
+	if h.deps.Connectors != nil {
+		registerConnectorAdminRoutes(mux, h.deps.Verifier, h)
 	}
 }
 

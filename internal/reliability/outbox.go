@@ -9,13 +9,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/netip"
 	"net/url"
 	"strings"
-	"syscall"
 	"time"
+
+	"github.com/osmai4603-collab/accountant_integration/internal/netguard"
 )
 
 type OutboxMessage struct {
@@ -117,31 +117,9 @@ func NewSigningPublisherWithPolicy(secret []byte, timeout time.Duration, policy 
 		}
 		allowedHosts[normalized] = struct{}{}
 	}
-	dialer := &net.Dialer{
-		Timeout: timeout,
-		Control: func(_, address string, _ syscall.RawConn) error {
-			host, _, err := net.SplitHostPort(address)
-			if err != nil {
-				return fmt.Errorf("reliability: inspect resolved outbox address: %w", err)
-			}
-			ip, err := netip.ParseAddr(host)
-			if err != nil {
-				return fmt.Errorf("reliability: reject unresolved outbox address %q", host)
-			}
-			if !isPublicOutboundIP(ip) {
-				return fmt.Errorf("reliability: outbox destination IP %s is not public", ip)
-			}
-			return nil
-		},
-	}
-	transport := &http.Transport{
-		DialContext: dialer.DialContext,
-		Proxy:       nil,
-	}
-	client := &http.Client{
-		Transport:     transport,
-		Timeout:       timeout,
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	client, err := netguard.NewPublicHTTPClient(timeout)
+	if err != nil {
+		return nil, fmt.Errorf("reliability: create SSRF-safe HTTP client: %w", err)
 	}
 	return &SigningPublisher{
 		secret:       append([]byte(nil), secret...),
@@ -222,48 +200,5 @@ func normalizeAllowedHost(host string) (string, error) {
 }
 
 func isPublicOutboundIP(ip netip.Addr) bool {
-	if !ip.IsValid() {
-		return false
-	}
-	ip = ip.Unmap()
-	if ip.Zone() != "" {
-		return false
-	}
-	if !ip.IsGlobalUnicast() || ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast() ||
-		ip.IsLinkLocalMulticast() || ip.IsMulticast() || ip.IsUnspecified() {
-		return false
-	}
-	for _, prefix := range nonPublicPrefixes {
-		if prefix.Contains(ip) {
-			return false
-		}
-	}
-	return true
-}
-
-var nonPublicPrefixes = mustParsePrefixes(
-	"0.0.0.0/8",
-	"100.64.0.0/10",
-	"192.0.0.0/24",
-	"192.0.2.0/24",
-	"192.88.99.0/24",
-	"198.18.0.0/15",
-	"198.51.100.0/24",
-	"203.0.113.0/24",
-	"240.0.0.0/4",
-	"::/96",
-	"64:ff9b:1::/48",
-	"64:ff9b::/96",
-	"100::/64",
-	"2001::/23",
-	"2001:db8::/32",
-	"2002::/16",
-)
-
-func mustParsePrefixes(prefixes ...string) []netip.Prefix {
-	parsed := make([]netip.Prefix, 0, len(prefixes))
-	for _, prefix := range prefixes {
-		parsed = append(parsed, netip.MustParsePrefix(prefix))
-	}
-	return parsed
+	return netguard.IsPublicIP(ip)
 }

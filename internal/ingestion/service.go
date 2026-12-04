@@ -25,6 +25,16 @@ type InboundPort interface {
 	Accept(ctx context.Context, message connectors.RawInboundMessage, idempotencyHeader string) (AcceptResult, error)
 }
 
+func ConnectorAcceptor(inbound InboundPort) connectors.AcceptFunc {
+	return func(ctx context.Context, message connectors.RawInboundMessage, idempotencyKey string) error {
+		if inbound == nil {
+			return ErrInboundNotConfigured
+		}
+		_, err := inbound.Accept(ctx, message, idempotencyKey)
+		return err
+	}
+}
+
 type InboxStore interface {
 	Save(ctx context.Context, event InboxEvent) (SaveResult, error)
 }

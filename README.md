@@ -24,6 +24,7 @@
 | `P9` — تحصين LedgerID وOutbox SSRF | معتمدة بتاريخ 2026-12-04؛ أُغلقت BOLA وSSRF/DNS rebinding | [تقرير إتمام المرحلة](docs/ard/P9-completion-report.md) · [خطة P9](docs/plans/P9-security-hardening-ledger-and-ssrf.md) |
 | `P10` — التطبيع والتحقق والتوجيه متعدد القطاعات | مكتملة بتاريخ 2026-12-04؛ تسجيل ستة أنواع أحداث واختبار مسار المرتجعات عبر UFIS | [تقرير إتمام المرحلة](docs/ard/P10-completion-report.md) · [خطة P10](docs/plans/P10-multi-sector-normalization-validation-routing.md) |
 | `P11` — العملات المتعددة وأسعار الصرف | مكتملة ومتحقق منها بتاريخ 2026-12-04؛ مزود FX مخزّن وISO 4217 وتحويل 1:1 و1:N | [تقرير إتمام المرحلة](docs/ard/P11-completion-report.md) · [خطة P11](docs/plans/P11-multi-currency-and-fx-accounting.md) |
+| `P12` — منظومة الموصلات وإدارة الأنظمة المتصلة | مكتملة ومتحقق منها بتاريخ 2026-12-04؛ إدارة `connected_systems`، تدوير HMAC، REST Pull وCSV/JSONL وOAuth2 | [تقرير إتمام المرحلة](docs/ard/P12-completion-report.md) · [خطة P12](docs/plans/P12-connector-framework-and-system-admin.md) |
 
 ## هيكل المشروع
 
@@ -48,6 +49,8 @@
 | `SHUTDOWN_GRACE_PERIOD` | `15s` | سقف زمن `Shutdown` وانتظار مهام العامل. |
 | `WORKER_HEALTH_ADDR` | فارغ (معطّل) | عنوان خادم فحوص العامل الاختياري، مثل `:8081`. |
 | `OUTBOX_ALLOWED_HOSTS` | فارغ (اختياري) | أسماء مضيفين مفصولة بفواصل؛ عند ضبطها لا يرسل Outbox إلا إليها. |
+| `CONNECTOR_PULL_INTERVAL` | `0s` (معطل) | تشغيل مجدول REST Pull؛ الفترة الموجبة تفعّل اكتشاف الموصلات النشطة وتنفيذها. |
+| `CONNECTOR_TOKEN_ENCRYPTION_KEY` | فارغ | مفتاح base64 بطول 32 بايت مطلوب لموصل OAuth2؛ يشفّر access/refresh tokens بـ AES-GCM. |
 
 ## التشغيل والاختبار
 
@@ -57,15 +60,19 @@ go build ./...
 go test ./...
 ```
 
-اختبارات PostgreSQL تحتاج `INTEGRATION_DB_DSN` و`ENGINE_DB_DSN` إلى قواعد اختبار. عند توفيرهما، شغّل `go test ./... -count=1`؛ تنشئ اختبارات التكامل مخططات معزولة وتنظفها عند الإغلاق. يشمل ذلك اختبارات دورة حياة P4 وهجرات P6–P9.
+اختبارات PostgreSQL تحتاج `INTEGRATION_DB_DSN` و`ENGINE_DB_DSN` إلى قواعد اختبار. عند توفيرهما، شغّل `go test ./... -count=1`؛ تنشئ اختبارات التكامل مخططات معزولة وتنظفها عند الإغلاق. يشمل ذلك اختبارات دورة حياة P4 وهجرات P6–P12.
 
 ## تشغيل مسار P2
 
-- يتطلب `cmd/api` قيمة `INTEGRATION_DB_DSN` ومخطط التكامل مطبقاً بالترتيب حتى `000009_p11_fx_rates.up.sql`؛ يفحص `/readyz` مخطط P1–P11.
+- يتطلب `cmd/api` قيمة `INTEGRATION_DB_DSN` ومخطط التكامل مطبقاً بالترتيب حتى `000010_p12_connector_framework.up.sql`؛ يفحص `/readyz` مخطط P1–P12.
 - يتطلب `cmd/worker` كلاً من `INTEGRATION_DB_DSN` و`ENGINE_DB_DSN`. يطبق العامل مخطط محرك `accountant_engine` عند بدء التشغيل، لكنه لا يطبق هجرات قاعدة التكامل.
 - عرّف سراً لكل موصل في `CONNECTOR_<SOURCE>_HMAC_SECRET`؛ يحول اسم المصدر إلى أحرف كبيرة ويستبدل `-` بـ `_`، مثل `CONNECTOR_POS_HMAC_SECRET`.
 - يرسل الموصل `POST /v1/inbound/{connector}/events` مع `X-Webhook-Timestamp` (Unix seconds) و`X-Webhook-Signature` (قيمة HMAC-SHA256 سداسية، اختيارياً ببادئة `sha256=`). التوقيع يحسب على `timestamp + "." + raw_body` والنافذة المقبولة خمس دقائق.
 - يجب أن يطابق `Idempotency-Key` في الرأس القيمة الموجودة في جسم الحدث عند إرسال كليهما. يُعاد `202` بعد الحفظ الدائم، و`409` عند إعادة المفتاح مع حمولة مختلفة.
+- تُدار الأنظمة المتصلة من `cmd/admin` عبر `/admin/v1/connectors/systems`؛ يتطلب الإنشاء `company_id`, و`allowed_ledger_ids` صريحة غير فارغة، و`secret_ref` لمخزن أسرار خارجي. لا تقبل الواجهة السر نفسه ولا تعرض مراجع الأسرار.
+- مرجع السر `vault/pos` يتحول في البيئة إلى `CONNECTOR_SECRET_REF_VAULT_POS`. يُستخدم النمط نفسه لمراجع OAuth Client Secret ورمز التحديث الابتدائي.
+- فعّل REST Pull بضبط `CONNECTOR_PULL_INTERVAL` وبإنشاء موصل `REST_PULL` ذي `base_url` و`allowed_hosts` صريحة وHTTPS إلزامي؛ تمر جميع السجلات إلى `Inbox` عبر `ingestion.InboundPort`، ويحفظ الـcheckpoint بعد قبول الدفعة فقط.
+- تدعم استيرادات الملفات CSV/JSONL وتسجيل checksum، وتشفّر رموز OAuth2 المخزنة؛ لا تدعم Parquet في P12. إعداد OAuth2 يتطلب مرجع سر العميل، ومراجع تدوير refresh token عند استخدام `refresh_token`.
 - مسار P2 الحالي يدعم حدث `commerce.sale.completed` للإصدار `1.0`، ويشترط أن تطابق عملة الحدث العملة الوظيفية وأن يكون سعر الصرف `1`؛ إعدادات الربط الفعالة تُحفظ في `mapping_configs`.
 - مسار UFIS يدعم في P10 أنواع الأحداث المسجلة `pos/commerce.sale.completed`, `pos/commerce.return.completed`, `pos/commerce.proforma.issued`, `erp/procurement.invoice.posted`, `wms/inventory.movement.posted`, و`mes/manufacturing.order.completed`، جميعها بعقد `1.0`. تستخدم المحولات القطاعية الحقول المالية المشتركة (`currency`, `lines`, `taxes`, `discounts`, `totals`) وتنتج `EconomicEvent`؛ يرفض السجل المصدر/النوع/الإصدار غير المسجل، ويرفض المدقق نوع الحدث غير المسجل أو غلافاً بلا `occurred_at` و`effective_at`. تفاصيل خطة التوسع وإغلاقها في [خطة P10](docs/plans/P10-multi-sector-normalization-validation-routing.md) و[تقرير الإتمام](docs/ard/P10-completion-report.md).
 
@@ -73,7 +80,7 @@ go test ./...
 
 ## تشغيل الاعتمادية والتحكم الإداري `P4`
 
-- طبّق هجرات التكامل `000001` إلى `000008_p9_connected_system_ledgers.up.sql` قبل تشغيل العامل أو `cmd/admin`. يتحقق `/readyz` من مخطط P9؛ تشغيل UFIS نفسه اختياري.
+- طبّق هجرات التكامل `000001` إلى `000010_p12_connector_framework.up.sql` قبل تشغيل العامل أو `cmd/admin`. يتحقق `/readyz` من مخطط P12؛ تشغيل UFIS نفسه اختياري.
 - يتطلب `cmd/admin` المتغير `ADMIN_TOKEN_HMAC_SECRET` بطول 32 بايت على الأقل، إضافة إلى `INTEGRATION_DB_DSN` و`ENGINE_DB_DSN`. تقبل الواجهة رمز JWT موقّعاً بـ`HS256` عبر `Authorization: Bearer ...`، ويجب أن يحمل `sub`, `tenant_id`, `company_ids`, `roles`, و`exp`. الأدوار المسموحة: `READ_ONLY_AUDIT`, `REPLAY_OPERATOR`, و`CONFIG_ADMIN`؛ يمنع التحقق جمع الأدوار المتعارضة وفق فصل المهام.
 - يوفر `cmd/admin` المسارات `GET /admin/v1/events?company_id=...`, `POST /admin/v1/events/{id}/replay?company_id=...`, `POST /admin/v1/reconciliation/runs`, و`POST /admin/v1/reconciliation/items/{id}/resolve?company_id=...`. يتطلب replay سبباً، وتتطلب التسوية سبباً ومرجع إثبات. سجلات التدقيق إلزامية قبل تنفيذ العمليات، ومحمية من `UPDATE` و`DELETE` في قاعدة البيانات.
 - يضيف العامل تسليم `outbox_messages` عند ضبط `OUTBOX_HMAC_SECRET` (32 بايت على الأقل). عرّف `connected_systems.notification_url` لوجهة HTTPS الموثوقة. يرسل العامل `X-Integration-Signature: sha256=...` و`Idempotency-Key`؛ وعند غياب السر يبقى outbox محفوظاً لكن relay لا يعمل.
@@ -83,7 +90,7 @@ go test ./...
 
 ## تشغيل UFIS والترحيل الجزئي `P6`
 
-- طبّق الهجرات `000001` إلى `000008_p9_connected_system_ledgers.up.sql` يدوياً قبل تشغيل العامل؛ العامل لا يطبق هجرات التكامل.
+- طبّق الهجرات `000001` إلى `000010_p12_connector_framework.up.sql` يدوياً قبل تشغيل العامل؛ العامل لا يطبق هجرات التكامل.
 - املأ `ufis_derivation_plans` وقواميس الإصدارات والقواعد والخرائط المؤرخة قبل تفعيل نوع حدث جديد. لا توجد خطة ضمنية عند غياب بيانات التخطيط.
 - اضبط `UFIS_EVENT_TYPES` بقائمة مفصولة بفواصل لأنواع الأحداث المفعّلة، مثل `commerce.sale.completed`. الأنواع غير المدرجة تستمر على مسار P2 القديم.
 - يستأنف العامل مجموعات الترحيل وقرارات UFIS المحفوظة حتى بعد إزالة نوع الحدث من القائمة. تبقى نتيجة المجموعة `ATOMIC` قابلة للتعويض والمصالحة؛ والمجموعات `INDEPENDENT` تسمح بالنجاح الجزئي.

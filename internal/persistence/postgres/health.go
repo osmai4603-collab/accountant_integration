@@ -8,7 +8,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// CheckIntegrationSchema verifies the integration tables used by P1-P9 services
+// CheckIntegrationSchema verifies the integration tables used by P1-P12 services
 // and returns a safe, non-DSN diagnostic when the schema is not installed.
 func CheckIntegrationSchema(ctx context.Context, pool *pgxpool.Pool) error {
 	if pool == nil {
@@ -39,6 +39,9 @@ func CheckIntegrationSchema(ctx context.Context, pool *pgxpool.Pool) error {
 		   AND to_regclass(current_schema() || '.ufis_derivation_plans') IS NOT NULL
 		   AND to_regclass(current_schema() || '.ufis_admin_versions') IS NOT NULL
 		   AND to_regclass(current_schema() || '.ufis_admin_version_events') IS NOT NULL
+		   AND to_regclass(current_schema() || '.connector_checkpoints') IS NOT NULL
+		   AND to_regclass(current_schema() || '.connector_file_imports') IS NOT NULL
+		   AND to_regclass(current_schema() || '.connector_oauth_tokens') IS NOT NULL
 		   AND EXISTS (
 			SELECT 1 FROM information_schema.columns
 			WHERE table_schema=current_schema() AND table_name='inbox_events'
@@ -63,12 +66,17 @@ func CheckIntegrationSchema(ctx context.Context, pool *pgxpool.Pool) error {
 			SELECT 1 FROM information_schema.columns
 			WHERE table_schema=current_schema() AND table_name='connected_systems'
 			  AND column_name='allowed_ledger_ids'
+		   )
+		   AND EXISTS (
+			SELECT 1 FROM information_schema.columns
+			WHERE table_schema=current_schema() AND table_name='connected_systems'
+			  AND column_name='previous_secret_ref'
 		   )`).Scan(&ready)
 	if err != nil {
 		return fmt.Errorf("postgres: inspect integration schema: %w", err)
 	}
 	if !ready {
-		return errors.New("postgres: integration schema is missing; apply migrations/000001_init_integration_core.up.sql through migrations/000008_p9_connected_system_ledgers.up.sql")
+		return errors.New("postgres: integration schema is missing; apply migrations/000001_init_integration_core.up.sql through migrations/000010_p12_connector_framework.up.sql")
 	}
 	return nil
 }

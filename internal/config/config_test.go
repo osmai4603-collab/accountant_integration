@@ -26,9 +26,43 @@ func clearLifecycleEnv(t *testing.T) {
 		"WORKER_HEALTH_ADDR",
 		"WORKER_POLL_INTERVAL",
 		"WORKER_BATCH_SIZE",
+		"CONNECTOR_PULL_INTERVAL",
+		"CONNECTOR_TOKEN_ENCRYPTION_KEY",
 		"LOG_LEVEL",
 	} {
 		t.Setenv(key, "")
+	}
+}
+
+func TestLoadConnectorRuntimeSettings(t *testing.T) {
+	clearLifecycleEnv(t)
+	t.Setenv("CONNECTOR_PULL_INTERVAL", "45s")
+	t.Setenv("CONNECTOR_TOKEN_ENCRYPTION_KEY", "MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDE=")
+
+	cfg, err := Load("test-service")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.ConnectorPullInterval != 45*time.Second || string(cfg.ConnectorTokenEncryptionKey) != "01234567890123456789012345678901" {
+		t.Fatalf("connector config interval=%s key-length=%d", cfg.ConnectorPullInterval, len(cfg.ConnectorTokenEncryptionKey))
+	}
+}
+
+func TestLoadRejectsInvalidConnectorRuntimeSettings(t *testing.T) {
+	for _, test := range []struct {
+		name, variable, value string
+	}{
+		{name: "negative interval", variable: "CONNECTOR_PULL_INTERVAL", value: "-1s"},
+		{name: "invalid interval", variable: "CONNECTOR_PULL_INTERVAL", value: "not-a-duration"},
+		{name: "invalid key", variable: "CONNECTOR_TOKEN_ENCRYPTION_KEY", value: "short"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			clearLifecycleEnv(t)
+			t.Setenv(test.variable, test.value)
+			if _, err := Load("test-service"); err == nil {
+				t.Fatal("Load() succeeded with invalid connector runtime configuration")
+			}
+		})
 	}
 }
 
