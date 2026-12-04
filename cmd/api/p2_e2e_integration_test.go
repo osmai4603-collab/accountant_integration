@@ -52,7 +52,16 @@ func TestP2VerticalSlicePostsSignedSaleThroughSDK(t *testing.T) {
 	}
 	defer releaseIntegrationDDL()
 	integrationPool := isolatedSchemaPool(t, ctx, integrationDSN, "p2_integration_", true)
-	for _, name := range []string{"000001_init_integration_core.up.sql", "000002_align_lifecycle_and_idempotency.up.sql", "000003_p4_reliability_governance.up.sql", "000004_ufis_foundations_and_dictionaries.up.sql", "000005_p6_orchestration.up.sql"} {
+	for _, name := range []string{
+		"000001_init_integration_core.up.sql",
+		"000002_align_lifecycle_and_idempotency.up.sql",
+		"000003_p4_reliability_governance.up.sql",
+		"000004_ufis_foundations_and_dictionaries.up.sql",
+		"000005_p6_orchestration.up.sql",
+		"000006_p7_admin_versioning.up.sql",
+		"000007_p7_reconciliation_items.up.sql",
+		"000008_p9_connected_system_ledgers.up.sql",
+	} {
 		migration, err := os.ReadFile(filepath.Join("../../migrations", name))
 		if err != nil {
 			t.Fatalf("read integration migration %s: %v", name, err)
@@ -100,8 +109,8 @@ func TestP2VerticalSlicePostsSignedSaleThroughSDK(t *testing.T) {
 	const ledgerID = "primary"
 	const secret = "p2-e2e-test-secret-do-not-use-in-production"
 	if _, err := integrationPool.Exec(ctx, `INSERT INTO connected_systems
-		(id,tenant_id,company_id,source_system,system_type,status,secret_ref)
-		VALUES ($1,$2,$3,$4,'POS','ACTIVE','test-secret-ref')`, uuid.New(), tenantID, companyID, sourceSystem); err != nil {
+		(id,tenant_id,company_id,source_system,system_type,status,secret_ref,allowed_ledger_ids)
+		VALUES ($1,$2,$3,$4,'POS','ACTIVE','test-secret-ref',$5)`, uuid.New(), tenantID, companyID, sourceSystem, []string{ledgerID}); err != nil {
 		t.Fatalf("seed connected system: %v", err)
 	}
 	effectiveFrom := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)

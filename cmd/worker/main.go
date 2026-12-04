@@ -311,7 +311,14 @@ func initWorkerRuntime(ctx context.Context, cfg config.Config, logger *slog.Logg
 		if storeErr != nil {
 			return fail(storeErr)
 		}
-		publisher, publisherErr := reliability.NewSigningPublisher([]byte(cfg.OutboxHMACSecret), 10*time.Second)
+		publisher, publisherErr := reliability.NewSigningPublisherWithPolicy(
+			[]byte(cfg.OutboxHMACSecret),
+			10*time.Second,
+			reliability.SigningPublisherPolicy{
+				RequireHTTPS: cfg.OutboxRequireHTTPS,
+				AllowedHosts: cfg.OutboxAllowedHosts,
+			},
+		)
 		if publisherErr != nil {
 			return fail(publisherErr)
 		}

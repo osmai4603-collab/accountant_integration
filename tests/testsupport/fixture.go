@@ -306,9 +306,9 @@ func (f *SaleFixture) seedEngineMasterData(ctx context.Context) error {
 
 func (f *SaleFixture) seedIntegrationMapping(ctx context.Context) error {
 	if _, err := f.Integration.Exec(ctx, `INSERT INTO connected_systems
-		(id,tenant_id,company_id,source_system,system_type,status,secret_ref)
-		VALUES ($1,$2,$3,$4,'POS','ACTIVE','p3-test-secret-ref')`,
-		uuid.New(), f.TenantID, f.CompanyID, f.SourceSystem); err != nil {
+		(id,tenant_id,company_id,source_system,system_type,status,secret_ref,allowed_ledger_ids)
+		VALUES ($1,$2,$3,$4,'POS','ACTIVE','p3-test-secret-ref',$5)`,
+		uuid.New(), f.TenantID, f.CompanyID, f.SourceSystem, []string{f.LedgerID}); err != nil {
 		return err
 	}
 	rules, err := json.Marshal(map[string]any{
@@ -365,6 +365,7 @@ func newIntegrationPool(t *testing.T, ctx context.Context, dsn string) *pgxpool.
 		"000005_p6_orchestration.up.sql",
 		"000006_p7_admin_versioning.up.sql",
 		"000007_p7_reconciliation_items.up.sql",
+		"000008_p9_connected_system_ledgers.up.sql",
 	} {
 		migration, err := os.ReadFile(filepath.Join(repoRoot(), "migrations", name))
 		if err != nil {

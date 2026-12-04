@@ -19,6 +19,9 @@
 | `P4` — الاعتمادية والحوكمة | معتمدة بتاريخ 2026-12-02؛ اكتملت المهام الأربع | [تقرير إتمام المرحلة](docs/ard/P4-completion-report.md) · [خطة P4](docs/plans/P4-reliability-and-governance.md) |
 | `P5` — تأسيس UFIS والمستودعات المعرفية | معتمدة بتاريخ 2026-12-03؛ حُسمت `ADQ-01`..`ADQ-07` واكتملت المهام الأربع | [تقرير إتمام المرحلة](docs/ard/P5-completion-report.md) · [خطة P5](docs/plans/P5-ufis-foundations-and-dictionaries.md) · [المواصفة](docs/architecture/UFIS_DICTIONARIES_SPEC_AR.md) |
 | `P6` — الاشتقاق والقواعد والترحيل | معتمدة بتاريخ 2026-12-03؛ تدفق UFIS وreplay والتعويض اجتازت اختبارات PostgreSQL الحية | [تقرير إتمام المرحلة](docs/ard/P6-completion-report.md) · [ARD-P6-04](docs/ard/ARD-P6-04.md) · [خطة P6](docs/plans/P6-ufis-derivation-and-rules.md) |
+| `P7` — الحوكمة الإدارية والمطابقة الثلاثية | معتمدة بتاريخ 2026-12-03؛ اكتملت P7-01 وP7-02 | [تقرير إتمام المرحلة](docs/ard/P7-completion-report.md) · [خطة P7](docs/plans/P7-ufis-governance-and-admin.md) |
+| `P8` — التحقق التكاملي والانتقال التدريجي | معتمدة بتاريخ 2026-12-03؛ اختبارات 0/1/N وrace والبناء ناجحة | [تقرير إتمام المرحلة](docs/ard/P8-completion-report.md) · [خطة P8](docs/plans/P8-ufis-verification-and-rollout.md) |
+| `P9` — تحصين LedgerID وOutbox SSRF | معتمدة بتاريخ 2026-12-04؛ أُغلقت BOLA وSSRF/DNS rebinding | [تقرير إتمام المرحلة](docs/ard/P9-completion-report.md) · [خطة P9](docs/plans/P9-security-hardening-ledger-and-ssrf.md) |
 
 ## هيكل المشروع
 
@@ -42,6 +45,7 @@
 | `DRAIN_DELAY` | `5s` إنتاج / `0s` محلي | انتظار إزالة الـ Load Balancer قبل `Shutdown`. |
 | `SHUTDOWN_GRACE_PERIOD` | `15s` | سقف زمن `Shutdown` وانتظار مهام العامل. |
 | `WORKER_HEALTH_ADDR` | فارغ (معطّل) | عنوان خادم فحوص العامل الاختياري، مثل `:8081`. |
+| `OUTBOX_ALLOWED_HOSTS` | فارغ (اختياري) | أسماء مضيفين مفصولة بفواصل؛ عند ضبطها لا يرسل Outbox إلا إليها. |
 
 ## التشغيل والاختبار
 
@@ -51,11 +55,11 @@ go build ./...
 go test ./...
 ```
 
-اختبارات PostgreSQL تحتاج `INTEGRATION_DB_DSN` و`ENGINE_DB_DSN` إلى قواعد اختبار. عند توفيرهما، شغّل `go test ./... -count=1`؛ تنشئ اختبارات التكامل مخططات معزولة وتنظفها عند الإغلاق. يشمل ذلك اختبارات دورة حياة P4 وهجرة P6.
+اختبارات PostgreSQL تحتاج `INTEGRATION_DB_DSN` و`ENGINE_DB_DSN` إلى قواعد اختبار. عند توفيرهما، شغّل `go test ./... -count=1`؛ تنشئ اختبارات التكامل مخططات معزولة وتنظفها عند الإغلاق. يشمل ذلك اختبارات دورة حياة P4 وهجرات P6–P9.
 
 ## تشغيل مسار P2
 
-- يتطلب `cmd/api` قيمة `INTEGRATION_DB_DSN` ومخطط التكامل مطبقاً بالترتيب حتى `000005_p6_orchestration.up.sql`؛ يفحص `/readyz` جداول P1–P6.
+- يتطلب `cmd/api` قيمة `INTEGRATION_DB_DSN` ومخطط التكامل مطبقاً بالترتيب حتى `000008_p9_connected_system_ledgers.up.sql`؛ يفحص `/readyz` مخطط P1–P9.
 - يتطلب `cmd/worker` كلاً من `INTEGRATION_DB_DSN` و`ENGINE_DB_DSN`. يطبق العامل مخطط محرك `accountant_engine` عند بدء التشغيل، لكنه لا يطبق هجرات قاعدة التكامل.
 - عرّف سراً لكل موصل في `CONNECTOR_<SOURCE>_HMAC_SECRET`؛ يحول اسم المصدر إلى أحرف كبيرة ويستبدل `-` بـ `_`، مثل `CONNECTOR_POS_HMAC_SECRET`.
 - يرسل الموصل `POST /v1/inbound/{connector}/events` مع `X-Webhook-Timestamp` (Unix seconds) و`X-Webhook-Signature` (قيمة HMAC-SHA256 سداسية، اختيارياً ببادئة `sha256=`). التوقيع يحسب على `timestamp + "." + raw_body` والنافذة المقبولة خمس دقائق.
@@ -66,7 +70,7 @@ go test ./...
 
 ## تشغيل الاعتمادية والتحكم الإداري `P4`
 
-- طبّق هجرات التكامل `000001` إلى `000005_p6_orchestration.up.sql` قبل تشغيل العامل أو `cmd/admin`. يتحقق `/readyz` من مخطط P6؛ تشغيل UFIS نفسه اختياري.
+- طبّق هجرات التكامل `000001` إلى `000008_p9_connected_system_ledgers.up.sql` قبل تشغيل العامل أو `cmd/admin`. يتحقق `/readyz` من مخطط P9؛ تشغيل UFIS نفسه اختياري.
 - يتطلب `cmd/admin` المتغير `ADMIN_TOKEN_HMAC_SECRET` بطول 32 بايت على الأقل، إضافة إلى `INTEGRATION_DB_DSN` و`ENGINE_DB_DSN`. تقبل الواجهة رمز JWT موقّعاً بـ`HS256` عبر `Authorization: Bearer ...`، ويجب أن يحمل `sub`, `tenant_id`, `company_ids`, `roles`, و`exp`. الأدوار المسموحة: `READ_ONLY_AUDIT`, `REPLAY_OPERATOR`, و`CONFIG_ADMIN`؛ يمنع التحقق جمع الأدوار المتعارضة وفق فصل المهام.
 - يوفر `cmd/admin` المسارات `GET /admin/v1/events?company_id=...`, `POST /admin/v1/events/{id}/replay?company_id=...`, `POST /admin/v1/reconciliation/runs`, و`POST /admin/v1/reconciliation/items/{id}/resolve?company_id=...`. يتطلب replay سبباً، وتتطلب التسوية سبباً ومرجع إثبات. سجلات التدقيق إلزامية قبل تنفيذ العمليات، ومحمية من `UPDATE` و`DELETE` في قاعدة البيانات.
 - يضيف العامل تسليم `outbox_messages` عند ضبط `OUTBOX_HMAC_SECRET` (32 بايت على الأقل). عرّف `connected_systems.notification_url` لوجهة HTTPS الموثوقة. يرسل العامل `X-Integration-Signature: sha256=...` و`Idempotency-Key`؛ وعند غياب السر يبقى outbox محفوظاً لكن relay لا يعمل.
@@ -76,8 +80,15 @@ go test ./...
 
 ## تشغيل UFIS والترحيل الجزئي `P6`
 
-- طبّق الهجرات `000001` إلى `000005_p6_orchestration.up.sql` يدوياً قبل تشغيل العامل؛ العامل لا يطبق هجرات التكامل.
+- طبّق الهجرات `000001` إلى `000008_p9_connected_system_ledgers.up.sql` يدوياً قبل تشغيل العامل؛ العامل لا يطبق هجرات التكامل.
 - املأ `ufis_derivation_plans` وقواميس الإصدارات والقواعد والخرائط المؤرخة قبل تفعيل نوع حدث جديد. لا توجد خطة ضمنية عند غياب بيانات التخطيط.
 - اضبط `UFIS_EVENT_TYPES` بقائمة مفصولة بفواصل لأنواع الأحداث المفعّلة، مثل `commerce.sale.completed`. الأنواع غير المدرجة تستمر على مسار P2 القديم.
 - يستأنف العامل مجموعات الترحيل وقرارات UFIS المحفوظة حتى بعد إزالة نوع الحدث من القائمة. تبقى نتيجة المجموعة `ATOMIC` قابلة للتعويض والمصالحة؛ والمجموعات `INDEPENDENT` تسمح بالنجاح الجزئي.
 - تفاصيل التنفيذ والاختبارات في [تقرير إغلاق P6](docs/ard/P6-completion-report.md) و[ARD-P6-04](docs/ard/ARD-P6-04.md).
+
+## إعدادات الأمان `P9`
+
+- أضف `allowed_ledger_ids` إلى كل اتصال في `connected_systems` بقيم الدفاتر المعتمدة له تحديداً. تضيف الهجرة `000008` قائمة فارغة افتراضياً عمداً؛ الاتصال غير المهيأ يرفض كل دفتر حتى إسناد الصلاحيات.
+- يفرض العامل `HTTPS` تلقائياً عندما تكون `APP_ENV` غير `local` أو `development` أو `test`. يمكن ضبط `OUTBOX_ALLOWED_HOSTS` لقائمة مضيفين دقيقة مفصولة بفواصل.
+- يمنع Outbox عناوين IP غير العامة لحظة الاتصال، بما فيها عناوين loopback/private/link-local/metadata وCGNAT، ولا يتبع تحويلات HTTP.
+- التفاصيل التشغيلية ونتائج التحقق في [تقرير إغلاق P9](docs/ard/P9-completion-report.md).

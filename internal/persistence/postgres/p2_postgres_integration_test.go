@@ -60,6 +60,7 @@ func newIsolatedIntegrationDB(t *testing.T) *pgxpool.Pool {
 		"000005_p6_orchestration.up.sql",
 		"000006_p7_admin_versioning.up.sql",
 		"000007_p7_reconciliation_items.up.sql",
+		"000008_p9_connected_system_ledgers.up.sql",
 	} {
 		migration, err := os.ReadFile(filepath.Join("../../../migrations", name))
 		if err != nil {
@@ -179,9 +180,10 @@ func TestMappingStoreChecksAuthorizationAndEffectiveWindow(t *testing.T) {
 	store, _ := NewIdentityMappingStore(pool)
 	ctx := context.Background()
 	company, mappingID := uuid.New(), uuid.New()
-	if _, err := pool.Exec(ctx, `INSERT INTO connected_systems (id,tenant_id,company_id,source_system,system_type,status) VALUES ($1,$2,$3,$4,$5,'ACTIVE')`, uuid.New(), "tenant-p2-test", company, "pos", "POS"); err != nil {
+	if _, err := pool.Exec(ctx, `INSERT INTO connected_systems (id,tenant_id,company_id,source_system,system_type,status,allowed_ledger_ids) VALUES ($1,$2,$3,$4,$5,'ACTIVE',$6)`, uuid.New(), "tenant-p2-test", company, "pos", "POS", []string{"ledger-p2-test"}); err != nil {
 		t.Fatal(err)
 	}
+
 	binding, err := store.ActiveBinding(ctx, "pos", "tenant-p2-test", company)
 	if err != nil || binding.CompanyID != company {
 		t.Fatalf("ActiveBinding() = %#v, %v", binding, err)
@@ -211,6 +213,7 @@ func TestDerivedMappingStoreUsesScopePrecedenceAndFallback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	ctx := context.Background()
 	company := uuid.New()
 	effectiveFrom := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
@@ -248,5 +251,38 @@ func TestDerivedMappingStoreUsesScopePrecedenceAndFallback(t *testing.T) {
 	selected, err = store.EffectiveDerivedMapping(ctx, identity.TenantContext{TenantID: "tenant-b", CompanyID: uuid.New()}, "SALE_REVENUE", effectiveFrom.Add(time.Hour))
 	if err != nil || selected.MappingID != "global-map" {
 		t.Fatalf("global fallback = %q, %v; want global-map", selected.MappingID, err)
+	}
+}
+
+func TestP9LedgerAuthorizationMigrationPreservesExistingConnectedSystems(t *testing.T) {
+	pool := newIsolatedIntegrationDB(t)
+	ctx := context.Background()
+	id := uuid.New()
+	if _, err := pool.Exec(ctx, `INSERT INTO connected_systems
+		(id,tenant_id,company_id,source_system,system_type,status,allowed_ledger_ids)
+		VALUES ($1,'tenant-p9-test',$2,'pos','POS','ACTIVE',$3)`,
+		id, uuid.New(), []string{"ledger-a"}); err != nil {
+		t.Fatalf("seed connected system: %v", err)
+	}
+
+	applyMigrationFile(t, pool, "000008_p9_connected_system_ledgers.down.sql")
+	var sourceSystem, tenantID string
+	if err := pool.QueryRow(ctx, `SELECT source_system,tenant_id FROM connected_systems WHERE id=$1`, id).Scan(&sourceSystem, &tenantID); err != nil {
+		t.Fatalf("read connected system after down migration: %v", err)
+	}
+	if sourceSystem != "pos" || tenantID != "tenant-p9-test" {
+		t.Fatalf("down migration changed existing binding: source=%q tenant=%q", sourceSystem, tenantID)
+	}
+
+	applyMigrationFile(t, pool, "000008_p9_connected_system_ledgers.up.sql")
+	var allowedLedgerIDs []string
+	if err := pool.QueryRow(ctx, `SELECT allowed_ledger_ids FROM connected_systems WHERE id=$1`, id).Scan(&allowedLedgerIDs); err != nil {
+		t.Fatalf("read ledger allowlist after up migration: %v", err)
+	}
+	if len(allowedLedgerIDs) != 0 {
+		t.Fatalf("re-added allowlist = %#v, want fail-closed empty default", allowedLedgerIDs)
+	}
+	if err := CheckIntegrationSchema(ctx, pool); err != nil {
+		t.Fatalf("schema readiness after migration cycle: %v", err)
 	}
 }

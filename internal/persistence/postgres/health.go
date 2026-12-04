@@ -8,7 +8,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// CheckIntegrationSchema verifies the integration tables used by P1-P7 services
+// CheckIntegrationSchema verifies the integration tables used by P1-P9 services
 // and returns a safe, non-DSN diagnostic when the schema is not installed.
 func CheckIntegrationSchema(ctx context.Context, pool *pgxpool.Pool) error {
 	if pool == nil {
@@ -58,12 +58,17 @@ func CheckIntegrationSchema(ctx context.Context, pool *pgxpool.Pool) error {
 			SELECT 1 FROM information_schema.columns
 			WHERE table_schema=current_schema() AND table_name='reconciliation_items'
 			  AND column_name='posting_disposition'
+		   )
+		   AND EXISTS (
+			SELECT 1 FROM information_schema.columns
+			WHERE table_schema=current_schema() AND table_name='connected_systems'
+			  AND column_name='allowed_ledger_ids'
 		   )`).Scan(&ready)
 	if err != nil {
 		return fmt.Errorf("postgres: inspect integration schema: %w", err)
 	}
 	if !ready {
-		return errors.New("postgres: integration schema is missing; apply migrations/000001_init_integration_core.up.sql through migrations/000007_p7_reconciliation_items.up.sql")
+		return errors.New("postgres: integration schema is missing; apply migrations/000001_init_integration_core.up.sql through migrations/000008_p9_connected_system_ledgers.up.sql")
 	}
 	return nil
 }

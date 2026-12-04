@@ -11,10 +11,11 @@ import (
 var ErrUnauthorizedSourceBinding = errors.New("identity: source is not authorized for company")
 
 type TenantContext struct {
-	TenantID     string
-	CompanyID    uuid.UUID
-	LedgerID     string
-	SourceSystem string
+	TenantID         string
+	CompanyID        uuid.UUID
+	LedgerID         string
+	AllowedLedgerIDs []string
+	SourceSystem     string
 }
 
 type ConnectedSystemStore interface {
@@ -48,6 +49,17 @@ func (r *Resolver) Resolve(ctx context.Context, sourceSystem, tenantID string, c
 	if resolved.TenantID != tenantID || resolved.CompanyID != companyID || resolved.SourceSystem != sourceSystem {
 		return TenantContext{}, ErrUnauthorizedSourceBinding
 	}
-	resolved.LedgerID = ledgerID
-	return resolved, nil
+	if ledgerID == "" {
+		if len(resolved.AllowedLedgerIDs) != 1 {
+			return TenantContext{}, ErrUnauthorizedSourceBinding
+		}
+		ledgerID = resolved.AllowedLedgerIDs[0]
+	}
+	for _, allowedLedgerID := range resolved.AllowedLedgerIDs {
+		if ledgerID == allowedLedgerID {
+			resolved.LedgerID = ledgerID
+			return resolved, nil
+		}
+	}
+	return TenantContext{}, ErrUnauthorizedSourceBinding
 }

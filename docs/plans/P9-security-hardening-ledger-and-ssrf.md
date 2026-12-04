@@ -1,6 +1,7 @@
 # تفاصيل المرحلة `P9` — إغلاق الثغرات الأمنية المباشرة (`LedgerID` BOLA و`Outbox SSRF`)
 
-- **الحالة:** مقترحة للتنفيذ (ما بعد `P8`)
+- **الحالة:** معتمدة؛ اكتملت `P9-01` و`P9-02` بتاريخ 2026-12-04.
+- **تقرير الإغلاق:** [P9-completion-report.md](../ard/P9-completion-report.md)
 - **المرجع البحثي:** [P1_SECURITY_HARDENING_LEDGER_SSRF_OFFICIAL_RESEARCH_AR.md](../analysis/P1_SECURITY_HARDENING_LEDGER_SSRF_OFFICIAL_RESEARCH_AR.md)
 - **هدف المرحلة:** إغلاق ثغرتي التفويض على مستوى الدفتر (`BOLA`) وتزوير الطلب من جانب الخادم (`SSRF` / `DNS Rebinding`) قبل فتح المنصة لأنظمة خارجية جديدة.
 - **الاعتماد على المرحلة السابقة:** اكتمال واعتماد `P8` ([P8-completion-report.md](../ard/P8-completion-report.md)).
@@ -9,6 +10,7 @@
 
 ## `P9-01` — تقييد تفويض الدفتر المحاسبي (`LedgerID`) في `connected_systems` و`Identity Resolver`
 
+- **حالة المهمة:** منفذة ومتحقق منها.
 1. **المشكلة التي تحلها:** يسند [internal/identity/resolver.go](../../internal/identity/resolver.go) قيمة `ledgerID` الواردة في الحدث مباشرة إلى `TenantContext`، بينما لا يتحقق استعلام `ActiveBinding` في [internal/persistence/postgres/mapping_store.go](../../internal/persistence/postgres/mapping_store.go) من أن الدفتر مصرح به لهذا الاتصال في `connected_systems`.
 2. **الهدف الذي تحققه:** فرض مبدأ أقل صلاحية (`NIST AC-6`) ومنع `BOLA` (`OWASP API1:2023`) بحيث يرفض النظام (`Fail-Closed`) أي حدث يطلب دفتراً غير مرتبط صراحةً بالاتصال الخارجي.
 3. **نطاق المهمة:**
@@ -22,14 +24,15 @@
    3. كتابة اختبارات وحدة في `internal/identity/resolver_test.go` واختبارات تكامل سلبية في `tests/integration/` تثبت رفض حدث يحمل `ledger_id` غير مصرح به للاتصال حتى لو كان تابعاً لنفس `tenant_id` و`company_id`.
 5. **الاعتماديات:** `P8` (معتمدة).
 6. **معايير القبول:**
-   - [ ] نجاح الهجرة `up` و`down` على PostgreSQL دون كسر بيانات `P1`–`P8`.
-   - [ ] رفض أي حدث يستخدم `ledger_id` غير مصرح به لـ `connected_systems` بخطأ `ErrUnauthorizedSourceBinding`.
-   - [ ] نجاح `go test -race ./internal/identity/... ./internal/persistence/postgres/...`.
+   - [x] نجاح الهجرة `up` و`down` على PostgreSQL دون كسر بيانات `P1`–`P8`.
+   - [x] رفض أي حدث يستخدم `ledger_id` غير مصرح به لـ `connected_systems` بخطأ `ErrUnauthorizedSourceBinding`.
+   - [x] نجاح `go test -race ./internal/identity/... ./internal/persistence/postgres/...`.
 
 ---
 
 ## `P9-02` — تحصين `Outbox SigningPublisher` ضد `SSRF` و`DNS Rebinding`
 
+- **حالة المهمة:** منفذة ومتحقق منها.
 1. **المشكلة التي تحلها:** يقبل `SigningPublisher.Publish` في [internal/reliability/outbox.go](../../internal/reliability/outbox.go) عناوين `http` و`https` دون حظر عناوين IP الداخلية/المحلية/Metadata ودون فحص IP الفعلي لحظة الاتصال (`TOCTOU / DNS Rebinding`).
 2. **الهدف الذي تحققه:** حماية طبقة تسليم `Transactional Outbox` من هجمات `SSRF` وفق `OWASP SSRF Prevention Cheat Sheet` وباستخدام `net.Dialer.Control` القياسي في Go.
 3. **نطاق المهمة:**
@@ -48,6 +51,6 @@
    4. كتابة اختبارات وحدة في `outbox_test.go` تغطي حظر `127.0.0.1`، `169.254.169.254`، `10.0.0.1`، `[::1]`، ورفض `http://` عند تفعيل وضع الإنتاج.
 5. **الاعتماديات:** لا توجد اعتمادية على `P9-01` (يمكن تنفيذها بالتوازي).
 6. **معايير القبول:**
-   - [ ] رفض جميع عناوين IP الخاصة والمحلية وMetadata لحظة الاتصال عبر `net.Dialer.Control`.
-   - [ ] رفض `http://` غير المشفر في وضع الإنتاج، وإبقاء تعطيل إعادة التوجيه.
-   - [ ] نجاح `go test -race ./internal/reliability/...` و`go build ./...`.
+   - [x] رفض جميع عناوين IP الخاصة والمحلية وMetadata لحظة الاتصال عبر `net.Dialer.Control`.
+   - [x] رفض `http://` غير المشفر في وضع الإنتاج، وإبقاء تعطيل إعادة التوجيه.
+   - [x] نجاح `go test -race ./internal/reliability/...` و`go build ./...`.

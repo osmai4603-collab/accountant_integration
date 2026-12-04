@@ -9,9 +9,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -87,16 +90,65 @@ func (r *OutboxRelay) ProcessOne(ctx context.Context) (bool, error) {
 }
 
 type SigningPublisher struct {
-	secret []byte
-	client *http.Client
+	secret       []byte
+	client       *http.Client
+	requireHTTPS bool
+	allowedHosts map[string]struct{}
+}
+
+type SigningPublisherPolicy struct {
+	RequireHTTPS bool
+	AllowedHosts []string
 }
 
 func NewSigningPublisher(secret []byte, timeout time.Duration) (*SigningPublisher, error) {
+	return NewSigningPublisherWithPolicy(secret, timeout, SigningPublisherPolicy{RequireHTTPS: true})
+}
+
+func NewSigningPublisherWithPolicy(secret []byte, timeout time.Duration, policy SigningPublisherPolicy) (*SigningPublisher, error) {
 	if len(secret) < 32 || timeout <= 0 {
 		return nil, errors.New("reliability: outbox signing requires a 32-byte secret and positive HTTP timeout")
 	}
-	client := &http.Client{Timeout: timeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	return &SigningPublisher{secret: append([]byte(nil), secret...), client: client}, nil
+	allowedHosts := make(map[string]struct{}, len(policy.AllowedHosts))
+	for _, host := range policy.AllowedHosts {
+		normalized, err := normalizeAllowedHost(host)
+		if err != nil {
+			return nil, fmt.Errorf("reliability: invalid outbox allowed host: %w", err)
+		}
+		allowedHosts[normalized] = struct{}{}
+	}
+	dialer := &net.Dialer{
+		Timeout: timeout,
+		Control: func(_, address string, _ syscall.RawConn) error {
+			host, _, err := net.SplitHostPort(address)
+			if err != nil {
+				return fmt.Errorf("reliability: inspect resolved outbox address: %w", err)
+			}
+			ip, err := netip.ParseAddr(host)
+			if err != nil {
+				return fmt.Errorf("reliability: reject unresolved outbox address %q", host)
+			}
+			if !isPublicOutboundIP(ip) {
+				return fmt.Errorf("reliability: outbox destination IP %s is not public", ip)
+			}
+			return nil
+		},
+	}
+	transport := &http.Transport{
+		DialContext: dialer.DialContext,
+		Proxy:       nil,
+	}
+	client := &http.Client{
+		Transport:     transport,
+		Timeout:       timeout,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+	return &SigningPublisher{
+		secret:       append([]byte(nil), secret...),
+		client:       client,
+		requireHTTPS: policy.RequireHTTPS,
+		allowedHosts: allowedHosts,
+	}, nil
 }
 
 func (p *SigningPublisher) Sign(payload []byte) (string, error) {
@@ -109,20 +161,33 @@ func (p *SigningPublisher) Sign(payload []byte) (string, error) {
 }
 
 func (p *SigningPublisher) Publish(ctx context.Context, destination string, payload []byte, idempotencyKey, signature string) error {
+	if p == nil || p.client == nil {
+		return errors.New("reliability: outbox publisher is not configured")
+	}
 	target, err := url.Parse(destination)
-	if err != nil || target.Host == "" || (target.Scheme != "https" && target.Scheme != "http") || target.User != nil {
+	if err != nil || target.Host == "" || target.Opaque != "" || target.Fragment != "" || target.User != nil ||
+		(target.Scheme != "https" && target.Scheme != "http") || (p.requireHTTPS && target.Scheme != "https") {
 		return errors.New("reliability: invalid outbox destination")
+	}
+	host, err := normalizeAllowedHost(target.Hostname())
+	if err != nil {
+		return errors.New("reliability: invalid outbox destination host")
+	}
+	if len(p.allowedHosts) > 0 {
+		if _, ok := p.allowedHosts[host]; !ok {
+			return errors.New("reliability: outbox destination host is not allowed")
+		}
 	}
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, target.String(), bytes.NewReader(payload))
 	if err != nil {
-		return errors.New("reliability: create outbox request")
+		return fmt.Errorf("reliability: create outbox request: %w", err)
 	}
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Idempotency-Key", idempotencyKey)
 	request.Header.Set("X-Integration-Signature", signature)
 	response, err := p.client.Do(request)
 	if err != nil {
-		return errors.New("reliability: send outbox notification")
+		return fmt.Errorf("reliability: send outbox notification: %w", err)
 	}
 	defer response.Body.Close()
 	_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 4096))
@@ -130,4 +195,75 @@ func (p *SigningPublisher) Publish(ctx context.Context, destination string, payl
 		return fmt.Errorf("reliability: outbox receiver returned HTTP %d", response.StatusCode)
 	}
 	return nil
+}
+
+func normalizeAllowedHost(host string) (string, error) {
+	host = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(host)), ".")
+	if host == "" {
+		return "", errors.New("host is empty")
+	}
+	if ip, err := netip.ParseAddr(host); err == nil {
+		return ip.Unmap().String(), nil
+	}
+	if len(host) > 253 || strings.ContainsAny(host, "/:@?#[]*") {
+		return "", errors.New("host must be a DNS name or IP address without a port")
+	}
+	for _, label := range strings.Split(host, ".") {
+		if label == "" || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
+			return "", errors.New("host is not a valid DNS name")
+		}
+		for _, character := range label {
+			if !(character >= 'a' && character <= 'z') && !(character >= '0' && character <= '9') && character != '-' {
+				return "", errors.New("host is not a valid DNS name")
+			}
+		}
+	}
+	return host, nil
+}
+
+func isPublicOutboundIP(ip netip.Addr) bool {
+	if !ip.IsValid() {
+		return false
+	}
+	ip = ip.Unmap()
+	if ip.Zone() != "" {
+		return false
+	}
+	if !ip.IsGlobalUnicast() || ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast() ||
+		ip.IsLinkLocalMulticast() || ip.IsMulticast() || ip.IsUnspecified() {
+		return false
+	}
+	for _, prefix := range nonPublicPrefixes {
+		if prefix.Contains(ip) {
+			return false
+		}
+	}
+	return true
+}
+
+var nonPublicPrefixes = mustParsePrefixes(
+	"0.0.0.0/8",
+	"100.64.0.0/10",
+	"192.0.0.0/24",
+	"192.0.2.0/24",
+	"192.88.99.0/24",
+	"198.18.0.0/15",
+	"198.51.100.0/24",
+	"203.0.113.0/24",
+	"240.0.0.0/4",
+	"::/96",
+	"64:ff9b:1::/48",
+	"64:ff9b::/96",
+	"100::/64",
+	"2001::/23",
+	"2001:db8::/32",
+	"2002::/16",
+)
+
+func mustParsePrefixes(prefixes ...string) []netip.Prefix {
+	parsed := make([]netip.Prefix, 0, len(prefixes))
+	for _, prefix := range prefixes {
+		parsed = append(parsed, netip.MustParsePrefix(prefix))
+	}
+	return parsed
 }

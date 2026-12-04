@@ -15,6 +15,8 @@ func clearLifecycleEnv(t *testing.T) {
 		"HTTP_ADDR",
 		"INTEGRATION_DB_DSN",
 		"ENGINE_DB_DSN",
+		"OUTBOX_HMAC_SECRET",
+		"OUTBOX_ALLOWED_HOSTS",
 		"SHUTDOWN_GRACE_PERIOD",
 		"HTTP_READ_TIMEOUT",
 		"HTTP_READ_HEADER_TIMEOUT",
@@ -40,6 +42,9 @@ func TestLoadDefaultsForLocal(t *testing.T) {
 
 	if cfg.AppEnv != "local" {
 		t.Errorf("AppEnv = %q, want local", cfg.AppEnv)
+	}
+	if cfg.OutboxRequireHTTPS {
+		t.Error("OutboxRequireHTTPS = true, want false for local")
 	}
 	if cfg.HTTPReadTimeout != 5*time.Second {
 		t.Errorf("HTTPReadTimeout = %s, want 5s", cfg.HTTPReadTimeout)
@@ -71,6 +76,26 @@ func TestLoadProductionDrainDefault(t *testing.T) {
 	}
 	if cfg.DrainDelay != 5*time.Second {
 		t.Errorf("DrainDelay = %s, want 5s for production", cfg.DrainDelay)
+	}
+	if !cfg.OutboxRequireHTTPS {
+		t.Error("OutboxRequireHTTPS = false, want true for production")
+	}
+}
+
+func TestLoadOutboxAllowedHostsAndDevelopmentHTTPSPolicy(t *testing.T) {
+	clearLifecycleEnv(t)
+	t.Setenv("APP_ENV", "development")
+	t.Setenv("OUTBOX_ALLOWED_HOSTS", " receiver.example.test,api.example.test ")
+
+	cfg, err := Load("test-service")
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+	if cfg.OutboxRequireHTTPS {
+		t.Error("OutboxRequireHTTPS = true, want false for development")
+	}
+	if len(cfg.OutboxAllowedHosts) != 2 || cfg.OutboxAllowedHosts[0] != "receiver.example.test" || cfg.OutboxAllowedHosts[1] != "api.example.test" {
+		t.Errorf("OutboxAllowedHosts = %#v", cfg.OutboxAllowedHosts)
 	}
 }
 

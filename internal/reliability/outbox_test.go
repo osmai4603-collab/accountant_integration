@@ -2,6 +2,7 @@ package reliability
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"strings"
@@ -66,6 +67,68 @@ func TestSigningPublisherSignsAndSendsIdempotentRequest(t *testing.T) {
 	}
 	if gotSignature != signature || gotIdempotency != "e-1:POSTED" {
 		t.Fatalf("headers signature=%q idempotency=%q", gotSignature, gotIdempotency)
+	}
+}
+
+func TestSigningPublisherRejectsNonPublicResolvedIPs(t *testing.T) {
+	publisher, err := NewSigningPublisher([]byte("01234567890123456789012345678901"), time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	transport, ok := publisher.client.Transport.(*http.Transport)
+	if !ok {
+		t.Fatal("publisher transport is not an HTTP transport")
+	}
+	for _, address := range []string{
+		"127.0.0.1:443",
+		"169.254.169.254:443",
+		"10.0.0.1:443",
+		"192.168.1.1:443",
+		"[::1]:443",
+		"[fc00::1]:443",
+		"[::a00:1]:443",
+		"[64:ff9b::a00:1]:443",
+		"100.64.0.1:443",
+	} {
+		t.Run(address, func(t *testing.T) {
+			_, err := transport.DialContext(context.Background(), "tcp", address)
+			if err == nil || !strings.Contains(err.Error(), "is not public") {
+				t.Fatalf("DialContext(%q) error = %v, want non-public IP rejection", address, err)
+			}
+		})
+	}
+}
+
+func TestSigningPublisherEnforcesHTTPSAndAllowedHosts(t *testing.T) {
+	publisher, err := NewSigningPublisherWithPolicy(
+		[]byte("01234567890123456789012345678901"),
+		time.Second,
+		SigningPublisherPolicy{RequireHTTPS: true, AllowedHosts: []string{"receiver.example.test"}},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, destination := range []string{
+		"http://receiver.example.test/notify",
+		"https://other.example.test/notify",
+	} {
+		if err := publisher.Publish(context.Background(), destination, []byte("{}"), "idem", "sig"); err == nil {
+			t.Errorf("Publish(%q) succeeded; want destination policy rejection", destination)
+		}
+	}
+	if err := publisher.client.CheckRedirect(nil, nil); !errors.Is(err, http.ErrUseLastResponse) {
+		t.Fatalf("CheckRedirect() = %v, want ErrUseLastResponse", err)
+	}
+}
+
+func TestSigningPublisherRejectsInvalidAllowlistHost(t *testing.T) {
+	_, err := NewSigningPublisherWithPolicy(
+		[]byte("01234567890123456789012345678901"),
+		time.Second,
+		SigningPublisherPolicy{AllowedHosts: []string{"https://receiver.example.test"}},
+	)
+	if err == nil {
+		t.Fatal("publisher accepted a URL instead of a hostname in its allowlist")
 	}
 }
 

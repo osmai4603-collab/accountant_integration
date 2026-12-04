@@ -29,10 +29,12 @@ func (s *IdentityMappingStore) ActiveBinding(ctx context.Context, sourceSystem, 
 	}
 	var binding identity.TenantContext
 	err := s.pool.QueryRow(ctx, `
-		SELECT tenant_id, company_id, source_system
+		SELECT tenant_id, company_id, source_system, allowed_ledger_ids
 		FROM connected_systems
 		WHERE source_system=$1 AND tenant_id=$2 AND company_id=$3 AND status='ACTIVE'`,
-		sourceSystem, tenantID, companyID).Scan(&binding.TenantID, &binding.CompanyID, &binding.SourceSystem)
+		sourceSystem, tenantID, companyID).Scan(
+		&binding.TenantID, &binding.CompanyID, &binding.SourceSystem, &binding.AllowedLedgerIDs,
+	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return identity.TenantContext{}, identity.ErrUnauthorizedSourceBinding
 	}

@@ -18,6 +18,8 @@ type Config struct {
 	EngineDSN            string
 	AdminTokenHMACSecret string
 	OutboxHMACSecret     string
+	OutboxRequireHTTPS   bool
+	OutboxAllowedHosts   []string
 	ShutdownGrace        time.Duration
 
 	// HTTP server network timeouts. They protect against slowloris and
@@ -59,6 +61,8 @@ func Load(serviceName string) (Config, error) {
 		EngineDSN:             os.Getenv("ENGINE_DB_DSN"),
 		AdminTokenHMACSecret:  os.Getenv("ADMIN_TOKEN_HMAC_SECRET"),
 		OutboxHMACSecret:      os.Getenv("OUTBOX_HMAC_SECRET"),
+		OutboxRequireHTTPS:    appEnv != "local" && appEnv != "development" && appEnv != "test",
+		OutboxAllowedHosts:    csvOrEmpty("OUTBOX_ALLOWED_HOSTS"),
 		ShutdownGrace:         durationOrDefault("SHUTDOWN_GRACE_PERIOD", 15*time.Second),
 		HTTPReadTimeout:       durationOrDefault("HTTP_READ_TIMEOUT", 5*time.Second),
 		HTTPReadHeaderTimeout: durationOrDefault("HTTP_READ_HEADER_TIMEOUT", 2*time.Second),

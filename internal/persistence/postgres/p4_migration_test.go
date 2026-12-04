@@ -10,7 +10,14 @@ import (
 func TestP4MigrationRollsBackAndReappliesCleanly(t *testing.T) {
 	pool := newIsolatedIntegrationDB(t)
 	ctx := context.Background()
-	// P7, P6, and P5 build on P4, so unwind them in reverse order first.
+	// P9, P7, P6, and P5 build on P4, so unwind them in reverse order first.
+	downP9, err := os.ReadFile(filepath.Join("../../../migrations", "000008_p9_connected_system_ledgers.down.sql"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, string(downP9)); err != nil {
+		t.Fatalf("rollback P9 ledger authorization migration: %v", err)
+	}
 	downP7Reconciliation, err := os.ReadFile(filepath.Join("../../../migrations", "000007_p7_reconciliation_items.down.sql"))
 	if err != nil {
 		t.Fatal(err)
@@ -80,6 +87,13 @@ func TestP4MigrationRollsBackAndReappliesCleanly(t *testing.T) {
 	}
 	if _, err := pool.Exec(ctx, string(upP7Reconciliation)); err != nil {
 		t.Fatalf("reapply P7 reconciliation migration: %v", err)
+	}
+	upP9, err := os.ReadFile(filepath.Join("../../../migrations", "000008_p9_connected_system_ledgers.up.sql"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, string(upP9)); err != nil {
+		t.Fatalf("reapply P9 ledger authorization migration: %v", err)
 	}
 	if err := CheckIntegrationSchema(ctx, pool); err != nil {
 		t.Fatalf("P4 schema readiness after reapply: %v", err)
