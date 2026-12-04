@@ -45,6 +45,7 @@ type DraftLine struct {
 	TransactionAmount   decimal.Decimal
 	TransactionCurrency string
 	ExchangeRate        decimal.Decimal
+	FunctionalCurrency  string
 	FunctionalDebit     decimal.Decimal
 	FunctionalCredit    decimal.Decimal
 }
@@ -67,6 +68,9 @@ type EngineCommand struct {
 	Description         string
 	TransactionCurrency string
 	ExchangeRate        decimal.Decimal
+	ExchangeRateSource  string
+	RateTimestamp       time.Time
+	FunctionalCurrency  string
 	Lines               []DraftLine
 }
 
@@ -383,6 +387,13 @@ func buildJournalDraft(cmd EngineCommand, companyID types.CompanyID) (journal.Jo
 		if curr == "" {
 			curr = cmd.TransactionCurrency
 		}
+		functionalCurr := strings.TrimSpace(l.FunctionalCurrency)
+		if functionalCurr == "" {
+			functionalCurr = strings.TrimSpace(cmd.FunctionalCurrency)
+		}
+		if functionalCurr == "" {
+			functionalCurr = curr
+		}
 		rate := l.ExchangeRate
 		if rate.IsZero() {
 			rate = cmd.ExchangeRate
@@ -394,11 +405,11 @@ func buildJournalDraft(cmd EngineCommand, companyID types.CompanyID) (journal.Jo
 		if err != nil {
 			return journal.JournalEntry{}, fmt.Errorf("gateway: line %d transaction amount: %w", i, err)
 		}
-		funcDebit, err := types.NewMoney(l.FunctionalDebit, curr)
+		funcDebit, err := types.NewMoney(l.FunctionalDebit, functionalCurr)
 		if err != nil {
 			return journal.JournalEntry{}, fmt.Errorf("gateway: line %d functional debit: %w", i, err)
 		}
-		funcCredit, err := types.NewMoney(l.FunctionalCredit, curr)
+		funcCredit, err := types.NewMoney(l.FunctionalCredit, functionalCurr)
 		if err != nil {
 			return journal.JournalEntry{}, fmt.Errorf("gateway: line %d functional credit: %w", i, err)
 		}

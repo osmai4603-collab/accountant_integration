@@ -260,6 +260,13 @@ func initWorkerRuntime(ctx context.Context, cfg config.Config, logger *slog.Logg
 	if err != nil {
 		return fail(err)
 	}
+	fxStore, err := postgresstore.NewFXRateStore(integrationPool)
+	if err != nil {
+		return fail(err)
+	}
+	if err := mapper.SetExchangeRateProvider(mapping.NewStoredFXRateProvider(fxStore)); err != nil {
+		return fail(err)
+	}
 	workerID := workerInstanceID()
 	var ufisProcessor *orchestration.UFISProcessor
 	if len(cfg.UFISEventTypes) > 0 {

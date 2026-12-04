@@ -23,6 +23,7 @@
 | `P8` — التحقق التكاملي والانتقال التدريجي | معتمدة بتاريخ 2026-12-03؛ اختبارات 0/1/N وrace والبناء ناجحة | [تقرير إتمام المرحلة](docs/ard/P8-completion-report.md) · [خطة P8](docs/plans/P8-ufis-verification-and-rollout.md) |
 | `P9` — تحصين LedgerID وOutbox SSRF | معتمدة بتاريخ 2026-12-04؛ أُغلقت BOLA وSSRF/DNS rebinding | [تقرير إتمام المرحلة](docs/ard/P9-completion-report.md) · [خطة P9](docs/plans/P9-security-hardening-ledger-and-ssrf.md) |
 | `P10` — التطبيع والتحقق والتوجيه متعدد القطاعات | مكتملة بتاريخ 2026-12-04؛ تسجيل ستة أنواع أحداث واختبار مسار المرتجعات عبر UFIS | [تقرير إتمام المرحلة](docs/ard/P10-completion-report.md) · [خطة P10](docs/plans/P10-multi-sector-normalization-validation-routing.md) |
+| `P11` — العملات المتعددة وأسعار الصرف | مكتملة ومتحقق منها بتاريخ 2026-12-04؛ مزود FX مخزّن وISO 4217 وتحويل 1:1 و1:N | [تقرير إتمام المرحلة](docs/ard/P11-completion-report.md) · [خطة P11](docs/plans/P11-multi-currency-and-fx-accounting.md) |
 
 ## هيكل المشروع
 
@@ -60,7 +61,7 @@ go test ./...
 
 ## تشغيل مسار P2
 
-- يتطلب `cmd/api` قيمة `INTEGRATION_DB_DSN` ومخطط التكامل مطبقاً بالترتيب حتى `000008_p9_connected_system_ledgers.up.sql`؛ يفحص `/readyz` مخطط P1–P9.
+- يتطلب `cmd/api` قيمة `INTEGRATION_DB_DSN` ومخطط التكامل مطبقاً بالترتيب حتى `000009_p11_fx_rates.up.sql`؛ يفحص `/readyz` مخطط P1–P11.
 - يتطلب `cmd/worker` كلاً من `INTEGRATION_DB_DSN` و`ENGINE_DB_DSN`. يطبق العامل مخطط محرك `accountant_engine` عند بدء التشغيل، لكنه لا يطبق هجرات قاعدة التكامل.
 - عرّف سراً لكل موصل في `CONNECTOR_<SOURCE>_HMAC_SECRET`؛ يحول اسم المصدر إلى أحرف كبيرة ويستبدل `-` بـ `_`، مثل `CONNECTOR_POS_HMAC_SECRET`.
 - يرسل الموصل `POST /v1/inbound/{connector}/events` مع `X-Webhook-Timestamp` (Unix seconds) و`X-Webhook-Signature` (قيمة HMAC-SHA256 سداسية، اختيارياً ببادئة `sha256=`). التوقيع يحسب على `timestamp + "." + raw_body` والنافذة المقبولة خمس دقائق.

@@ -179,22 +179,58 @@ func (s *Service) MapDerivedMany(ctx context.Context, tenant identity.TenantCont
 	if functionalCurrency == "" {
 		functionalCurrency = event.Currency
 	}
-	if functionalCurrency != event.Currency {
-		return nil, fmt.Errorf("%w: derived JournalDraft mapping requires event and functional currencies to match", ErrInvalidMapping)
+	if contracts.MinorUnits(functionalCurrency) < 0 {
+		return nil, fmt.Errorf("%w: unsupported functional currency %q", ErrInvalidMapping, functionalCurrency)
 	}
-	exchangeRate := decimal.NewFromInt(1)
-	if strings.TrimSpace(selected.ExchangeRateSource) != "" {
-		// P6 supports deterministic 1:1 functional currency mapping. Other
-		// sources require explicit FX policy and are rejected fail-closed.
-		return nil, fmt.Errorf("%w: unsupported exchange_rate_source %q", ErrInvalidMapping, selected.ExchangeRateSource)
+	provider := s.fxProvider
+	if provider == nil {
+		provider = FixedSameCurrencyProvider{}
+	}
+	quote, err := provider.ResolveRate(ctx, event.Currency, functionalCurrency, event.EffectiveAt, selected.ExchangeRateSource)
+	if err != nil {
+		return nil, fmt.Errorf("%w: resolve exchange rate: %v", ErrInvalidMapping, err)
+	}
+	if quote.Rate.IsZero() || quote.Rate.IsNegative() {
+		return nil, fmt.Errorf("%w: exchange rate must be positive", ErrInvalidMapping)
+	}
+	exchangeRate := quote.Rate
+	exchangeRateSource := strings.TrimSpace(quote.Source)
+	if exchangeRateSource == "" {
+		exchangeRateSource = strings.TrimSpace(selected.ExchangeRateSource)
 	}
 
 	amount := event.Amount.Amount().Abs()
 	if amount.IsZero() {
 		return nil, fmt.Errorf("%w: eligible derived event amount must be positive", ErrInvalidMapping)
 	}
+	eventScale := int32(contracts.MinorUnits(event.Currency))
+	functionalScale := int32(contracts.MinorUnits(functionalCurrency))
+	type fxAllocation struct {
+		transaction decimal.Decimal
+		functional  decimal.Decimal
+	}
+	allocations := make([]fxAllocation, len(parts))
+	allocated := decimal.Zero
+	for i, part := range parts {
+		if i == len(parts)-1 {
+			allocations[i].transaction = amount.Sub(allocated).Round(eventScale)
+		} else {
+			allocations[i].transaction = amount.Mul(part.AmountRatio).Round(eventScale)
+			allocated = allocated.Add(allocations[i].transaction)
+		}
+		allocations[i].functional = allocations[i].transaction.Mul(exchangeRate).Round(functionalScale)
+	}
+	desiredFunctional := amount.Mul(exchangeRate).Round(functionalScale)
+	allocatedFunctional := decimal.Zero
+	for _, allocation := range allocations {
+		allocatedFunctional = allocatedFunctional.Add(allocation.functional)
+	}
+	remainder := desiredFunctional.Sub(allocatedFunctional)
+	if !remainder.IsZero() {
+		allocations[len(allocations)-1].functional = allocations[len(allocations)-1].functional.Add(remainder)
+	}
 	results := make([]DerivedMappingResult, 0, len(parts))
-	for _, part := range parts {
+	for i, part := range parts {
 		journalID := part.JournalID
 		if journalID == uuid.Nil {
 			journalID = template.JournalID
@@ -206,10 +242,13 @@ func (s *Service) MapDerivedMany(ctx context.Context, tenant identity.TenantCont
 		if err != nil {
 			return nil, err
 		}
-		draftAmount := amount.Mul(part.AmountRatio)
-		measured, err := contracts.NewMoney(draftAmount, event.Currency)
+		measured, err := contracts.NewMoney(allocations[i].transaction, event.Currency)
 		if err != nil {
 			return nil, fmt.Errorf("%w: draft %q amount: %v", ErrInvalidMapping, part.Key, err)
+		}
+		functionalAmount, err := contracts.NewMoney(allocations[i].functional, functionalCurrency)
+		if err != nil {
+			return nil, fmt.Errorf("%w: draft %q functional amount: %v", ErrInvalidMapping, part.Key, err)
 		}
 		dimensions := map[string]string{}
 		for key := range template.DimensionCrosswalks {
@@ -250,9 +289,12 @@ func (s *Service) MapDerivedMany(ctx context.Context, tenant identity.TenantCont
 			Description:         fmt.Sprintf("UFIS derived %s %s (%s)", event.FinancialEventCode, event.SourceLineKey, part.Key),
 			TransactionCurrency: event.Currency,
 			ExchangeRate:        exchangeRate,
+			ExchangeRateSource:  exchangeRateSource,
+			RateTimestamp:       quote.QuotedAt,
+			FunctionalCurrency:  functionalCurrency,
 			Lines: []gateway.DraftLine{
-				derivedLine(debitAccount, measured.Amount().Abs(), event.Currency, exchangeRate, true, target),
-				derivedLine(creditAccount, measured.Amount().Abs(), event.Currency, exchangeRate, false, target),
+				derivedLine(debitAccount, measured.Amount().Abs(), event.Currency, exchangeRate, functionalCurrency, functionalAmount.Amount().Abs(), true, target),
+				derivedLine(creditAccount, measured.Amount().Abs(), event.Currency, exchangeRate, functionalCurrency, functionalAmount.Amount().Abs(), false, target),
 			},
 		}
 		if err := validateBalancedDraft(command.Lines); err != nil {
@@ -268,12 +310,13 @@ func (s *Service) MapDerivedMany(ctx context.Context, tenant identity.TenantCont
 	return results, nil
 }
 
-func derivedLine(accountID uuid.UUID, amount decimal.Decimal, currency string, exchangeRate decimal.Decimal, debit bool, target DimensionTarget) gateway.DraftLine {
+func derivedLine(accountID uuid.UUID, amount decimal.Decimal, currency string, exchangeRate decimal.Decimal, functionalCurrency string, functionalAmount decimal.Decimal, debit bool, target DimensionTarget) gateway.DraftLine {
 	line := gateway.DraftLine{
 		AccountID:           accountID,
 		TransactionAmount:   amount,
 		TransactionCurrency: currency,
 		ExchangeRate:        exchangeRate,
+		FunctionalCurrency:  functionalCurrency,
 		PartnerID:           target.PartnerID,
 		CostCenterID:        target.CostCenterID,
 		ProjectID:           target.ProjectID,
@@ -281,9 +324,9 @@ func derivedLine(accountID uuid.UUID, amount decimal.Decimal, currency string, e
 		BusinessUnitID:      target.BusinessUnitID,
 	}
 	if debit {
-		line.FunctionalDebit = amount
+		line.FunctionalDebit = functionalAmount
 	} else {
-		line.FunctionalCredit = amount
+		line.FunctionalCredit = functionalAmount
 	}
 	return line
 }

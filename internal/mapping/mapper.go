@@ -51,8 +51,9 @@ type MappingResult struct {
 }
 
 type Service struct {
-	store   MappingStore
-	actorID string
+	store      MappingStore
+	actorID    string
+	fxProvider ExchangeRateProvider
 }
 
 func NewService(store MappingStore, actorID string) (*Service, error) {
@@ -63,7 +64,32 @@ func NewService(store MappingStore, actorID string) (*Service, error) {
 	if actorID == "" {
 		actorID = "accountant-integration-worker"
 	}
-	return &Service{store: store, actorID: actorID}, nil
+	return &Service{store: store, actorID: actorID, fxProvider: FixedSameCurrencyProvider{}}, nil
+}
+
+// NewServiceWithFXProvider creates a mapping service with an explicit FX provider.
+func NewServiceWithFXProvider(store MappingStore, actorID string, provider ExchangeRateProvider) (*Service, error) {
+	service, err := NewService(store, actorID)
+	if err != nil {
+		return nil, err
+	}
+	if provider == nil {
+		return nil, errors.New("mapping: exchange rate provider is required")
+	}
+	service.fxProvider = provider
+	return service, nil
+}
+
+// SetExchangeRateProvider replaces the provider for a constructed service.
+func (s *Service) SetExchangeRateProvider(provider ExchangeRateProvider) error {
+	if s == nil {
+		return errors.New("mapping: mapping service is nil")
+	}
+	if provider == nil {
+		return errors.New("mapping: exchange rate provider is required")
+	}
+	s.fxProvider = provider
+	return nil
 }
 
 type saleMappingRules struct {

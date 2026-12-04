@@ -213,6 +213,87 @@ func mapTestDerivedEvent(t *testing.T, company, release uuid.UUID, amount string
 	}
 }
 
+type testFXProvider struct {
+	rate decimal.Decimal
+}
+
+func (p testFXProvider) ResolveRate(_ context.Context, _, _ string, effectiveAt time.Time, source string) (ExchangeRateQuote, error) {
+	if p.rate.IsZero() || p.rate.IsNegative() {
+		return ExchangeRateQuote{}, ErrInvalidExchangeRate
+	}
+	if source == "" {
+		source = "TEST_SPOT"
+	}
+	return ExchangeRateQuote{Rate: p.rate, Source: source, QuotedAt: effectiveAt}, nil
+}
+
+func TestMapDerivedConvertsUSDtoSAR(t *testing.T) {
+	company := uuid.New()
+	releaseID := uuid.New()
+	store := derivedMappingStore{derived: DerivedMapping{
+		ID: uuid.New(), MappingID: "fx-usd-sar", Version: "1", FinancialEventCode: "SALE_REVENUE",
+		FunctionalCurrency: "SAR", ExchangeRateSource: "CENTRAL_BANK_SPOT",
+		KnowledgeReleaseID: releaseID, EffectiveFrom: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
+		JournalTemplate: mustJSON(t, map[string]any{"journal_id": uuid.NewString(), "debit_account_id": uuid.NewString(), "credit_account_id": uuid.NewString()}),
+	}}
+	service, err := NewServiceWithFXProvider(store, "worker", testFXProvider{rate: decimal.RequireFromString("3.7500")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	event := mapTestDerivedEvent(t, company, releaseID, "100.00")
+	event.Currency = "USD"
+	event.Amount, _ = contracts.NewMoney(decimal.RequireFromString("100.00"), "USD")
+	decision := rules.Evaluation{Outcome: rules.OutcomeEligible, RuleID: "rule-1", RuleVersion: "1", KnowledgeReleaseID: releaseID.String(), MeasuredAmount: event.Amount}
+	result, err := service.MapDerived(context.Background(), identity.TenantContext{TenantID: "tenant-a", CompanyID: company, LedgerID: "ledger-a", SourceSystem: "pos"}, event, decision, routing.RouteJournalDraft)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Command.TransactionCurrency != "USD" || result.Command.FunctionalCurrency != "SAR" ||
+		!result.Command.ExchangeRate.Equal(decimal.RequireFromString("3.7500")) ||
+		result.Command.ExchangeRateSource != "CENTRAL_BANK_SPOT" {
+		t.Fatalf("unexpected FX command provenance: %#v", result.Command)
+	}
+	var debit, credit decimal.Decimal
+	for _, line := range result.Command.Lines {
+		debit = debit.Add(line.FunctionalDebit)
+		credit = credit.Add(line.FunctionalCredit)
+	}
+	if !debit.Equal(decimal.RequireFromString("375.00")) || !debit.Equal(credit) {
+		t.Fatalf("USD/SAR balance debit=%s credit=%s", debit, credit)
+	}
+}
+
+func TestMapDerivedConvertsJPYtoBHD(t *testing.T) {
+	company := uuid.New()
+	releaseID := uuid.New()
+	store := derivedMappingStore{derived: DerivedMapping{
+		ID: uuid.New(), MappingID: "fx-jpy-bhd", Version: "1", FinancialEventCode: "SALE_REVENUE",
+		FunctionalCurrency: "BHD", ExchangeRateSource: "CENTRAL_BANK_SPOT",
+		KnowledgeReleaseID: releaseID, EffectiveFrom: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
+		JournalTemplate: mustJSON(t, map[string]any{"journal_id": uuid.NewString(), "debit_account_id": uuid.NewString(), "credit_account_id": uuid.NewString()}),
+	}}
+	service, err := NewServiceWithFXProvider(store, "worker", testFXProvider{rate: decimal.RequireFromString("0.0036")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	event := mapTestDerivedEvent(t, company, releaseID, "100")
+	event.Currency = "JPY"
+	event.Amount, _ = contracts.NewMoney(decimal.RequireFromString("100"), "JPY")
+	decision := rules.Evaluation{Outcome: rules.OutcomeEligible, RuleID: "rule-1", RuleVersion: "1", KnowledgeReleaseID: releaseID.String(), MeasuredAmount: event.Amount}
+	result, err := service.MapDerived(context.Background(), identity.TenantContext{TenantID: "tenant-a", CompanyID: company, LedgerID: "ledger-a", SourceSystem: "pos"}, event, decision, routing.RouteJournalDraft)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var debit, credit decimal.Decimal
+	for _, line := range result.Command.Lines {
+		debit = debit.Add(line.FunctionalDebit)
+		credit = credit.Add(line.FunctionalCredit)
+	}
+	if !debit.Equal(decimal.RequireFromString("0.360")) || !debit.Equal(credit) {
+		t.Fatalf("JPY/BHD balance debit=%s credit=%s", debit, credit)
+	}
+}
+
 func TestMapDerivedRejectsNonEligibleDecision(t *testing.T) {
 	service, _ := NewService(derivedMappingStore{derived: DerivedMapping{ID: uuid.New(), MappingID: "m", Version: "1", FinancialEventCode: "SALE_REVENUE", FunctionalCurrency: "SAR", JournalTemplate: json.RawMessage(`{"journal_id":"` + uuid.NewString() + `","debit_account_id":"` + uuid.NewString() + `","credit_account_id":"` + uuid.NewString() + `"}`), EffectiveFrom: time.Unix(0, 0)}}, "worker")
 	amount, _ := contracts.NewMoney(decimal.RequireFromString("1.00"), "SAR")

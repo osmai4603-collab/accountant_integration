@@ -30,6 +30,15 @@ type Money struct {
 
 var currencyMinorUnits = makeCurrencyMinorUnits()
 
+// MinorUnits returns the ISO 4217 minor-unit exponent for a supported currency.
+func MinorUnits(currency string) int {
+	units, ok := currencyMinorUnits[strings.ToUpper(strings.TrimSpace(currency))]
+	if !ok {
+		return -1
+	}
+	return int(units)
+}
+
 func makeCurrencyMinorUnits() map[string]int32 {
 	units := make(map[string]int32)
 	for code := range strings.FieldsSeq(`

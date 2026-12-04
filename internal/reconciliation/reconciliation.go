@@ -92,6 +92,10 @@ type PostingLine struct {
 	BusinessUnitID      *string         `json:"BusinessUnitID"`
 	TransactionAmount   decimal.Decimal `json:"TransactionAmount"`
 	TransactionCurrency string          `json:"TransactionCurrency"`
+	ExchangeRate        decimal.Decimal `json:"ExchangeRate,omitempty"`
+	ExchangeRateSource  string          `json:"ExchangeRateSource,omitempty"`
+	RateTimestamp       time.Time       `json:"RateTimestamp,omitempty"`
+	FunctionalCurrency  string          `json:"FunctionalCurrency,omitempty"`
 	FunctionalDebit     decimal.Decimal `json:"FunctionalDebit"`
 	FunctionalCredit    decimal.Decimal `json:"FunctionalCredit"`
 }
@@ -394,6 +398,10 @@ func postedChildMatches(child DerivedRecord) bool {
 	for _, line := range child.PostingLines {
 		if strings.TrimSpace(line.AccountID) == "" || line.TransactionCurrency != child.Currency ||
 			!line.TransactionAmount.IsPositive() {
+			return false
+		}
+		if !line.ExchangeRate.IsZero() && (line.ExchangeRate.IsNegative() || line.TransactionCurrency == "" ||
+			(line.FunctionalCurrency != "" && strings.TrimSpace(line.ExchangeRateSource) == "")) {
 			return false
 		}
 		accounts[line.AccountID] = struct{}{}
