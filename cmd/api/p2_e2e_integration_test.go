@@ -29,10 +29,10 @@ import (
 	"github.com/osmai4603-collab/accountant_integration/internal/routing"
 	"github.com/osmai4603-collab/accountant_integration/internal/validation"
 	"github.com/osmai4603-collab/accountant_integration/tests/testsupport"
-	"github.com/osmai4603-collab/accounting_engine/pkg/api/v1/types"
-	"github.com/osmai4603-collab/accounting_engine/pkg/sdk"
-	publicmasterdata "github.com/osmai4603-collab/accounting_engine/pkg/spi/masterdata"
-	enginepostgres "github.com/osmai4603-collab/accounting_engine/storage/postgres"
+	"github.com/osmai4603-collab/accountant_engine/pkg/api/v1/types"
+	"github.com/osmai4603-collab/accountant_engine/pkg/sdk"
+	publicmasterdata "github.com/osmai4603-collab/accountant_engine/pkg/spi/masterdata"
+	enginepostgres "github.com/osmai4603-collab/accountant_engine/storage/postgres"
 )
 
 // This test is an executable acceptance check for the P2 vertical slice. It

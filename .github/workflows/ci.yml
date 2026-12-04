@@ -1,0 +1,83 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quality-and-tests:
+    name: Go quality and PostgreSQL tests
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: accountant_test
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U postgres -d accountant_test"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+
+    env:
+      INTEGRATION_DB_DSN: postgres://postgres:postgres@localhost:5432/accountant_test?sslmode=disable
+      ENGINE_DB_DSN: postgres://postgres:postgres@localhost:5432/accountant_test?sslmode=disable
+      PGHOST: localhost
+      PGPORT: "5432"
+      PGDATABASE: accountant_test
+      PGUSER: postgres
+      PGPASSWORD: postgres
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.26.x"
+          cache: true
+
+      - name: Check for unintended whitespace
+        run: git diff --check
+
+      - name: Install PostgreSQL client
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client
+
+      - name: Apply integration migrations
+        run: |
+          set -euo pipefail
+          for migration in migrations/*.up.sql; do
+            echo "Applying ${migration}"
+            psql -v ON_ERROR_STOP=1 -f "${migration}"
+          done
+
+      - name: Run static analysis
+        run: go vet ./...
+
+      - name: Build
+        run: go build ./...
+
+      - name: Run race-enabled tests
+        run: go test -race -count=1 ./...
+
+      - name: Run live PostgreSQL integration suites
+        run: go test -race -count=1 ./tests/integration ./internal/persistence/postgres
+
+      - name: Install govulncheck
+        run: go install golang.org/x/vuln/cmd/govulncheck@latest
+
+      - name: Scan known Go vulnerabilities
+        run: "$(go env GOPATH)/bin/govulncheck ./..."

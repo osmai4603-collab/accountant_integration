@@ -1,5 +1,5 @@
 // Package gateway is the ONLY package in accountant_integration permitted to
-// import github.com/osmai4603-collab/accounting_engine/pkg/sdk and its public
+// import github.com/osmai4603-collab/accountant_engine/pkg/sdk and its public
 // API/SPI packages (§15.1). It acts as an Anti-Corruption Layer (ACL).
 package gateway
 
@@ -13,12 +13,12 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/osmai4603-collab/accounting_engine/pkg/api/v1/events"
-	"github.com/osmai4603-collab/accounting_engine/pkg/api/v1/journal"
-	"github.com/osmai4603-collab/accounting_engine/pkg/api/v1/types"
-	"github.com/osmai4603-collab/accounting_engine/pkg/sdk"
-	publicapplication "github.com/osmai4603-collab/accounting_engine/pkg/spi/application"
-	publicevents "github.com/osmai4603-collab/accounting_engine/pkg/spi/events"
+	"github.com/osmai4603-collab/accountant_engine/pkg/api/v1/events"
+	"github.com/osmai4603-collab/accountant_engine/pkg/api/v1/journal"
+	"github.com/osmai4603-collab/accountant_engine/pkg/api/v1/types"
+	"github.com/osmai4603-collab/accountant_engine/pkg/sdk"
+	publicapplication "github.com/osmai4603-collab/accountant_engine/pkg/spi/application"
+	publicevents "github.com/osmai4603-collab/accountant_engine/pkg/spi/events"
 	"github.com/shopspring/decimal"
 )
 

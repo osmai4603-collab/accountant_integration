@@ -19,7 +19,7 @@ import (
 	"github.com/osmai4603-collab/accountant_integration/internal/reliability"
 	"github.com/osmai4603-collab/accountant_integration/internal/security"
 	"github.com/osmai4603-collab/accountant_integration/internal/server"
-	enginepostgres "github.com/osmai4603-collab/accounting_engine/storage/postgres"
+	enginepostgres "github.com/osmai4603-collab/accountant_engine/storage/postgres"
 )
 
 // Control Plane entrypoint (§2.10): isolated from Data Plane (cmd/api) and

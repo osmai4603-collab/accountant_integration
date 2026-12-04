@@ -32,8 +32,8 @@ import (
 	"github.com/osmai4603-collab/accountant_integration/internal/rules"
 	"github.com/osmai4603-collab/accountant_integration/internal/server"
 	"github.com/osmai4603-collab/accountant_integration/internal/validation"
-	"github.com/osmai4603-collab/accounting_engine/pkg/sdk"
-	enginepostgres "github.com/osmai4603-collab/accounting_engine/storage/postgres"
+	"github.com/osmai4603-collab/accountant_engine/pkg/sdk"
+	enginepostgres "github.com/osmai4603-collab/accountant_engine/storage/postgres"
 )
 
 func main() {

@@ -28,6 +28,7 @@
 | `P11` — العملات المتعددة وأسعار الصرف | مكتملة ومتحقق منها بتاريخ 2026-12-04؛ مزود FX مخزّن وISO 4217 وتحويل 1:1 و1:N | [تقرير إتمام المرحلة](docs/ard/P11-completion-report.md) · [خطة P11](docs/plans/P11-multi-currency-and-fx-accounting.md) |
 | `P12` — منظومة الموصلات وإدارة الأنظمة المتصلة | مكتملة ومتحقق منها بتاريخ 2026-12-04؛ إدارة `connected_systems`، تدوير HMAC، REST Pull وCSV/JSONL وOAuth2 | [تقرير إتمام المرحلة](docs/ard/P12-completion-report.md) · [خطة P12](docs/plans/P12-connector-framework-and-system-admin.md) |
 | `P13` — تهيئة النشر والتشغيل واسع النطاق | جزئية؛ إصدار المحرك المنشور وsoak مراقب في بيئة إنتاجية متبقيان؛ راجع [تقرير حالة P13](docs/ard/P13-completion-report.md) | [خطة P13](docs/plans/P13-production-operations-and-modular-deploy.md) |
+| `P14-03` — حاويات النشر | مكتملة ومتحقق منها؛ Dockerfile متعدد المراحل وMakefile Docker وصور API/Worker/Admin | [ARD-P14-03](docs/ard/ARD-P14-03.md) · [خطة P14-03](docs/plans/P14-03-execution-plan.md) |
 
 ## هيكل المشروع
 
@@ -39,6 +40,33 @@
 - `internal/engine/gateway`: طبقة مكافحة الفساد (`ACL`) الوحيدة التي تستورد `accountant_engine/pkg/sdk`.
 - `internal/persistence/postgres`: محول البنية التحتية المنفّذ لمنافذ التخزين المعرفة داخل حزم المجال (`Ports & Adapters`).
 - `migrations/`: مخطط قاعدة PostgreSQL المستقلة لطبقة التكامل.
+
+## البناء والحاويات
+
+توفر الأهداف التالية أوامر موحدة للمشروع:
+
+```bash
+make build
+make test
+make test-race
+make vet
+make migrate-up INTEGRATION_DB_DSN='postgres://...'
+make docker-build
+make docker-smoke
+```
+
+يُبنى [Dockerfile](Dockerfile) متعدد المراحل بثلاثة أهداف (`api` و`worker` و`admin`). تعمل الحاويات
+كمستخدم غير جذري (UID/GID `65532`) وتشمل شهادات CA لنظام Alpine. أمثلة البناء والصور:
+
+```bash
+make docker-build-api
+make docker-build-worker
+make docker-build-admin
+docker run --rm -p 8080:8080 -e INTEGRATION_DB_DSN='...' accountant-integration/api:latest
+docker run --rm -e INTEGRATION_DB_DSN='...' -e ENGINE_DB_DSN='...' accountant-integration/worker:latest
+docker run --rm -p 8080:8080 -e INTEGRATION_DB_DSN='...' -e ENGINE_DB_DSN='...' \
+  -e ADMIN_TOKEN_HMAC_SECRET='replace-with-a-32-byte-secret' accountant-integration/admin:latest
+```
 
 ## إعدادات دورة الحياة
 
