@@ -2,7 +2,9 @@ package validation
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"sync"
 
 	"github.com/osmai4603-collab/accountant_integration/internal/contracts"
 	"github.com/shopspring/decimal"
@@ -31,9 +33,49 @@ type Validator interface {
 	Validate(ctx context.Context, event contracts.EconomicEvent) ValidationReport
 }
 
-type EconomicValidator struct{}
+var ErrDuplicateEventType = errors.New("validation: event type already registered")
 
-func NewValidator() *EconomicValidator { return &EconomicValidator{} }
+type EventValidationPolicy struct {
+	RequireLines bool
+}
+
+type validationIssueAdder func(code, category, pointer, title, detail string)
+
+type EconomicValidator struct {
+	mu       sync.RWMutex
+	policies map[string]EventValidationPolicy
+}
+
+func NewValidator() *EconomicValidator {
+	policies := make(map[string]EventValidationPolicy)
+	for _, eventType := range []string{
+		"commerce.sale.completed",
+		"commerce.return.completed",
+		"commerce.proforma.issued",
+		"procurement.invoice.posted",
+		"inventory.movement.posted",
+		"manufacturing.order.completed",
+	} {
+		policies[eventType] = EventValidationPolicy{RequireLines: true}
+	}
+	return &EconomicValidator{policies: policies}
+}
+
+func (v *EconomicValidator) RegisterEventType(eventType string, policy EventValidationPolicy) error {
+	if v == nil || eventType == "" {
+		return errors.New("validation: event type is required")
+	}
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if v.policies == nil {
+		v.policies = make(map[string]EventValidationPolicy)
+	}
+	if _, exists := v.policies[eventType]; exists {
+		return ErrDuplicateEventType
+	}
+	v.policies[eventType] = policy
+	return nil
+}
 
 func (v *EconomicValidator) Validate(ctx context.Context, event contracts.EconomicEvent) ValidationReport {
 	report := ValidationReport{Type: "urn:problem:accountant-integration:economic-validation", Title: "Economic event validation failed", Status: 422}
@@ -45,39 +87,25 @@ func (v *EconomicValidator) Validate(ctx context.Context, event contracts.Econom
 		return report
 	}
 
-	// Structural checks run first. Arithmetic checks require the referenced fields.
-	if event.Envelope.EventID == "" {
-		add("REQUIRED_FIELD", "SCHEMA_VIOLATION", "/envelope/event_id", "Event ID is required", "The canonical event envelope has no event_id.")
+	v.mu.RLock()
+	policy, supported := v.policies[event.Envelope.EventType]
+	v.mu.RUnlock()
+
+	if !supported {
+		add("UNSUPPORTED_EVENT_TYPE", "SCHEMA_VIOLATION", "/envelope/event_type", "Unsupported event type", "The event type has no registered structural validation policy.")
 	}
-	if event.Envelope.EventType != "commerce.sale.completed" {
-		add("UNSUPPORTED_EVENT_TYPE", "SCHEMA_VIOLATION", "/envelope/event_type", "Unsupported event type", "This vertical slice accepts commerce.sale.completed.")
-	}
-	if event.Currency == "" {
-		add("REQUIRED_FIELD", "SCHEMA_VIOLATION", "/currency", "Currency is required", "The event must declare one transaction currency.")
-	}
-	if len(event.Lines) == 0 {
-		add("REQUIRED_FIELD", "SCHEMA_VIOLATION", "/lines", "At least one line is required", "A completed sale must contain one or more lines.")
+	validateEnvelopeAndMoneyInvariants(event, add)
+
+	// Structural checks run before arithmetic checks that require these fields.
+	if supported && policy.RequireLines && len(event.Lines) == 0 {
+		add("REQUIRED_FIELD", "SCHEMA_VIOLATION", "/lines", "At least one line is required", "This event type must contain one or more economic lines.")
 	}
 	for i, line := range event.Lines {
 		if line.ItemRef == "" {
-			add("REQUIRED_FIELD", "SCHEMA_VIOLATION", fmt.Sprintf("/lines/%d/item_ref", i), "Item reference is required", "Each sale line must identify its item.")
+			add("REQUIRED_FIELD", "SCHEMA_VIOLATION", fmt.Sprintf("/lines/%d/item_ref", i), "Item reference is required", "Each economic line must identify its item.")
 		}
 		if line.Quantity.IsZero() || line.Quantity.IsNegative() {
-			add("INVALID_QUANTITY", "SCHEMA_VIOLATION", fmt.Sprintf("/lines/%d/quantity", i), "Quantity must be positive", "Sale line quantities must be greater than zero.")
-		}
-		if err := line.UnitPrice.ValidatePrecision(); err != nil {
-			add("INVALID_MONEY", "SCHEMA_VIOLATION", fmt.Sprintf("/lines/%d/unit_price", i), "Invalid unit price", err.Error())
-		}
-		if err := line.NetAmount.ValidatePrecision(); err != nil {
-			add("INVALID_MONEY", "SCHEMA_VIOLATION", fmt.Sprintf("/lines/%d/net_amount", i), "Invalid net amount", err.Error())
-		}
-	}
-	for _, total := range []struct {
-		name  string
-		value contracts.Money
-	}{{"subtotal", event.Totals.Subtotal}, {"discount", event.Totals.Discount}, {"tax", event.Totals.Tax}, {"total", event.Totals.Total}} {
-		if err := total.value.ValidatePrecision(); err != nil {
-			add("INVALID_MONEY", "SCHEMA_VIOLATION", "/totals/"+total.name, "Invalid total amount", err.Error())
+			add("INVALID_QUANTITY", "SCHEMA_VIOLATION", fmt.Sprintf("/lines/%d/quantity", i), "Quantity must be positive", "Economic line quantities must be greater than zero.")
 		}
 	}
 	for i, tax := range event.Taxes {
@@ -87,16 +115,10 @@ func (v *EconomicValidator) Validate(ctx context.Context, event contracts.Econom
 		if tax.Rate.IsNegative() {
 			add("INVALID_TAX_RATE", "SCHEMA_VIOLATION", fmt.Sprintf("/taxes/%d/rate", i), "Tax rate cannot be negative", "Tax rates must be zero or greater.")
 		}
-		if err := tax.Amount.ValidatePrecision(); err != nil {
-			add("INVALID_MONEY", "SCHEMA_VIOLATION", fmt.Sprintf("/taxes/%d/amount", i), "Invalid tax amount", err.Error())
-		}
 	}
 	for i, discount := range event.Discounts {
 		if discount.Amount.Amount().IsNegative() {
 			add("INVALID_DISCOUNT", "SCHEMA_VIOLATION", fmt.Sprintf("/discounts/%d/amount", i), "Discount cannot be negative", "Discount amounts must be zero or greater.")
-		}
-		if err := discount.Amount.ValidatePrecision(); err != nil {
-			add("INVALID_MONEY", "SCHEMA_VIOLATION", fmt.Sprintf("/discounts/%d/amount", i), "Invalid discount amount", err.Error())
 		}
 	}
 	lineSubtotal := decimal.Zero
@@ -105,7 +127,7 @@ func (v *EconomicValidator) Validate(ctx context.Context, event contracts.Econom
 			continue
 		}
 		if line.NetAmount.Currency() != event.Currency || line.UnitPrice.Currency() != event.Currency {
-			add("CURRENCY_MISMATCH", "SEMANTIC_OR_CURRENCY_ERROR", fmt.Sprintf("/lines/%d", i), "Line currency differs from event currency", "All sale lines and totals must use the event currency.")
+			add("CURRENCY_MISMATCH", "SEMANTIC_OR_CURRENCY_ERROR", fmt.Sprintf("/lines/%d", i), "Line currency differs from event currency", "All economic lines and totals must use the event currency.")
 			continue
 		}
 		lineSubtotal = lineSubtotal.Add(line.NetAmount.Amount())
@@ -114,7 +136,7 @@ func (v *EconomicValidator) Validate(ctx context.Context, event contracts.Econom
 		}
 	}
 	if len(event.Lines) > 0 && event.Totals.Subtotal.ValidatePrecision() == nil && !lineSubtotal.Equal(event.Totals.Subtotal.Amount()) {
-		add("SUBTOTAL_MISMATCH", "ARITHMETIC_INCONSISTENCY", "/totals/subtotal", "Subtotal does not balance", "Subtotal must equal the sum of line net amounts.")
+		add("SUBTOTAL_MISMATCH", "ARITHMETIC_INCONSISTENCY", "/totals/subtotal", "Subtotal does not balance", "Subtotal must equal the sum of economic line net amounts.")
 	}
 
 	taxTotal := decimal.Zero
@@ -159,13 +181,56 @@ func (v *EconomicValidator) Validate(ctx context.Context, event contracts.Econom
 		event.Totals.Tax.ValidatePrecision() == nil && event.Totals.Total.ValidatePrecision() == nil {
 		expectedTotal := event.Totals.Subtotal.Amount().Sub(event.Totals.Discount.Amount()).Add(event.Totals.Tax.Amount())
 		if !expectedTotal.Equal(event.Totals.Total.Amount()) {
-			add("TOTAL_MISMATCH", "ARITHMETIC_INCONSISTENCY", "/totals/total", "Sale total does not balance", "Total must equal subtotal minus discounts plus tax.")
+			add("TOTAL_MISMATCH", "ARITHMETIC_INCONSISTENCY", "/totals/total", "Event total does not balance", "Total must equal subtotal minus discounts plus tax.")
 		}
 	}
 	if len(report.Issues) > 0 {
 		report.Detail = fmt.Sprintf("The event has %d economic consistency issue(s).", len(report.Issues))
 	}
 	return report
+}
+
+func validateEnvelopeAndMoneyInvariants(event contracts.EconomicEvent, add validationIssueAdder) {
+	if event.Envelope.EventID == "" {
+		add("REQUIRED_FIELD", "SCHEMA_VIOLATION", "/envelope/event_id", "Event ID is required", "The canonical event envelope has no event_id.")
+	}
+	if event.Envelope.OccurredAt.IsZero() {
+		add("REQUIRED_FIELD", "SCHEMA_VIOLATION", "/envelope/occurred_at", "Occurrence time is required", "The event envelope must include occurred_at.")
+	}
+	if event.Envelope.EffectiveAt.IsZero() {
+		add("REQUIRED_FIELD", "SCHEMA_VIOLATION", "/envelope/effective_at", "Effective time is required", "The event envelope must include effective_at.")
+	}
+	if event.Currency == "" {
+		add("REQUIRED_FIELD", "SCHEMA_VIOLATION", "/currency", "Currency is required", "The event must declare one transaction currency.")
+	} else if _, err := contracts.NewMoney(decimal.Zero, event.Currency); err != nil {
+		add("INVALID_CURRENCY", "SCHEMA_VIOLATION", "/currency", "Invalid currency", err.Error())
+	}
+	for i, line := range event.Lines {
+		if err := line.UnitPrice.ValidatePrecision(); err != nil {
+			add("INVALID_MONEY", "SCHEMA_VIOLATION", fmt.Sprintf("/lines/%d/unit_price", i), "Invalid unit price", err.Error())
+		}
+		if err := line.NetAmount.ValidatePrecision(); err != nil {
+			add("INVALID_MONEY", "SCHEMA_VIOLATION", fmt.Sprintf("/lines/%d/net_amount", i), "Invalid net amount", err.Error())
+		}
+	}
+	for _, total := range []struct {
+		name  string
+		value contracts.Money
+	}{{"subtotal", event.Totals.Subtotal}, {"discount", event.Totals.Discount}, {"tax", event.Totals.Tax}, {"total", event.Totals.Total}} {
+		if err := total.value.ValidatePrecision(); err != nil {
+			add("INVALID_MONEY", "SCHEMA_VIOLATION", "/totals/"+total.name, "Invalid total amount", err.Error())
+		}
+	}
+	for i, tax := range event.Taxes {
+		if err := tax.Amount.ValidatePrecision(); err != nil {
+			add("INVALID_MONEY", "SCHEMA_VIOLATION", fmt.Sprintf("/taxes/%d/amount", i), "Invalid tax amount", err.Error())
+		}
+	}
+	for i, discount := range event.Discounts {
+		if err := discount.Amount.ValidatePrecision(); err != nil {
+			add("INVALID_MONEY", "SCHEMA_VIOLATION", fmt.Sprintf("/discounts/%d/amount", i), "Invalid discount amount", err.Error())
+		}
+	}
 }
 
 func currencyScale(currency string) int32 {

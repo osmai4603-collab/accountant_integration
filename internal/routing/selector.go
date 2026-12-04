@@ -3,6 +3,7 @@ package routing
 import (
 	"context"
 	"errors"
+	"sync"
 
 	"github.com/osmai4603-collab/accountant_integration/internal/contracts"
 )
@@ -17,16 +18,62 @@ type RouteSelector interface {
 	Select(ctx context.Context, event contracts.EconomicEvent) (ProcessingRoute, error)
 }
 
-type Selector struct{}
+type Selector struct {
+	mu     sync.RWMutex
+	routes map[string]ProcessingRoute
+}
 
-func NewSelector() *Selector { return &Selector{} }
+func NewSelector() *Selector {
+	routes := make(map[string]ProcessingRoute)
+	for _, eventType := range []string{
+		"commerce.sale.completed",
+		"commerce.return.completed",
+		"commerce.proforma.issued",
+		"procurement.invoice.posted",
+		"inventory.movement.posted",
+		"manufacturing.order.completed",
+	} {
+		routes[eventType] = RouteJournalDraft
+	}
+	return &Selector{routes: routes}
+}
 
-func (*Selector) Select(ctx context.Context, event contracts.EconomicEvent) (ProcessingRoute, error) {
+func NewSelectorWithRoutes(routes map[string]ProcessingRoute) (*Selector, error) {
+	selector := &Selector{routes: make(map[string]ProcessingRoute, len(routes))}
+	for eventType, route := range routes {
+		if eventType == "" || route == "" {
+			return nil, errors.New("routing: event type and processing route are required")
+		}
+		selector.routes[eventType] = route
+	}
+	return selector, nil
+}
+
+func (s *Selector) RegisterRoute(eventType string, route ProcessingRoute) error {
+	if s == nil || eventType == "" || route == "" {
+		return errors.New("routing: event type and processing route are required")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.routes == nil {
+		s.routes = make(map[string]ProcessingRoute)
+	}
+	s.routes[eventType] = route
+	return nil
+}
+
+func (s *Selector) Select(ctx context.Context, event contracts.EconomicEvent) (ProcessingRoute, error) {
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
-	if event.Envelope.EventType != "commerce.sale.completed" {
+	if s == nil {
 		return "", ErrUnsupportedRoute
 	}
-	return RouteJournalDraft, nil
+	s.mu.RLock()
+	route, exists := s.routes[event.Envelope.EventType]
+	s.mu.RUnlock()
+	if !exists {
+		return "", ErrUnsupportedRoute
+	}
+	return route, nil
 }

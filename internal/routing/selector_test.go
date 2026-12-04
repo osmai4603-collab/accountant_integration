@@ -18,3 +18,36 @@ func TestSelectorRoutesSaleToJournalDraft(t *testing.T) {
 		t.Fatalf("error = %v, want unsupported route", err)
 	}
 }
+
+func TestSelectorRoutesRegisteredSectorEvents(t *testing.T) {
+	selector := NewSelector()
+	for _, eventType := range []string{
+		"commerce.return.completed",
+		"commerce.proforma.issued",
+		"procurement.invoice.posted",
+		"inventory.movement.posted",
+		"manufacturing.order.completed",
+	} {
+		route, err := selector.Select(context.Background(), contracts.EconomicEvent{Envelope: contracts.EventEnvelope{EventType: eventType}})
+		if err != nil || route != RouteJournalDraft {
+			t.Errorf("%s route = %q, err = %v", eventType, route, err)
+		}
+	}
+}
+
+func TestSelectorSupportsConfiguredRouteTable(t *testing.T) {
+	selector, err := NewSelectorWithRoutes(map[string]ProcessingRoute{"services.work.completed": RouteJournalDraft})
+	if err != nil {
+		t.Fatal(err)
+	}
+	route, err := selector.Select(context.Background(), contracts.EconomicEvent{Envelope: contracts.EventEnvelope{EventType: "services.work.completed"}})
+	if err != nil || route != RouteJournalDraft {
+		t.Fatalf("configured route = %q, err = %v", route, err)
+	}
+	if err := selector.RegisterRoute("services.invoice.issued", RouteJournalDraft); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := selector.Select(context.Background(), contracts.EconomicEvent{Envelope: contracts.EventEnvelope{EventType: "services.invoice.issued"}}); err != nil {
+		t.Fatalf("registered route rejected: %v", err)
+	}
+}

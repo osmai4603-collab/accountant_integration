@@ -39,3 +39,44 @@ func TestRegistryClassifiesMissingTransformerAndUnsupportedVersion(t *testing.T)
 		t.Fatalf("transformer error = %v", err)
 	}
 }
+
+func TestDefaultRegistryNormalizesSectorEventTypes(t *testing.T) {
+	tests := []struct {
+		source, eventType string
+	}{
+		{"pos", "commerce.return.completed"},
+		{"pos", "commerce.proforma.issued"},
+		{"erp", "procurement.invoice.posted"},
+		{"wms", "inventory.movement.posted"},
+		{"mes", "manufacturing.order.completed"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.eventType, func(t *testing.T) {
+			envelope := contracts.EventEnvelope{
+				EventID: "evt-1", SourceSystem: tt.source, EventType: tt.eventType, SchemaVersion: "1.0",
+				Payload: []byte(`{"document_id":"doc-1","currency":"SAR","supplier_ref":"supplier-1","lines":[{"item_ref":"sku-1","quantity":1,"unit_price":10,"net_amount":10}],"taxes":[],"discounts":[],"totals":{"subtotal":10,"discount":0,"tax":0,"total":10}}`),
+			}
+			event, err := NewDefaultRegistry().Normalize(context.Background(), envelope)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if event.Envelope.EventType != tt.eventType || event.Currency != "SAR" ||
+				len(event.Lines) != 1 || len(event.Documents) != 1 || event.Documents[0].Number != "doc-1" ||
+				len(event.Parties) != 1 || event.Parties[0].Role != "supplier" {
+				t.Fatalf("unexpected normalized event: %#v", event)
+			}
+		})
+	}
+}
+
+func TestSectorTransformersRejectMissingFinancialFieldsAndUnsupportedVersions(t *testing.T) {
+	registry := NewDefaultRegistry()
+	envelope := contracts.EventEnvelope{SourceSystem: "erp", EventType: "procurement.invoice.posted", SchemaVersion: "1.0", Payload: []byte(`{"currency":"SAR"}`)}
+	if _, err := registry.Normalize(context.Background(), envelope); err == nil {
+		t.Fatal("expected missing lines and totals to be rejected")
+	}
+	envelope.SchemaVersion = "2.0"
+	if _, err := registry.Normalize(context.Background(), envelope); !errors.Is(err, ErrUnsupportedContractVersion) {
+		t.Fatalf("unsupported version error = %v", err)
+	}
+}

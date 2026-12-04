@@ -2,7 +2,9 @@ package validation
 
 import (
 	"context"
+	"errors"
 	"testing"
+	"time"
 
 	"github.com/osmai4603-collab/accountant_integration/internal/contracts"
 	"github.com/shopspring/decimal"
@@ -18,8 +20,9 @@ func money(t *testing.T, amount, currency string) contracts.Money {
 }
 
 func TestValidatorAggregatesArithmeticIssuesWithoutMutatingEvent(t *testing.T) {
+	now := time.Now()
 	event := contracts.EconomicEvent{
-		Envelope: contracts.EventEnvelope{EventID: "evt-1", EventType: "commerce.sale.completed"},
+		Envelope: contracts.EventEnvelope{EventID: "evt-1", EventType: "commerce.sale.completed", OccurredAt: now, EffectiveAt: now},
 		Currency: "SAR",
 		Lines:    []contracts.EconomicLine{{ItemRef: "sku-1", Quantity: decimal.NewFromInt(2), UnitPrice: money(t, "10.00", "SAR"), NetAmount: money(t, "19.00", "SAR")}},
 		Taxes:    []contracts.TaxLine{{TaxCode: "VAT", Rate: decimal.RequireFromString("0.15"), Amount: money(t, "2.00", "SAR")}},
@@ -36,8 +39,9 @@ func TestValidatorAggregatesArithmeticIssuesWithoutMutatingEvent(t *testing.T) {
 }
 
 func TestValidatorAcceptsBalancedSale(t *testing.T) {
+	now := time.Now()
 	event := contracts.EconomicEvent{
-		Envelope: contracts.EventEnvelope{EventID: "evt-1", EventType: "commerce.sale.completed"},
+		Envelope: contracts.EventEnvelope{EventID: "evt-1", EventType: "commerce.sale.completed", OccurredAt: now, EffectiveAt: now},
 		Currency: "SAR",
 		Lines:    []contracts.EconomicLine{{ItemRef: "sku-1", Quantity: decimal.NewFromInt(2), UnitPrice: money(t, "10.00", "SAR"), NetAmount: money(t, "20.00", "SAR")}},
 		Taxes:    []contracts.TaxLine{{TaxCode: "VAT", Rate: decimal.RequireFromString("0.15"), Amount: money(t, "3.00", "SAR")}},
@@ -52,5 +56,71 @@ func TestValidatorReportsSeveralStructuralErrors(t *testing.T) {
 	report := NewValidator().Validate(context.Background(), contracts.EconomicEvent{})
 	if len(report.Issues) < 5 {
 		t.Fatalf("expected multiple issues, got %#v", report.Issues)
+	}
+}
+
+func TestValidatorAcceptsRegisteredSectorEventAndRejectsUnknownType(t *testing.T) {
+	now := time.Now()
+	event := contracts.EconomicEvent{
+		Envelope: contracts.EventEnvelope{EventID: "return-1", EventType: "commerce.return.completed", OccurredAt: now, EffectiveAt: now},
+		Currency: "SAR",
+		Lines:    []contracts.EconomicLine{{ItemRef: "sku-1", Quantity: decimal.NewFromInt(1), UnitPrice: money(t, "10.00", "SAR"), NetAmount: money(t, "10.00", "SAR")}},
+		Totals:   contracts.EventTotals{Subtotal: money(t, "10.00", "SAR"), Discount: money(t, "0.00", "SAR"), Tax: money(t, "0.00", "SAR"), Total: money(t, "10.00", "SAR")},
+	}
+	validator := NewValidator()
+	if report := validator.Validate(context.Background(), event); !report.Valid() {
+		t.Fatalf("registered return rejected: %#v", report.Issues)
+	}
+	event.Envelope.EventType = "unknown.event"
+	report := validator.Validate(context.Background(), event)
+	if report.Valid() || report.Issues[0].Pointer != "/envelope/event_type" {
+		t.Fatalf("unknown type should have an exact RFC 9457 pointer: %#v", report.Issues)
+	}
+}
+
+func TestValidatorAcceptsEveryDefaultRegisteredEventType(t *testing.T) {
+	now := time.Now()
+	for _, eventType := range []string{
+		"commerce.sale.completed",
+		"commerce.return.completed",
+		"commerce.proforma.issued",
+		"procurement.invoice.posted",
+		"inventory.movement.posted",
+		"manufacturing.order.completed",
+	} {
+		t.Run(eventType, func(t *testing.T) {
+			event := contracts.EconomicEvent{
+				Envelope: contracts.EventEnvelope{EventID: "evt-1", EventType: eventType, OccurredAt: now, EffectiveAt: now},
+				Currency: "SAR",
+				Lines:    []contracts.EconomicLine{{ItemRef: "item-1", Quantity: decimal.NewFromInt(1), UnitPrice: money(t, "10.00", "SAR"), NetAmount: money(t, "10.00", "SAR")}},
+				Totals:   contracts.EventTotals{Subtotal: money(t, "10.00", "SAR"), Discount: money(t, "0.00", "SAR"), Tax: money(t, "0.00", "SAR"), Total: money(t, "10.00", "SAR")},
+			}
+			if report := NewValidator().Validate(context.Background(), event); !report.Valid() {
+				t.Fatalf("registered event rejected: %#v", report.Issues)
+			}
+		})
+	}
+}
+
+func TestValidatorRequiresEnvelopeTimestamps(t *testing.T) {
+	report := NewValidator().Validate(context.Background(), contracts.EconomicEvent{
+		Envelope: contracts.EventEnvelope{EventID: "evt-1", EventType: "commerce.sale.completed"},
+	})
+	pointers := make(map[string]bool)
+	for _, issue := range report.Issues {
+		pointers[issue.Pointer] = true
+	}
+	if !pointers["/envelope/occurred_at"] || !pointers["/envelope/effective_at"] {
+		t.Fatalf("missing timestamp issues: %#v", report.Issues)
+	}
+}
+
+func TestValidatorRegistersAdditionalEventTypes(t *testing.T) {
+	validator := NewValidator()
+	if err := validator.RegisterEventType("services.work.completed", EventValidationPolicy{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := validator.RegisterEventType("services.work.completed", EventValidationPolicy{}); !errors.Is(err, ErrDuplicateEventType) {
+		t.Fatalf("duplicate registration error = %v", err)
 	}
 }

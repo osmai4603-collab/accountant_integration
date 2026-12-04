@@ -14,6 +14,7 @@ import (
 	"github.com/osmai4603-collab/accountant_integration/internal/engine/gateway"
 	"github.com/osmai4603-collab/accountant_integration/internal/identity"
 	"github.com/osmai4603-collab/accountant_integration/internal/mapping"
+	"github.com/osmai4603-collab/accountant_integration/internal/normalization"
 	"github.com/osmai4603-collab/accountant_integration/internal/reliability"
 	"github.com/osmai4603-collab/accountant_integration/internal/routing"
 	"github.com/osmai4603-collab/accountant_integration/internal/rules"
@@ -454,6 +455,7 @@ func TestUFISProcessorReusesSavedRuleDecisionAndSupportsOneToManyMapping(t *test
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	worked, err := processor.ProcessOne(context.Background())
 	if err != nil || !worked {
 		t.Fatalf("ProcessOne() = %v, %v", worked, err)
@@ -473,6 +475,54 @@ func TestUFISProcessorReusesSavedRuleDecisionAndSupportsOneToManyMapping(t *test
 	}
 	if fixture.posting.status != contracts.StatusPosted {
 		t.Fatalf("parent status = %s, want POSTED", fixture.posting.status)
+	}
+}
+
+func TestUFISProcessorRunsReturnThroughNormalizationValidationRoutingAndUFIS(t *testing.T) {
+	fixture := newUFISFixture(t, []contracts.PostingPolicy{contracts.PostingPolicyIndependent}, nil, 1, false)
+	fixture.item.Envelope.EventType = "commerce.return.completed"
+	fixture.item.Envelope.SchemaVersion = "1.0"
+	fixture.item.Envelope.Payload = []byte(`{"document_id":"return-1","currency":"SAR","customer_ref":"customer-1","lines":[{"line_id":"line-1","item_ref":"sku-1","quantity":1,"unit_price":100,"net_amount":100}],"taxes":[],"discounts":[],"totals":{"subtotal":100,"discount":0,"tax":0,"total":100}}`)
+	fixture.processor.normalizer = normalization.NewDefaultRegistry()
+	fixture.processor.validator = validation.NewValidator()
+	fixture.processor.router = routing.NewSelector()
+
+	if err := fixture.processor.ProcessClaimed(context.Background(), fixture.item); err != nil {
+		t.Fatal(err)
+	}
+	if !fixture.derivation.has {
+		t.Fatal("return did not reach UFIS derivation")
+	}
+	if fixture.evaluator.calls != 1 {
+		t.Fatalf("rule evaluator calls = %d, want 1", fixture.evaluator.calls)
+	}
+	sets, err := fixture.posting.GetByParent(context.Background(), fixture.item.Envelope.EventID)
+	if err != nil || len(sets) != 1 || len(sets[0].Members) != 1 {
+		t.Fatalf("return did not reach derived mapping/posting: %#v, %v", sets, err)
+	}
+}
+
+func TestUFISProcessorRunsProformaToZeroImpactOutcome(t *testing.T) {
+	fixture := newUFISFixture(t, nil, nil, 0, false)
+	fixture.item.Envelope.EventType = "commerce.proforma.issued"
+	fixture.item.Envelope.SchemaVersion = "1.0"
+	fixture.item.Envelope.Payload = []byte(`{"document_id":"proforma-1","currency":"SAR","lines":[{"item_ref":"sku-1","quantity":1,"unit_price":0,"net_amount":0}],"taxes":[],"discounts":[],"totals":{"subtotal":0,"discount":0,"tax":0,"total":0}}`)
+	fixture.processor.normalizer = normalization.NewDefaultRegistry()
+	fixture.processor.validator = validation.NewValidator()
+	fixture.processor.router = routing.NewSelector()
+
+	if err := fixture.processor.ProcessClaimed(context.Background(), fixture.item); err != nil {
+		t.Fatal(err)
+	}
+	if !fixture.derivation.has || fixture.lifecycle.item.Status != contracts.StatusNoFinancialImpact {
+		t.Fatalf("proforma did not complete as a persisted zero-impact UFIS event: derivation=%v status=%s", fixture.derivation.has, fixture.lifecycle.item.Status)
+	}
+	if fixture.evaluator.calls != 0 {
+		t.Fatalf("zero-impact proforma unexpectedly evaluated financial rules %d times", fixture.evaluator.calls)
+	}
+	sets, err := fixture.posting.GetByParent(context.Background(), fixture.item.Envelope.EventID)
+	if err != nil || len(sets) != 0 {
+		t.Fatalf("zero-impact proforma created posting sets: %#v, %v", sets, err)
 	}
 }
 

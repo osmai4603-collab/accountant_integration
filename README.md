@@ -22,6 +22,7 @@
 | `P7` — الحوكمة الإدارية والمطابقة الثلاثية | معتمدة بتاريخ 2026-12-03؛ اكتملت P7-01 وP7-02 | [تقرير إتمام المرحلة](docs/ard/P7-completion-report.md) · [خطة P7](docs/plans/P7-ufis-governance-and-admin.md) |
 | `P8` — التحقق التكاملي والانتقال التدريجي | معتمدة بتاريخ 2026-12-03؛ اختبارات 0/1/N وrace والبناء ناجحة | [تقرير إتمام المرحلة](docs/ard/P8-completion-report.md) · [خطة P8](docs/plans/P8-ufis-verification-and-rollout.md) |
 | `P9` — تحصين LedgerID وOutbox SSRF | معتمدة بتاريخ 2026-12-04؛ أُغلقت BOLA وSSRF/DNS rebinding | [تقرير إتمام المرحلة](docs/ard/P9-completion-report.md) · [خطة P9](docs/plans/P9-security-hardening-ledger-and-ssrf.md) |
+| `P10` — التطبيع والتحقق والتوجيه متعدد القطاعات | مكتملة بتاريخ 2026-12-04؛ تسجيل ستة أنواع أحداث واختبار مسار المرتجعات عبر UFIS | [تقرير إتمام المرحلة](docs/ard/P10-completion-report.md) · [خطة P10](docs/plans/P10-multi-sector-normalization-validation-routing.md) |
 
 ## هيكل المشروع
 
@@ -65,6 +66,7 @@ go test ./...
 - يرسل الموصل `POST /v1/inbound/{connector}/events` مع `X-Webhook-Timestamp` (Unix seconds) و`X-Webhook-Signature` (قيمة HMAC-SHA256 سداسية، اختيارياً ببادئة `sha256=`). التوقيع يحسب على `timestamp + "." + raw_body` والنافذة المقبولة خمس دقائق.
 - يجب أن يطابق `Idempotency-Key` في الرأس القيمة الموجودة في جسم الحدث عند إرسال كليهما. يُعاد `202` بعد الحفظ الدائم، و`409` عند إعادة المفتاح مع حمولة مختلفة.
 - مسار P2 الحالي يدعم حدث `commerce.sale.completed` للإصدار `1.0`، ويشترط أن تطابق عملة الحدث العملة الوظيفية وأن يكون سعر الصرف `1`؛ إعدادات الربط الفعالة تُحفظ في `mapping_configs`.
+- مسار UFIS يدعم في P10 أنواع الأحداث المسجلة `pos/commerce.sale.completed`, `pos/commerce.return.completed`, `pos/commerce.proforma.issued`, `erp/procurement.invoice.posted`, `wms/inventory.movement.posted`, و`mes/manufacturing.order.completed`، جميعها بعقد `1.0`. تستخدم المحولات القطاعية الحقول المالية المشتركة (`currency`, `lines`, `taxes`, `discounts`, `totals`) وتنتج `EconomicEvent`؛ يرفض السجل المصدر/النوع/الإصدار غير المسجل، ويرفض المدقق نوع الحدث غير المسجل أو غلافاً بلا `occurred_at` و`effective_at`. تفاصيل خطة التوسع وإغلاقها في [خطة P10](docs/plans/P10-multi-sector-normalization-validation-routing.md) و[تقرير الإتمام](docs/ard/P10-completion-report.md).
 
 تفاصيل التهيئة والعقد والأدلة في [خطة المرحلة P2](docs/plans/P2-vertical-slice-mvp.md) و[تقرير إتمامها](docs/ard/P2-completion-report.md).
 
