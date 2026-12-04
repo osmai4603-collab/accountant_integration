@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/osmai4603-collab/accountant_integration/internal/connectors"
 	"github.com/osmai4603-collab/accountant_integration/internal/contracts"
+	"github.com/osmai4603-collab/accountant_integration/internal/tracecontext"
 )
 
 var (
@@ -130,6 +131,9 @@ func (s *Service) Accept(ctx context.Context, message connectors.RawInboundMessa
 		EffectiveAt:    wire.EffectiveAt.UTC(),
 		ReceivedAt:     receivedAt.UTC(),
 		Payload:        append(json.RawMessage(nil), wire.Payload...),
+	}
+	if tracecontext.Valid(message.Traceparent) {
+		envelope.Metadata = map[string]string{"traceparent": message.Traceparent}
 	}
 	digest := sha256.Sum256(message.Body)
 	saved, err := s.store.Save(ctx, InboxEvent{

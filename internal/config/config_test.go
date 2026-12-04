@@ -26,11 +26,54 @@ func clearLifecycleEnv(t *testing.T) {
 		"WORKER_HEALTH_ADDR",
 		"WORKER_POLL_INTERVAL",
 		"WORKER_BATCH_SIZE",
+		"RETRY_BUDGET_LIMIT",
+		"RETRY_BUDGET_WINDOW",
+		"CIRCUIT_BREAKER_THRESHOLD",
+		"CIRCUIT_BREAKER_COOLDOWN",
 		"CONNECTOR_PULL_INTERVAL",
 		"CONNECTOR_TOKEN_ENCRYPTION_KEY",
 		"LOG_LEVEL",
 	} {
 		t.Setenv(key, "")
+	}
+}
+
+func TestLoadReliabilityLimits(t *testing.T) {
+	clearLifecycleEnv(t)
+	t.Setenv("RETRY_BUDGET_LIMIT", "25")
+	t.Setenv("RETRY_BUDGET_WINDOW", "30s")
+	t.Setenv("CIRCUIT_BREAKER_THRESHOLD", "4")
+	t.Setenv("CIRCUIT_BREAKER_COOLDOWN", "45s")
+	cfg, err := Load("test-service")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.RetryBudgetLimit != 25 || cfg.RetryBudgetWindow != 30*time.Second ||
+		cfg.CircuitBreakerThreshold != 4 || cfg.CircuitBreakerCooldown != 45*time.Second {
+		t.Fatalf("reliability settings = %#v", cfg)
+	}
+}
+
+func TestLoadRejectsInvalidReliabilityLimits(t *testing.T) {
+	for _, test := range []struct {
+		name, variable, value string
+	}{
+		{name: "zero retry limit", variable: "RETRY_BUDGET_LIMIT", value: "0"},
+		{name: "invalid retry limit", variable: "RETRY_BUDGET_LIMIT", value: "many"},
+		{name: "negative retry window", variable: "RETRY_BUDGET_WINDOW", value: "-1s"},
+		{name: "invalid retry window", variable: "RETRY_BUDGET_WINDOW", value: "soon"},
+		{name: "zero circuit threshold", variable: "CIRCUIT_BREAKER_THRESHOLD", value: "0"},
+		{name: "invalid circuit threshold", variable: "CIRCUIT_BREAKER_THRESHOLD", value: "many"},
+		{name: "negative circuit cooldown", variable: "CIRCUIT_BREAKER_COOLDOWN", value: "-1s"},
+		{name: "invalid circuit cooldown", variable: "CIRCUIT_BREAKER_COOLDOWN", value: "soon"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			clearLifecycleEnv(t)
+			t.Setenv(test.variable, test.value)
+			if _, err := Load("test-service"); err == nil {
+				t.Fatal("Load() succeeded with invalid reliability configuration")
+			}
+		})
 	}
 }
 

@@ -31,13 +31,13 @@ func (s *OutboxStore) ClaimNext(ctx context.Context, workerID string, lease time
 	defer func() { _ = tx.Rollback(ctx) }()
 	var message reliability.OutboxMessage
 	err = tx.QueryRow(ctx, `
-		SELECT id, event_id, destination, payload, idempotency_key, attempt_count
+		SELECT id, event_id, destination, payload, idempotency_key, traceparent, attempt_count
 		FROM outbox_messages
 		WHERE ((status IN ('PENDING','RETRY_WAIT') AND (next_retry_at IS NULL OR next_retry_at <= NOW()))
 		   OR (status='PROCESSING' AND lease_until <= NOW()))
 		ORDER BY created_at, id
 		LIMIT 1 FOR UPDATE SKIP LOCKED`).Scan(&message.ID, &message.EventID,
-		&message.Destination, &message.Payload, &message.IdempotencyKey, &message.AttemptCount)
+		&message.Destination, &message.Payload, &message.IdempotencyKey, &message.Traceparent, &message.AttemptCount)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return reliability.OutboxMessage{}, false, nil
 	}

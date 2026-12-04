@@ -169,13 +169,14 @@ func (s *LifecycleStore) enqueueTerminalNotification(ctx context.Context, tx pgx
 	_, err := tx.Exec(ctx, `
 		INSERT INTO outbox_messages (
 			id, event_id, destination, payload, status, attempt_count,
-			next_retry_at, created_at, idempotency_key
+			next_retry_at, created_at, idempotency_key, traceparent
 		)
 		SELECT $1, q.event_id, cs.notification_url,
 		       jsonb_build_object('event_id', q.event_id, 'event_type', q.event_type,
 		         'status', q.status, 'correlation_id', q.correlation_id,
 	         'occurred_at', q.occurred_at),
-		       'PENDING', 0, NOW(), NOW(), q.event_id || ':' || q.status
+		       'PENDING', 0, NOW(), NOW(), q.event_id || ':' || q.status,
+		       COALESCE(q.envelope->'metadata'->>'traceparent', '')
 		FROM inbox_events q
 		JOIN connected_systems cs ON cs.tenant_id=q.tenant_id
 		  AND cs.company_id=q.company_id AND cs.source_system=q.source_system

@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/osmai4603-collab/accountant_integration/internal/netguard"
+	"github.com/osmai4603-collab/accountant_integration/internal/tracecontext"
 )
 
 type OutboxMessage struct {
@@ -24,6 +25,7 @@ type OutboxMessage struct {
 	Destination    string
 	Payload        []byte
 	IdempotencyKey string
+	Traceparent    string
 	AttemptCount   int
 }
 
@@ -65,7 +67,8 @@ func (r *OutboxRelay) ProcessOne(ctx context.Context) (bool, error) {
 	}
 	signature, err := r.signer.Sign(message.Payload)
 	if err == nil {
-		err = r.pub.Publish(ctx, message.Destination, message.Payload, message.IdempotencyKey, signature)
+		publishCtx := tracecontext.WithTraceparent(ctx, message.Traceparent)
+		err = r.pub.Publish(publishCtx, message.Destination, message.Payload, message.IdempotencyKey, signature)
 	}
 	if err != nil {
 		if message.AttemptCount >= r.policy.MaxAttempts {
@@ -163,6 +166,9 @@ func (p *SigningPublisher) Publish(ctx context.Context, destination string, payl
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Idempotency-Key", idempotencyKey)
 	request.Header.Set("X-Integration-Signature", signature)
+	if traceparent := tracecontext.FromContext(ctx); traceparent != "" {
+		request.Header.Set("traceparent", traceparent)
+	}
 	response, err := p.client.Do(request)
 	if err != nil {
 		return fmt.Errorf("reliability: send outbox notification: %w", err)

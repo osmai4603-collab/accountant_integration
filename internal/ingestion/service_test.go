@@ -7,11 +7,43 @@ import (
 	"time"
 
 	"github.com/osmai4603-collab/accountant_integration/internal/connectors"
+	"github.com/osmai4603-collab/accountant_integration/internal/tracecontext"
 )
 
 type mockInboxStore struct {
 	got InboxEvent
 	err error
+}
+
+func TestServicePreservesOnlyValidW3CTraceparent(t *testing.T) {
+	const valid = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
+	for _, test := range []struct {
+		name        string
+		traceparent string
+		want        string
+	}{
+		{name: "valid", traceparent: valid, want: valid},
+		{name: "invalid", traceparent: "not-a-traceparent"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			store := &mockInboxStore{}
+			service, _ := NewService(store)
+			body := []byte(`{"event_type":"commerce.sale.completed","schema_version":"1.0","tenant_id":"tenant-a","company_id":"550e8400-e29b-41d4-a716-446655440000","source_event_id":"sale-1","idempotency_key":"sale-1","occurred_at":"2026-12-02T11:00:00Z","effective_at":"2026-12-02T11:00:00Z","payload":{"currency":"SAR"}}`)
+			_, err := service.Accept(context.Background(), connectors.RawInboundMessage{
+				SourceSystem: "pos", Body: body, Traceparent: test.traceparent,
+			}, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := store.got.Envelope.Metadata["traceparent"]
+			if got != test.want {
+				t.Fatalf("stored traceparent = %q, want %q", got, test.want)
+			}
+			if test.want != "" && !tracecontext.Valid(got) {
+				t.Fatalf("stored traceparent %q is invalid", got)
+			}
+		})
+	}
 }
 
 func (m *mockInboxStore) Save(_ context.Context, event InboxEvent) (SaveResult, error) {

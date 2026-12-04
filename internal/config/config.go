@@ -40,6 +40,10 @@ type Config struct {
 
 	WorkerPollWait              time.Duration
 	WorkerBatch                 int
+	RetryBudgetLimit            int
+	RetryBudgetWindow           time.Duration
+	CircuitBreakerThreshold     int
+	CircuitBreakerCooldown      time.Duration
 	ConnectorPullInterval       time.Duration
 	ConnectorTokenEncryptionKey []byte
 	UFISEventTypes              []string
@@ -57,28 +61,44 @@ func Load(serviceName string) (Config, error) {
 	}
 
 	cfg := Config{
-		AppEnv:                appEnv,
-		ServiceName:           serviceName,
-		HTTPAddr:              envOrDefault("HTTP_ADDR", ":8080"),
-		IntegrationDSN:        os.Getenv("INTEGRATION_DB_DSN"),
-		EngineDSN:             os.Getenv("ENGINE_DB_DSN"),
-		AdminTokenHMACSecret:  os.Getenv("ADMIN_TOKEN_HMAC_SECRET"),
-		OutboxHMACSecret:      os.Getenv("OUTBOX_HMAC_SECRET"),
-		OutboxRequireHTTPS:    appEnv != "local" && appEnv != "development" && appEnv != "test",
-		OutboxAllowedHosts:    csvOrEmpty("OUTBOX_ALLOWED_HOSTS"),
-		ShutdownGrace:         durationOrDefault("SHUTDOWN_GRACE_PERIOD", 15*time.Second),
-		HTTPReadTimeout:       durationOrDefault("HTTP_READ_TIMEOUT", 5*time.Second),
-		HTTPReadHeaderTimeout: durationOrDefault("HTTP_READ_HEADER_TIMEOUT", 2*time.Second),
-		HTTPWriteTimeout:      durationOrDefault("HTTP_WRITE_TIMEOUT", 10*time.Second),
-		HTTPIdleTimeout:       durationOrDefault("HTTP_IDLE_TIMEOUT", 120*time.Second),
-		DrainDelay:            durationOrDefault("DRAIN_DELAY", drainDefault),
-		WorkerHealthAddr:      strings.TrimSpace(os.Getenv("WORKER_HEALTH_ADDR")),
-		WorkerPollWait:        durationOrDefault("WORKER_POLL_INTERVAL", 2*time.Second),
-		WorkerBatch:           intOrDefault("WORKER_BATCH_SIZE", 50),
-		UFISEventTypes:        csvOrEmpty("UFIS_EVENT_TYPES"),
-		LogLevel:              envOrDefault("LOG_LEVEL", "info"),
+		AppEnv:                  appEnv,
+		ServiceName:             serviceName,
+		HTTPAddr:                envOrDefault("HTTP_ADDR", ":8080"),
+		IntegrationDSN:          os.Getenv("INTEGRATION_DB_DSN"),
+		EngineDSN:               os.Getenv("ENGINE_DB_DSN"),
+		AdminTokenHMACSecret:    os.Getenv("ADMIN_TOKEN_HMAC_SECRET"),
+		OutboxHMACSecret:        os.Getenv("OUTBOX_HMAC_SECRET"),
+		OutboxRequireHTTPS:      appEnv != "local" && appEnv != "development" && appEnv != "test",
+		OutboxAllowedHosts:      csvOrEmpty("OUTBOX_ALLOWED_HOSTS"),
+		ShutdownGrace:           durationOrDefault("SHUTDOWN_GRACE_PERIOD", 15*time.Second),
+		HTTPReadTimeout:         durationOrDefault("HTTP_READ_TIMEOUT", 5*time.Second),
+		HTTPReadHeaderTimeout:   durationOrDefault("HTTP_READ_HEADER_TIMEOUT", 2*time.Second),
+		HTTPWriteTimeout:        durationOrDefault("HTTP_WRITE_TIMEOUT", 10*time.Second),
+		HTTPIdleTimeout:         durationOrDefault("HTTP_IDLE_TIMEOUT", 120*time.Second),
+		DrainDelay:              durationOrDefault("DRAIN_DELAY", drainDefault),
+		WorkerHealthAddr:        strings.TrimSpace(os.Getenv("WORKER_HEALTH_ADDR")),
+		WorkerPollWait:          durationOrDefault("WORKER_POLL_INTERVAL", 2*time.Second),
+		WorkerBatch:             intOrDefault("WORKER_BATCH_SIZE", 50),
+		RetryBudgetLimit:        100,
+		RetryBudgetWindow:       time.Minute,
+		CircuitBreakerThreshold: 5,
+		CircuitBreakerCooldown:  30 * time.Second,
+		UFISEventTypes:          csvOrEmpty("UFIS_EVENT_TYPES"),
+		LogLevel:                envOrDefault("LOG_LEVEL", "info"),
 	}
 	var err error
+	if cfg.RetryBudgetLimit, err = strictIntOrDefault("RETRY_BUDGET_LIMIT", cfg.RetryBudgetLimit); err != nil {
+		return Config{}, err
+	}
+	if cfg.RetryBudgetWindow, err = strictDurationOrDefault("RETRY_BUDGET_WINDOW", cfg.RetryBudgetWindow); err != nil {
+		return Config{}, err
+	}
+	if cfg.CircuitBreakerThreshold, err = strictIntOrDefault("CIRCUIT_BREAKER_THRESHOLD", cfg.CircuitBreakerThreshold); err != nil {
+		return Config{}, err
+	}
+	if cfg.CircuitBreakerCooldown, err = strictDurationOrDefault("CIRCUIT_BREAKER_COOLDOWN", cfg.CircuitBreakerCooldown); err != nil {
+		return Config{}, err
+	}
 	if rawInterval := strings.TrimSpace(os.Getenv("CONNECTOR_PULL_INTERVAL")); rawInterval != "" {
 		cfg.ConnectorPullInterval, err = time.ParseDuration(rawInterval)
 		if err != nil {
@@ -140,6 +160,18 @@ func validate(cfg Config) error {
 	if cfg.WorkerBatch <= 0 {
 		errs = append(errs, fmt.Errorf("config: WORKER_BATCH_SIZE must be positive, got %d", cfg.WorkerBatch))
 	}
+	if cfg.RetryBudgetLimit <= 0 {
+		errs = append(errs, fmt.Errorf("config: RETRY_BUDGET_LIMIT must be positive, got %d", cfg.RetryBudgetLimit))
+	}
+	if cfg.RetryBudgetWindow <= 0 {
+		errs = append(errs, fmt.Errorf("config: RETRY_BUDGET_WINDOW must be positive, got %s", cfg.RetryBudgetWindow))
+	}
+	if cfg.CircuitBreakerThreshold <= 0 {
+		errs = append(errs, fmt.Errorf("config: CIRCUIT_BREAKER_THRESHOLD must be positive, got %d", cfg.CircuitBreakerThreshold))
+	}
+	if cfg.CircuitBreakerCooldown <= 0 {
+		errs = append(errs, fmt.Errorf("config: CIRCUIT_BREAKER_COOLDOWN must be positive, got %s", cfg.CircuitBreakerCooldown))
+	}
 	if cfg.ConnectorPullInterval < 0 {
 		errs = append(errs, fmt.Errorf("config: CONNECTOR_PULL_INTERVAL must not be negative, got %s", cfg.ConnectorPullInterval))
 	}
@@ -176,4 +208,28 @@ func intOrDefault(key string, fallback int) int {
 		return fallback
 	}
 	return n
+}
+
+func strictIntOrDefault(key string, fallback int) (int, error) {
+	value := strings.TrimSpace(os.Getenv(key))
+	if value == "" {
+		return fallback, nil
+	}
+	parsed, err := strconv.Atoi(value)
+	if err != nil {
+		return 0, fmt.Errorf("config: invalid %s: %w", key, err)
+	}
+	return parsed, nil
+}
+
+func strictDurationOrDefault(key string, fallback time.Duration) (time.Duration, error) {
+	value := strings.TrimSpace(os.Getenv(key))
+	if value == "" {
+		return fallback, nil
+	}
+	parsed, err := time.ParseDuration(value)
+	if err != nil {
+		return 0, fmt.Errorf("config: invalid %s: %w", key, err)
+	}
+	return parsed, nil
 }

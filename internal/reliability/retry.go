@@ -70,6 +70,20 @@ type RetryBudget struct {
 	windowAt time.Time
 }
 
+// Snapshot reports the current process-local retry usage and configured limit.
+func (b *RetryBudget) Snapshot(now time.Time) (used, limit int) {
+	if b == nil {
+		return 0, 0
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.windowAt.IsZero() || !now.Before(b.windowAt.Add(b.window)) {
+		b.windowAt = now
+		b.used = 0
+	}
+	return b.used, b.limit
+}
+
 func NewRetryBudget(limit int, window time.Duration) (*RetryBudget, error) {
 	if limit <= 0 || window <= 0 {
 		return nil, errors.New("reliability: retry budget requires a positive limit and window")
@@ -105,6 +119,14 @@ type CircuitBreaker struct {
 	now              func() time.Time
 }
 
+type CircuitState string
+
+const (
+	CircuitClosed   CircuitState = "closed"
+	CircuitOpen     CircuitState = "open"
+	CircuitHalfOpen CircuitState = "half_open"
+)
+
 func NewCircuitBreaker(threshold int, cooldown time.Duration) (*CircuitBreaker, error) {
 	if threshold <= 0 || cooldown <= 0 {
 		return nil, errors.New("reliability: circuit breaker requires a positive threshold and cooldown")
@@ -130,6 +152,22 @@ func (b *CircuitBreaker) Allow() bool {
 	}
 	b.halfOpenInFlight = true
 	return true
+}
+
+// State returns the current process-local breaker state.
+func (b *CircuitBreaker) State() CircuitState {
+	if b == nil {
+		return CircuitClosed
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.openUntil.IsZero() {
+		return CircuitClosed
+	}
+	if b.clock().Before(b.openUntil) {
+		return CircuitOpen
+	}
+	return CircuitHalfOpen
 }
 
 func (b *CircuitBreaker) RecordSuccess() {

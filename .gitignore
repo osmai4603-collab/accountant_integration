@@ -21,6 +21,8 @@ configs/*.local.yaml
 .vscode/
 *.swp
 .DS_Store
+go.work
+go.work.sum
 
 # Frontend console dependencies (when added)
 web/console/node_modules/

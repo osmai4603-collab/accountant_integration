@@ -116,6 +116,7 @@ func TestP5MigrationRollsBackAndReappliesCleanly(t *testing.T) {
 	pool := newIsolatedIntegrationDB(t)
 	requireUfisTables(t, pool, true)
 
+	applyMigrationFile(t, pool, "000011_p13_operations.down.sql")
 	applyMigrationFile(t, pool, "000010_p12_connector_framework.down.sql")
 	applyMigrationFile(t, pool, "000009_p11_fx_rates.down.sql")
 	applyMigrationFile(t, pool, "000008_p9_connected_system_ledgers.down.sql")
@@ -132,6 +133,7 @@ func TestP5MigrationRollsBackAndReappliesCleanly(t *testing.T) {
 	applyMigrationFile(t, pool, "000008_p9_connected_system_ledgers.up.sql")
 	applyMigrationFile(t, pool, "000009_p11_fx_rates.up.sql")
 	applyMigrationFile(t, pool, "000010_p12_connector_framework.up.sql")
+	applyMigrationFile(t, pool, "000011_p13_operations.up.sql")
 	requireUfisTables(t, pool, true)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)

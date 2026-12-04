@@ -235,6 +235,10 @@ func (f *SaleFixture) NewSaleBody(t *testing.T, idempotencyKey, sourceEventID, a
 }
 
 func (f *SaleFixture) AcceptSale(ctx context.Context, body []byte, idempotencyKey string) (ingestion.AcceptResult, error) {
+	return f.AcceptSaleWithTraceparent(ctx, body, idempotencyKey, "")
+}
+
+func (f *SaleFixture) AcceptSaleWithTraceparent(ctx context.Context, body []byte, idempotencyKey, traceparent string) (ingestion.AcceptResult, error) {
 	inbox, err := postgresstore.NewInboxStore(f.Integration)
 	if err != nil {
 		return ingestion.AcceptResult{}, err
@@ -244,7 +248,7 @@ func (f *SaleFixture) AcceptSale(ctx context.Context, body []byte, idempotencyKe
 		return ingestion.AcceptResult{}, err
 	}
 	return service.Accept(ctx, connectors.RawInboundMessage{
-		SourceSystem: f.SourceSystem, Body: body, ReceivedAt: time.Now().UTC(),
+		SourceSystem: f.SourceSystem, Body: body, Traceparent: traceparent, ReceivedAt: time.Now().UTC(),
 	}, idempotencyKey)
 }
 
@@ -368,6 +372,7 @@ func newIntegrationPool(t *testing.T, ctx context.Context, dsn string) *pgxpool.
 		"000008_p9_connected_system_ledgers.up.sql",
 		"000009_p11_fx_rates.up.sql",
 		"000010_p12_connector_framework.up.sql",
+		"000011_p13_operations.up.sql",
 	} {
 		migration, err := os.ReadFile(filepath.Join(repoRoot(), "migrations", name))
 		if err != nil {

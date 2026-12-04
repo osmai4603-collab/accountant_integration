@@ -34,6 +34,7 @@ type RawInboundMessage struct {
 	Body         []byte
 	Timestamp    string
 	Signature    string
+	Traceparent  string
 	ReceivedAt   time.Time
 }
 

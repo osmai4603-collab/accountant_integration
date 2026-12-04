@@ -39,6 +39,25 @@ func TestRetryBudgetLimitsRetriesPerWindow(t *testing.T) {
 	}
 }
 
+func TestRetryBudgetSnapshotReportsAndExpiresUsage(t *testing.T) {
+	budget, err := NewRetryBudget(3, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 2, 0, 0, 0, 0, time.UTC)
+	if !budget.TryAcquire(now) {
+		t.Fatal("expected retry budget slot")
+	}
+	used, limit := budget.Snapshot(now.Add(time.Second))
+	if used != 1 || limit != 3 {
+		t.Fatalf("Snapshot() = (%d,%d), want (1,3)", used, limit)
+	}
+	used, limit = budget.Snapshot(now.Add(time.Minute))
+	if used != 0 || limit != 3 {
+		t.Fatalf("expired Snapshot() = (%d,%d), want (0,3)", used, limit)
+	}
+}
+
 func TestRetryBudgetIsConcurrencySafe(t *testing.T) {
 	budget, _ := NewRetryBudget(10, time.Minute)
 	now := time.Now()
@@ -67,14 +86,23 @@ func TestCircuitBreakerOpensAndAllowsSingleHalfOpenProbe(t *testing.T) {
 	now := time.Now()
 	breaker.now = func() time.Time { return now }
 	breaker.RecordFailure()
+	if breaker.State() != CircuitClosed {
+		t.Fatal("breaker state changed before failure threshold")
+	}
 	if !breaker.Allow() {
 		t.Fatal("breaker opened before threshold")
 	}
 	breaker.RecordFailure()
+	if breaker.State() != CircuitOpen {
+		t.Fatal("breaker state is not open after threshold")
+	}
 	if breaker.Allow() {
 		t.Fatal("breaker allowed request while open")
 	}
 	now = now.Add(time.Second)
+	if breaker.State() != CircuitHalfOpen {
+		t.Fatal("breaker state is not half-open after cooldown")
+	}
 	if !breaker.Allow() || breaker.Allow() {
 		t.Fatal("breaker did not permit exactly one half-open probe")
 	}

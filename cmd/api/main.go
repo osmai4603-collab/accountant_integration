@@ -17,6 +17,7 @@ import (
 	"github.com/osmai4603-collab/accountant_integration/internal/observability"
 	postgresstore "github.com/osmai4603-collab/accountant_integration/internal/persistence/postgres"
 	"github.com/osmai4603-collab/accountant_integration/internal/server"
+	"github.com/osmai4603-collab/accountant_integration/internal/tracecontext"
 )
 
 func main() {
@@ -111,7 +112,11 @@ func inboundHandler(inbound ingestion.InboundPort, verifier *connectors.WebhookV
 			Body:         body,
 			Timestamp:    r.Header.Get(connectors.DefaultTimestampHeader),
 			Signature:    r.Header.Get(connectors.DefaultSignatureHeader),
+			Traceparent:  r.Header.Get("traceparent"),
 			ReceivedAt:   time.Now().UTC(),
+		}
+		if !tracecontext.Valid(message.Traceparent) {
+			message.Traceparent = ""
 		}
 		if err := verifier.Verify(r.Context(), message); err != nil {
 			status := http.StatusUnauthorized

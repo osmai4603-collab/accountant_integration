@@ -11,6 +11,7 @@
 ## `P9-01` — تقييد تفويض الدفتر المحاسبي (`LedgerID`) في `connected_systems` و`Identity Resolver`
 
 - **حالة المهمة:** منفذة ومتحقق منها.
+
 1. **المشكلة التي تحلها:** يسند [internal/identity/resolver.go](../../internal/identity/resolver.go) قيمة `ledgerID` الواردة في الحدث مباشرة إلى `TenantContext`، بينما لا يتحقق استعلام `ActiveBinding` في [internal/persistence/postgres/mapping_store.go](../../internal/persistence/postgres/mapping_store.go) من أن الدفتر مصرح به لهذا الاتصال في `connected_systems`.
 2. **الهدف الذي تحققه:** فرض مبدأ أقل صلاحية (`NIST AC-6`) ومنع `BOLA` (`OWASP API1:2023`) بحيث يرفض النظام (`Fail-Closed`) أي حدث يطلب دفتراً غير مرتبط صراحةً بالاتصال الخارجي.
 3. **نطاق المهمة:**
@@ -33,6 +34,7 @@
 ## `P9-02` — تحصين `Outbox SigningPublisher` ضد `SSRF` و`DNS Rebinding`
 
 - **حالة المهمة:** منفذة ومتحقق منها.
+
 1. **المشكلة التي تحلها:** يقبل `SigningPublisher.Publish` في [internal/reliability/outbox.go](../../internal/reliability/outbox.go) عناوين `http` و`https` دون حظر عناوين IP الداخلية/المحلية/Metadata ودون فحص IP الفعلي لحظة الاتصال (`TOCTOU / DNS Rebinding`).
 2. **الهدف الذي تحققه:** حماية طبقة تسليم `Transactional Outbox` من هجمات `SSRF` وفق `OWASP SSRF Prevention Cheat Sheet` وباستخدام `net.Dialer.Control` القياسي في Go.
 3. **نطاق المهمة:**

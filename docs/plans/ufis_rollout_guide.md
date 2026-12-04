@@ -17,7 +17,7 @@
 
 قبل كل نشر:
 
-- نفّذ migrations حتى `000010_p12_connector_framework.up.sql`.
+- نفّذ migrations حتى `000011_p13_operations.up.sql`.
 - اربط كل `connected_systems` بقائمة `allowed_ledger_ids` صريحة قبل معالجة الأحداث؛ القائمة الفارغة لا تسمح بأي دفتر.
 - تحقق من جاهزية PostgreSQL و`accountant_engine`.
 - تحقق من عدم تداخل النوافذ المؤرخة وإكتمال الحزمة الخماسية للإصدار.

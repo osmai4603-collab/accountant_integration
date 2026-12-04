@@ -68,6 +68,18 @@ func run() error {
 	health := server.NewHealthRegistry(cfg.ServiceName, runtime.readinessCheck)
 	healthMux := http.NewServeMux()
 	health.Register(healthMux, "/livez", "/readyz", "/startupz")
+	metricsStore, err := postgresstore.NewOperationalMetricsStore(runtime.integrationPool)
+	if err != nil {
+		return err
+	}
+	healthMux.Handle("GET /metrics", observability.MetricsHandler(metricsStore, func() observability.ReplicaSnapshot {
+		state := runtime.processor.ReliabilitySnapshot()
+		return observability.ReplicaSnapshot{
+			CircuitBreakerState: state.CircuitBreakerState,
+			RetryBudgetUsed:     state.RetryBudgetUsed,
+			RetryBudgetLimit:    state.RetryBudgetLimit,
+		}
+	}))
 	healthCfg := cfg
 	healthCfg.DrainDelay = 0 // the worker registry drains explicitly below
 	healthLifecycle := server.New(healthCfg, logger, healthMux, health)
@@ -315,6 +327,14 @@ func initWorkerRuntime(ctx context.Context, cfg config.Config, logger *slog.Logg
 		return fail(err)
 	}
 	workerID := workerInstanceID()
+	retryBudget, err := reliability.NewRetryBudget(cfg.RetryBudgetLimit, cfg.RetryBudgetWindow)
+	if err != nil {
+		return fail(err)
+	}
+	circuitBreaker, err := reliability.NewCircuitBreaker(cfg.CircuitBreakerThreshold, cfg.CircuitBreakerCooldown)
+	if err != nil {
+		return fail(err)
+	}
 	var ufisProcessor *orchestration.UFISProcessor
 	if len(cfg.UFISEventTypes) > 0 {
 		planStore, storeErr := postgresstore.NewDerivationPlanStore(integrationPool)
@@ -354,6 +374,7 @@ func initWorkerRuntime(ctx context.Context, cfg config.Config, logger *slog.Logg
 		lifecycleStore, normalization.NewDefaultRegistry(), validation.NewValidator(),
 		resolver, routing.NewSelector(), mapper, engineGateway,
 		orchestration.ProcessorOptions{WorkerID: workerID, LeaseDuration: 2 * time.Minute, EngineTimeout: 30 * time.Second,
+			RetryBudget: retryBudget, CircuitBreaker: circuitBreaker,
 			UFISProcessor: ufisProcessor, UFISEventTypes: cfg.UFISEventTypes},
 	)
 	if err != nil {

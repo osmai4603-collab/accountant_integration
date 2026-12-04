@@ -16,6 +16,7 @@ import (
 	"github.com/osmai4603-collab/accountant_integration/internal/normalization"
 	"github.com/osmai4603-collab/accountant_integration/internal/reliability"
 	"github.com/osmai4603-collab/accountant_integration/internal/routing"
+	"github.com/osmai4603-collab/accountant_integration/internal/tracecontext"
 	"github.com/osmai4603-collab/accountant_integration/internal/validation"
 )
 
@@ -92,6 +93,12 @@ type ProcessorOptions struct {
 	UFISEventTypes []string
 }
 
+type ReliabilitySnapshot struct {
+	CircuitBreakerState string
+	RetryBudgetUsed     int
+	RetryBudgetLimit    int
+}
+
 func NewProcessor(store LifecycleStore, normalizer normalization.Normalizer, validator validation.Validator,
 	identityResolver identity.IdentityResolver, selector routing.RouteSelector, mapper mapping.Mapper,
 	engine gateway.EngineGateway, options ProcessorOptions) (*Processor, error) {
@@ -137,12 +144,27 @@ func eventTypeSet(values []string) map[string]struct{} {
 	return set
 }
 
+func (p *Processor) ReliabilitySnapshot() ReliabilitySnapshot {
+	if p == nil {
+		return ReliabilitySnapshot{}
+	}
+	used, limit := p.retryBudget.Snapshot(time.Now())
+	return ReliabilitySnapshot{
+		CircuitBreakerState: string(p.circuit.State()),
+		RetryBudgetUsed:     used,
+		RetryBudgetLimit:    limit,
+	}
+}
+
 // ProcessOne claims and processes one durable inbox event. A false return
 // means no eligible event was available.
 func (p *Processor) ProcessOne(ctx context.Context) (bool, error) {
 	item, ok, err := p.store.ClaimNext(ctx, p.workerID, p.lease)
 	if err != nil || !ok {
 		return ok, err
+	}
+	if traceparent := item.Envelope.Metadata["traceparent"]; tracecontext.Valid(traceparent) {
+		ctx = tracecontext.WithTraceparent(ctx, traceparent)
 	}
 	if p.ufis != nil {
 		useUFIS, err := p.ufis.ShouldProcess(ctx, item, p.ufisEventTypes)
