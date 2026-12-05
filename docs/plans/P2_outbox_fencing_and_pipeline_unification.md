@@ -2,6 +2,7 @@
 
 - **المرجع الرئيسي:** [architecture_remediation_impl_plan.md](architecture_remediation_impl_plan.md)
 - **الاعتمادية:** اكتمال جميع مهام `P1` واعتماد المرحلة `P1` في سجل الاعتماد.
+- **حالة الاعتماد:** `APPROVED` — اعتمدت المرحلة بعد التحقق الناجح من الاختبارات والفحص الساكن وروابط التوثيق في 2026-12-06.
 - **هدف المرحلة:** حماية `OutboxStore` ضد سباقات انتهاء الـ lease، إنهاء التكرار الأبدي لرسائل Outbox المستنفدة، إزالة تكرار خط التمهيد في `orchestration`، وتصحيح توثيق `cmd/migrate`.
 
 ---
@@ -24,10 +25,10 @@
   5. إضافة اختبارات وحدة وتكامل تغطي تنافس عاملين بعد انتهاء الـ lease واستنفاد `MaxAttempts`، وإجراء مراجعة مستقلة، ثم إنشاء `docs/ard/ARD-P2-01.md`.
 - **الاعتماديات:** `P1` (اكتمال جميع مهامها واعتماد المرحلة).
 - **معايير القبول:**
-  - [ ] وجود هجرتي `000014_*.up.sql` و`000014_*.down.sql` قابلتين للتطبيق والتراجع بأمان.
-  - [ ] رفض تحديث `OutboxStore` عندما يتغير مالك الـ lease، مع اختبار يثبت ذلك.
-  - [ ] انتقال رسالة Outbox إلى الحالة النهائية بعد استنفاد `MaxAttempts` بدل تكرار 24 ساعة.
-  - [ ] نجاح `go test -race -count=1 ./internal/reliability ./internal/persistence/postgres/...` وإتمام المراجعة المستقلة وإنشاء `docs/ard/ARD-P2-01.md`.
+  - [x] وجود هجرتي `000014_*.up.sql` و`000014_*.down.sql` قابلتين للتطبيق والتراجع بأمان.
+  - [x] رفض تحديث `OutboxStore` عندما يتغير مالك الـ lease، مع اختبار يثبت ذلك.
+  - [x] انتقال رسالة Outbox إلى الحالة النهائية بعد استنفاد `MaxAttempts` بدل تكرار 24 ساعة.
+  - [x] نجاح `go test -race -count=1 ./internal/reliability ./internal/persistence/postgres/...` وإتمام المراجعة المستقلة وإنشاء `docs/ard/ARD-P2-01.md`.
 - **ملاحظة التوازي:** يمكن تنفيذها بالتوازي مع `P2-02` و`P2-03` ضمن المجموعة `B`؛ يُحظر تعديل `internal/orchestration/` أو `README.md`.
 
 ---
@@ -48,10 +49,10 @@
   4. تشغيل `go test -race -count=1 ./internal/orchestration/...` والتحقق من عدم وجود أي تغيير سلوكي غير مقصود، ثم إنشاء `docs/ard/ARD-P2-02.md`.
 - **الاعتماديات:** `P1` (اكتمال جميع مهامها واعتماد المرحلة).
 - **معايير القبول:**
-  - [ ] إزالة التكرار بين `processor.go` و`ufis_processor.go` عبر مساعد مشترك واحد داخل `internal/orchestration`.
-  - [ ] الحفاظ على جميع رموز الأخطاء وحالات الانتقال كما هي.
-  - [ ] نجاح `go test -race -count=1 ./internal/orchestration/...` و`go vet ./...`.
-  - [ ] إنشاء `docs/ard/ARD-P2-02.md`.
+  - [x] إزالة التكرار بين `processor.go` و`ufis_processor.go` عبر مساعد مشترك واحد داخل `internal/orchestration`.
+  - [x] الحفاظ على جميع رموز الأخطاء وحالات الانتقال كما هي.
+  - [x] نجاح `go test -race -count=1 ./internal/orchestration/...` و`go vet ./...`.
+  - [x] إنشاء `docs/ard/ARD-P2-02.md`.
 - **ملاحظة التوازي:** يمكن تنفيذها بالتوازي مع `P2-01` و`P2-03` ضمن المجموعة `B`؛ يُحظر تعديل `internal/persistence/postgres/` أو `internal/reliability/` أو `README.md`.
 
 ---
@@ -71,7 +72,7 @@
   3. تشغيل `python3 scripts/check_docs_links.py` للتحقق من سلامة الروابط، وإنشاء `docs/ard/ARD-P2-03.md`.
 - **الاعتماديات:** `P1` (اكتمال جميع مهامها واعتماد المرحلة).
 - **معايير القبول:**
-  - [ ] `README.md` يطابق الأوامر المدعومة فعلياً في `cmd/migrate/main.go` (`up`, `status`).
-  - [ ] نجاح فحص الروابط `scripts/check_docs_links.py` (إن كان متاحاً).
-  - [ ] إنشاء `docs/ard/ARD-P2-03.md`.
+  - [x] `README.md` يطابق الأوامر المدعومة فعلياً في `cmd/migrate/main.go` (`up`, `status`).
+  - [x] نجاح فحص الروابط `scripts/check_docs_links.py` (إن كان متاحاً).
+  - [x] إنشاء `docs/ard/ARD-P2-03.md`.
 - **ملاحظة التوازي:** يمكن تنفيذها بالتوازي مع `P2-01` و`P2-02` ضمن المجموعة `B`؛ تقتصر الملكية على `README.md`.

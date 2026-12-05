@@ -65,6 +65,8 @@ func newIsolatedIntegrationDB(t *testing.T) *pgxpool.Pool {
 		"000010_p12_connector_framework.up.sql",
 		"000011_p13_operations.up.sql",
 		"000012_p15_connector_pull_leases.up.sql",
+		"000013_p19_inbox_events_pagination_index.up.sql",
+		"000014_outbox_fencing_and_terminal_status.up.sql",
 	} {
 		migration, err := os.ReadFile(filepath.Join("../../../migrations", name))
 		if err != nil {
@@ -303,6 +305,57 @@ func TestDerivedMappingStoreUsesScopePrecedenceAndFallback(t *testing.T) {
 	selected, err = store.EffectiveDerivedMapping(ctx, identity.TenantContext{TenantID: "tenant-b", CompanyID: uuid.New()}, "SALE_REVENUE", effectiveFrom.Add(time.Hour))
 	if err != nil || selected.MappingID != "global-map" {
 		t.Fatalf("global fallback = %q, %v; want global-map", selected.MappingID, err)
+	}
+}
+
+func TestP2OutboxLeaseFencingAndTerminalMigration(t *testing.T) {
+	pool := newIsolatedIntegrationDB(t)
+	ctx := context.Background()
+	store, err := NewOutboxStore(pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := uuid.New()
+	if _, err := pool.Exec(ctx, `INSERT INTO outbox_messages
+		(id,event_id,destination,payload,status,attempt_count,idempotency_key)
+		VALUES ($1,'event-p2','https://receiver.example.test/notify',$2,'PENDING',0,'event-p2:POSTED')`,
+		id, []byte(`{"event_id":"event-p2"}`)); err != nil {
+		t.Fatalf("seed outbox message: %v", err)
+	}
+	message, ok, err := store.ClaimNext(ctx, "worker-a", time.Minute)
+	if err != nil || !ok || message.ID != id.String() {
+		t.Fatalf("claim outbox message: ok=%v id=%q err=%v", ok, message.ID, err)
+	}
+	if err := store.MarkDelivered(ctx, message.ID, "sha256=test", "worker-b"); err == nil {
+		t.Fatal("stale worker delivered an outbox message")
+	}
+	if err := store.MarkRetry(ctx, message.ID, time.Now().Add(time.Minute), "PUBLISH_FAILED", "worker-b"); err == nil {
+		t.Fatal("stale worker scheduled an outbox retry")
+	}
+	if err := store.MarkDeadLetter(ctx, message.ID, "OUTBOX_ATTEMPTS_EXHAUSTED", "worker-b"); err == nil {
+		t.Fatal("stale worker dead-lettered an outbox message")
+	}
+	if err := store.MarkDeadLetter(ctx, message.ID, "OUTBOX_ATTEMPTS_EXHAUSTED", "worker-a"); err != nil {
+		t.Fatalf("lease owner dead-lettered message: %v", err)
+	}
+	var status string
+	if err := pool.QueryRow(ctx, `SELECT status FROM outbox_messages WHERE id=$1`, id).Scan(&status); err != nil {
+		t.Fatal(err)
+	}
+	if status != "DEAD_LETTER" {
+		t.Fatalf("terminal outbox status=%q", status)
+	}
+
+	applyMigrationFile(t, pool, "000014_outbox_fencing_and_terminal_status.down.sql")
+	if err := pool.QueryRow(ctx, `SELECT status FROM outbox_messages WHERE id=$1`, id).Scan(&status); err != nil {
+		t.Fatal(err)
+	}
+	if status != "RETRY_WAIT" {
+		t.Fatalf("down migration status=%q, want RETRY_WAIT", status)
+	}
+	applyMigrationFile(t, pool, "000014_outbox_fencing_and_terminal_status.up.sql")
+	if _, err := pool.Exec(ctx, `UPDATE outbox_messages SET status='DEAD_LETTER' WHERE id=$1`, id); err != nil {
+		t.Fatalf("up migration did not restore DEAD_LETTER status: %v", err)
 	}
 }
 

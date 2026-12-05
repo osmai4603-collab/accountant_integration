@@ -25,3 +25,10 @@
 - `cmd/api/main.go`
 - `cmd/api/main_test.go`
 - `cmd/api/p2_e2e_integration_test.go`
+
+## ملحق المرحلة التمهيدية الجديدة P2 — تحصين Outbox
+
+- أضيفت [000014_outbox_fencing_and_terminal_status.up.sql](../../migrations/000014_outbox_fencing_and_terminal_status.up.sql) و[000014_outbox_fencing_and_terminal_status.down.sql](../../migrations/000014_outbox_fencing_and_terminal_status.down.sql).
+- تطبق [outbox_store.go](../../internal/persistence/postgres/outbox_store.go) فحص ملكية `lease_owner` للتسليم وإعادة الجدولة والحالة النهائية.
+- ينقل [outbox.go](../../internal/reliability/outbox.go) الرسائل المستنفدة إلى `DEAD_LETTER` بدل تكرار جدولة 24 ساعة.
+- نجح فحص `go test -race -count=1 ./internal/reliability ./internal/persistence/postgres/...`.

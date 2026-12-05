@@ -21,3 +21,10 @@
 - `internal/normalization/normalizer_test.go`
 - `internal/validation/validator.go`
 - `internal/validation/validator_test.go`
+
+## ملحق المرحلة التمهيدية الجديدة P2 — توحيد التمهيد
+
+- أضيفت [prepare.go](../../internal/orchestration/prepare.go) كمساعد مشترك لـ `Normalize -> Validate -> SaveCanonicalEvent -> identity.Resolve -> router.Select`.
+- يستدعيه المساران [processor.go](../../internal/orchestration/processor.go) و[ufis_processor.go](../../internal/orchestration/ufis_processor.go).
+- حافظت الدالة المشتركة على رموز الفشل الخمسة المحددة في خطة المرحلة.
+- نجح `go test -race -count=1 ./internal/orchestration/...`.

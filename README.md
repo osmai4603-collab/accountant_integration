@@ -20,7 +20,7 @@
 - `cmd/api`: خادم استقبال الأحداث (`Data Plane`) وواجهات الصحة والجاهزية.
 - `cmd/worker`: المعالج الخلفي للأحداث (`Inbox Worker`) والمضيف الوحيد لـ `sdk.Engine` عبر `internal/engine/gateway`.
 - `cmd/admin`: خادم التحكم الإداري والمطابقة (`Control Plane`) المعزول عن مسار الاستقبال والمحرك.
-- `cmd/migrate`: أداة تطبيق/تراجع هجرات قاعدة بيانات التكامل (`up`/`down`/`version`/`force`).
+- `cmd/migrate`: أداة تطبيق هجرات قاعدة بيانات التكامل والتحقق من حالتها (`up`/`status`). للتراجع اليدوي يمكن تنفيذ ملفات `migrations/*.down.sql` المعتمدة في البيئة، دون اعتبار أوامر CLI غير المدعومة هنا.
 - `internal/contracts`: العقود الموحدة (`EventEnvelope`, `EconomicEvent`, `EventStatus`) معزولة عن البنية التحتية والـ SDK (نواة صفرية التبعيات).
 - `internal/server`: مكوّن دورة الحياة المشترك (مهلات HTTP، فحوص `livez`/`readyz`/`startupz`، `Drain`، `Shutdown`، و`Cleanup` بترتيب عكسي).
 - `internal/engine/gateway`: طبقة مكافحة الفساد (`ACL`) الوحيدة التي تستورد `accountant_engine/pkg/sdk`.
@@ -104,7 +104,7 @@ go test -race ./...
 
 ## تشغيل الاعتمادية والتحكم الإداري `P4`
 
-- طبّق هجرات التكامل `000001` إلى `000013_p19_inbox_events_pagination_index.up.sql` (عبر `make migrate-up` أو `go run ./cmd/migrate up`) قبل تشغيل العامل أو `cmd/admin`. يتحقق `/readyz` من المخطط حتى `000012`؛ وتضيف `000013` فهارس الترقيم؛ تشغيل UFIS نفسه اختياري.
+- طبّق هجرات التكامل `000001` إلى `000014_outbox_fencing_and_terminal_status.up.sql` (عبر `make migrate-up` أو `go run ./cmd/migrate up`) قبل تشغيل العامل أو `cmd/admin`. تضيف `000013` فهارس الترقيم وتضيف `000014` تحصين Lease وحالة Outbox النهائية `DEAD_LETTER`؛ تشغيل UFIS نفسه اختياري.
 - يتطلب `cmd/admin` المتغير `ADMIN_TOKEN_HMAC_SECRET` بطول 32 بايت على الأقل، إضافة إلى `INTEGRATION_DB_DSN` و`ENGINE_DB_DSN`. تقبل الواجهة رمز JWT موقّعاً بـ`HS256` عبر `Authorization: Bearer ...`، ويجب أن يحمل `sub`, `tenant_id`, `company_ids`, `roles`, و`exp`. الأدوار المسموحة: `READ_ONLY_AUDIT`, `REPLAY_OPERATOR`, و`CONFIG_ADMIN`؛ يمنع التحقق جمع الأدوار المتعارضة وفق فصل المهام.
 - يوفر `cmd/admin` المسارات `GET /admin/v1/events?company_id=...`, `POST /admin/v1/events/{id}/replay?company_id=...`, `POST /admin/v1/reconciliation/runs`, و`POST /admin/v1/reconciliation/items/{id}/resolve?company_id=...`. يتطلب replay سبباً، وتتطلب التسوية سبباً ومرجع إثبات. سجلات التدقيق إلزامية قبل تنفيذ العمليات، ومحمية من `UPDATE` و`DELETE` في قاعدة البيانات.
 - يضيف العامل تسليم `outbox_messages` عند ضبط `OUTBOX_HMAC_SECRET` (32 بايت على الأقل). عرّف `connected_systems.notification_url` لوجهة HTTPS الموثوقة. يرسل العامل `X-Integration-Signature: sha256=...` و`Idempotency-Key`؛ وعند غياب السر يبقى outbox محفوظاً لكن relay لا يعمل.

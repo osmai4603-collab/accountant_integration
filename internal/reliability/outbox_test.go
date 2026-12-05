@@ -24,12 +24,16 @@ type reliabilityOutboxMessage = OutboxMessage
 func (s *fakeOutboxStore) ClaimNext(context.Context, string, time.Duration) (OutboxMessage, bool, error) {
 	return s.message, s.ok, nil
 }
-func (s *fakeOutboxStore) MarkDelivered(_ context.Context, _ string, signature string) error {
+func (s *fakeOutboxStore) MarkDelivered(_ context.Context, _ string, signature, _ string) error {
 	s.marked = signature
 	return nil
 }
-func (s *fakeOutboxStore) MarkRetry(_ context.Context, _ string, at time.Time, code string) error {
+func (s *fakeOutboxStore) MarkRetry(_ context.Context, _ string, at time.Time, code, _ string) error {
 	s.retryAt, s.retryCode = at, code
+	return nil
+}
+func (s *fakeOutboxStore) MarkDeadLetter(_ context.Context, _ string, code, _ string) error {
+	s.retryCode = code
 	return nil
 }
 
@@ -153,5 +157,26 @@ func TestOutboxRelaySchedulesRetryAndRecordsDeliverySignature(t *testing.T) {
 	worked, err = relay.ProcessOne(context.Background())
 	if !worked || err != nil || store.marked == "" {
 		t.Fatalf("successful delivery state worked=%v err=%v signature=%q", worked, err, store.marked)
+	}
+}
+
+func TestOutboxRelayMovesExhaustedMessageToDeadLetter(t *testing.T) {
+	secret := []byte("01234567890123456789012345678901")
+	publisher, _ := NewSigningPublisher(secret, time.Second)
+	policy := RetryPolicy{BaseDelay: time.Second, MaxDelay: time.Minute, MaxAttempts: 2}
+	store := &fakeOutboxStore{
+		message: OutboxMessage{ID: "m-dead", Destination: "https://example.test", Payload: []byte("{}"), AttemptCount: 2},
+		ok:      true,
+	}
+	relay, err := NewOutboxRelay(store, failedPublisher{}, publisher, policy, "worker-1", time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	worked, err := relay.ProcessOne(context.Background())
+	if !worked || err == nil {
+		t.Fatalf("exhausted delivery worked=%v err=%v", worked, err)
+	}
+	if store.retryCode != "OUTBOX_ATTEMPTS_EXHAUSTED" {
+		t.Fatalf("dead-letter code=%q", store.retryCode)
 	}
 }

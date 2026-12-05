@@ -2,7 +2,6 @@ package orchestration
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -182,51 +181,15 @@ func (p *Processor) ProcessOne(ctx context.Context) (bool, error) {
 		return true, fmt.Errorf("orchestration: claimed event %s in unexpected state %s", item.Envelope.EventID, item.Status)
 	}
 
-	canonical, err := p.normalizer.Normalize(ctx, item.Envelope)
+	canonical, tenant, route, handled, err := prepareClaimed(ctx, item, p.normalizer, p.validator, p.store,
+		p.identity, p.router, func(failCtx context.Context, failItem WorkItem, code, class, message string) error {
+			return p.fail(failCtx, failItem, contracts.StatusTerminalFailed, code, class, message)
+		})
+	if handled {
+		return true, err
+	}
 	if err != nil {
-		if ctx.Err() != nil {
-			return true, ctx.Err()
-		}
-		return true, p.fail(ctx, item, contracts.StatusTerminalFailed, "NORMALIZATION_FAILED", "normalization", err.Error())
-	}
-	report := p.validator.Validate(ctx, canonical)
-	if store, ok := p.store.(CanonicalEventStore); ok {
-		validationErrors := []byte("[]")
-		if !report.Valid() {
-			var encodeErr error
-			validationErrors, encodeErr = json.Marshal(report.Issues)
-			if encodeErr != nil {
-				return true, fmt.Errorf("orchestration: encode validation issues: %w", encodeErr)
-			}
-		}
-		if err := store.SaveCanonicalEvent(ctx, canonical, report.Valid(), validationErrors); err != nil {
-			return true, err
-		}
-	}
-	if ctx.Err() != nil {
-		return true, ctx.Err()
-	}
-	if !report.Valid() {
-		code := "VALIDATION_FAILED"
-		if len(report.Issues) > 0 && report.Issues[0].Code != "" {
-			code = report.Issues[0].Code
-		}
-		return true, p.fail(ctx, item, contracts.StatusTerminalFailed, code, "validation", report.Detail)
-	}
-	companyID, err := uuid.Parse(item.Envelope.CompanyID)
-	if err != nil {
-		return true, p.fail(ctx, item, contracts.StatusTerminalFailed, "INVALID_COMPANY_ID", "identity", "company_id is not a valid UUID")
-	}
-	tenant, err := p.identity.Resolve(ctx, item.Envelope.SourceSystem, item.Envelope.TenantID, companyID, item.Envelope.LedgerID)
-	if err != nil {
-		if !errors.Is(err, identity.ErrUnauthorizedSourceBinding) {
-			return true, err
-		}
-		return true, p.fail(ctx, item, contracts.StatusTerminalFailed, "UNAUTHORIZED_SOURCE_BINDING", "identity", "source binding is not authorized")
-	}
-	route, err := p.router.Select(ctx, canonical)
-	if err != nil {
-		return true, p.fail(ctx, item, contracts.StatusTerminalFailed, "UNSUPPORTED_PROCESSING_ROUTE", "routing", err.Error())
+		return true, err
 	}
 	mapped, err := p.mapper.Map(ctx, tenant, canonical, route)
 	if err != nil {

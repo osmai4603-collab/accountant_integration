@@ -2,12 +2,10 @@ package orchestration
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/osmai4603-collab/accountant_integration/internal/contracts"
 	"github.com/osmai4603-collab/accountant_integration/internal/derivation"
 	"github.com/osmai4603-collab/accountant_integration/internal/engine/gateway"
@@ -122,50 +120,15 @@ func (p *UFISProcessor) ProcessClaimed(ctx context.Context, item WorkItem) error
 		item.Status != contracts.StatusPartiallyPosted && item.Status != contracts.StatusReconciliationRequired {
 		return fmt.Errorf("orchestration: UFIS event %s has unsupported state %s", item.Envelope.EventID, item.Status)
 	}
-	canonical, err := p.normalizer.Normalize(ctx, item.Envelope)
-	if err != nil {
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		return p.fail(ctx, item, "NORMALIZATION_FAILED", "normalization", err.Error())
-	}
-	report := p.validator.Validate(ctx, canonical)
-	if store, ok := p.lifecycle.(CanonicalEventStore); ok {
-		encoded := []byte("[]")
-		if !report.Valid() {
-			encoded, err = json.Marshal(report.Issues)
-			if err != nil {
-				return err
-			}
-		}
-		if err := store.SaveCanonicalEvent(ctx, canonical, report.Valid(), encoded); err != nil {
-			return err
-		}
-	}
-	if ctx.Err() != nil {
-		return ctx.Err()
-	}
-	if !report.Valid() {
-		code := "VALIDATION_FAILED"
-		if len(report.Issues) > 0 && report.Issues[0].Code != "" {
-			code = report.Issues[0].Code
-		}
-		return p.fail(ctx, item, code, "validation", report.Detail)
-	}
-	companyID, err := uuid.Parse(item.Envelope.CompanyID)
-	if err != nil {
-		return p.fail(ctx, item, "INVALID_COMPANY_ID", "identity", "company_id is not a valid UUID")
-	}
-	tenant, err := p.identity.Resolve(ctx, item.Envelope.SourceSystem, item.Envelope.TenantID, companyID, item.Envelope.LedgerID)
-	if err != nil {
-		if errors.Is(err, identity.ErrUnauthorizedSourceBinding) {
-			return p.fail(ctx, item, "UNAUTHORIZED_SOURCE_BINDING", "identity", "source binding is not authorized")
-		}
+	canonical, tenant, route, handled, err := prepareClaimed(ctx, item, p.normalizer, p.validator, p.lifecycle,
+		p.identity, p.router, func(failCtx context.Context, failItem WorkItem, code, class, message string) error {
+			return p.fail(failCtx, failItem, code, class, message)
+		})
+	if handled {
 		return err
 	}
-	route, err := p.router.Select(ctx, canonical)
 	if err != nil {
-		return p.fail(ctx, item, "UNSUPPORTED_PROCESSING_ROUTE", "routing", err.Error())
+		return err
 	}
 	result, hasDerivation, err := p.derivations.Load(ctx, item.Envelope.EventID)
 	if err != nil {

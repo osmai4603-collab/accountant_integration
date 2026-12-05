@@ -24,3 +24,9 @@
 - `internal/routing/selector.go`
 - `internal/mapping/mapper.go`
 - `internal/persistence/postgres/mapping_store.go`
+
+## ملحق المرحلة التمهيدية الجديدة P2 — توثيق `cmd/migrate`
+
+- حدّث [README.md](../../README.md) ليذكر الأوامر المدعومة فقط `up` و`status`.
+- أزيلت الإشارات إلى `down` و`version` و`force` في وصف `cmd/migrate`.
+- وثقت التراجع اليدوي عبر `migrations/*.down.sql`.
