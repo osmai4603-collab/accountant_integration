@@ -76,12 +76,22 @@ func CheckIntegrationSchema(ctx context.Context, pool *pgxpool.Pool) error {
 			SELECT 1 FROM information_schema.columns
 			WHERE table_schema=current_schema() AND table_name='outbox_messages'
 			  AND column_name='traceparent'
+		   )
+		   AND EXISTS (
+			SELECT 1 FROM information_schema.columns
+			WHERE table_schema=current_schema() AND table_name='connector_checkpoints'
+			  AND column_name='pull_lease_owner'
+		   )
+		   AND EXISTS (
+			SELECT 1 FROM information_schema.columns
+			WHERE table_schema=current_schema() AND table_name='connector_checkpoints'
+			  AND column_name='pull_lease_until'
 		   )`).Scan(&ready)
 	if err != nil {
 		return fmt.Errorf("postgres: inspect integration schema: %w", err)
 	}
 	if !ready {
-		return errors.New("postgres: integration schema is missing; apply migrations/000001_init_integration_core.up.sql through migrations/000011_p13_operations.up.sql")
+		return errors.New("postgres: integration schema is missing; apply migrations/000001_init_integration_core.up.sql through migrations/000012_p15_connector_pull_leases.up.sql")
 	}
 	return nil
 }

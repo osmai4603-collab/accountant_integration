@@ -64,6 +64,7 @@ func newIsolatedIntegrationDB(t *testing.T) *pgxpool.Pool {
 		"000009_p11_fx_rates.up.sql",
 		"000010_p12_connector_framework.up.sql",
 		"000011_p13_operations.up.sql",
+		"000012_p15_connector_pull_leases.up.sql",
 	} {
 		migration, err := os.ReadFile(filepath.Join("../../../migrations", name))
 		if err != nil {

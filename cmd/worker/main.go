@@ -15,7 +15,10 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/osmai4603-collab/accountant_engine/pkg/sdk"
+	enginepostgres "github.com/osmai4603-collab/accountant_engine/storage/postgres"
 	"github.com/osmai4603-collab/accountant_integration/internal/config"
 	"github.com/osmai4603-collab/accountant_integration/internal/connectors"
 	"github.com/osmai4603-collab/accountant_integration/internal/derivation"
@@ -32,8 +35,6 @@ import (
 	"github.com/osmai4603-collab/accountant_integration/internal/rules"
 	"github.com/osmai4603-collab/accountant_integration/internal/server"
 	"github.com/osmai4603-collab/accountant_integration/internal/validation"
-	"github.com/osmai4603-collab/accountant_engine/pkg/sdk"
-	enginepostgres "github.com/osmai4603-collab/accountant_engine/storage/postgres"
 )
 
 func main() {
@@ -105,14 +106,13 @@ func run() error {
 	}
 
 	var wg sync.WaitGroup
-	if cfg.ConnectorPullInterval > 0 && len(runtime.pullJobs) > 0 {
+	if cfg.ConnectorPullInterval > 0 {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
 			runConnectorPullSchedule(ctx, cfg, runtime.integrationPool, logger)
 		}()
 		logger.Info("connector pull scheduler enabled",
-			"connector_count", len(runtime.pullJobs),
 			"interval", cfg.ConnectorPullInterval.String())
 	}
 	ticker := time.NewTicker(cfg.WorkerPollWait)
@@ -192,6 +192,40 @@ runLoop:
 	return errors.Join(healthErr, runCleanup(cleanupCtx, logger, runtime.cleanup...))
 }
 
+type outboxBatchProcessor interface {
+	ProcessOne(context.Context) (bool, error)
+}
+
+func processOutboxBatch(ctx context.Context, logger *slog.Logger, outbox outboxBatchProcessor, batchSize int) int {
+	delivered := 0
+	for deliveredAttempts := 0; outbox != nil && deliveredAttempts < batchSize; deliveredAttempts++ {
+		if ctx.Err() != nil {
+			logger.Debug("stopping outbox batch; context cancelled")
+			break
+		}
+
+		worked, err := outbox.ProcessOne(ctx)
+		if ctx.Err() != nil {
+			break
+		}
+		if err != nil {
+			logger.Warn("outbox delivery attempt failed; retry was scheduled", "error_type", fmt.Sprintf("%T", err))
+			if !worked {
+				break
+			}
+			continue
+		}
+		if !worked {
+			break
+		}
+		delivered++
+	}
+	if delivered > 0 {
+		logger.Debug("outbox batch completed", "delivered_count", delivered)
+	}
+	return delivered
+}
+
 func processBatch(ctx context.Context, logger *slog.Logger, processor *orchestration.Processor, outbox *reliability.OutboxRelay, batchSize int) {
 	processed := 0
 	for processed < batchSize {
@@ -212,25 +246,24 @@ func processBatch(ctx context.Context, logger *slog.Logger, processor *orchestra
 	if processed > 0 {
 		logger.Debug("worker batch completed", "processed_count", processed)
 	}
-	if outbox != nil && ctx.Err() == nil {
-		if _, err := outbox.ProcessOne(ctx); err != nil {
-			logger.Warn("outbox delivery attempt failed; retry was scheduled", "error_type", fmt.Sprintf("%T", err))
-		}
+	if outbox != nil {
+		processOutboxBatch(ctx, logger, outbox, batchSize)
 	}
 }
 
 type workerRuntime struct {
 	processor       *orchestration.Processor
 	outbox          *reliability.OutboxRelay
-	pullJobs        []connectorPullJob
 	integrationPool *pgxpool.Pool
 	readinessCheck  func(context.Context) error
 	cleanup         []server.CleanupFunc
 }
 
 type connectorPullJob struct {
-	source string
-	runner *connectors.PullRunner
+	source   string
+	runner   *connectors.PullRunner
+	systemID uuid.UUID
+	leases   connectors.PullLeaseStore
 }
 
 type connectorRuntimeSettings struct {
@@ -278,14 +311,6 @@ func initWorkerRuntime(ctx context.Context, cfg config.Config, logger *slog.Logg
 	}
 	if err := postgresstore.CheckIntegrationSchema(ctx, integrationPool); err != nil {
 		return fail(errors.New("worker integration schema is unavailable; apply the documented migrations"))
-	}
-
-	var pullJobs []connectorPullJob
-	if cfg.ConnectorPullInterval > 0 {
-		pullJobs, err = buildConnectorPullJobs(ctx, cfg, integrationPool)
-		if err != nil {
-			return fail(err)
-		}
 	}
 
 	engineStorage, err := enginepostgres.New(ctx, cfg.EngineDSN)
@@ -409,7 +434,7 @@ func initWorkerRuntime(ctx context.Context, cfg config.Config, logger *slog.Logg
 		return errors.Join(integrationPool.Ping(checkCtx), postgresstore.CheckIntegrationSchema(checkCtx, integrationPool), engineGateway.HealthCheck(checkCtx))
 	}
 	return &workerRuntime{
-		processor: processor, outbox: outboxRelay, pullJobs: pullJobs, integrationPool: integrationPool,
+		processor: processor, outbox: outboxRelay, integrationPool: integrationPool,
 		readinessCheck: readinessCheck, cleanup: cleanup,
 	}, nil
 }
@@ -434,17 +459,48 @@ func buildConnectorPullJobs(ctx context.Context, cfg config.Config, pool *pgxpoo
 	if err != nil {
 		return nil, err
 	}
-	secretResolver := postgresstore.EnvSecretRefResolver{}
+	leases, err := postgresstore.NewConnectorPullLeaseStore(pool)
+	if err != nil {
+		return nil, err
+	}
+	return buildConnectorPullJobsFromActive(
+		ctx,
+		cfg,
+		active,
+		checkpoints,
+		ingestion.ConnectorAcceptor(inbound),
+		leases,
+		postgresstore.EnvSecretRefResolver{},
+		func(cipher connectors.TokenCipher) (connectors.OAuthTokenStore, error) {
+			return postgresstore.NewPostgresOAuthTokenStore(pool, cipher)
+		},
+	), nil
+}
+
+func buildConnectorPullJobsFromActive(
+	ctx context.Context,
+	cfg config.Config,
+	active []postgresstore.ActivePullConfig,
+	checkpoints connectors.CheckpointStore,
+	acceptor connectors.AcceptFunc,
+	leases connectors.PullLeaseStore,
+	secretResolver postgresstore.SecretRefResolver,
+	newTokenStore func(connectors.TokenCipher) (connectors.OAuthTokenStore, error),
+) []connectorPullJob {
 	jobs := make([]connectorPullJob, 0, len(active))
 	for _, registered := range active {
 		var settings connectorRuntimeSettings
 		decoder := json.NewDecoder(strings.NewReader(string(registered.Settings)))
 		decoder.DisallowUnknownFields()
 		if err := decoder.Decode(&settings); err != nil {
-			return nil, fmt.Errorf("worker connector %s has invalid REST settings: %w", registered.System.SourceSystem, err)
+			slog.Warn("worker skipped connector with invalid REST settings",
+				"source_system", registered.System.SourceSystem, "error_type", fmt.Sprintf("%T", err))
+			continue
 		}
 		if !settings.RequireHTTPS || len(settings.AllowedHosts) == 0 {
-			return nil, fmt.Errorf("worker connector %s must require HTTPS and an explicit host allowlist", registered.System.SourceSystem)
+			slog.Warn("worker skipped insecure connector configuration",
+				"source_system", registered.System.SourceSystem)
+			continue
 		}
 		restConfig := connectors.RESTPullConfig{
 			BaseURL: settings.BaseURL, CheckURL: settings.CheckURL, AllowedHosts: settings.AllowedHosts,
@@ -504,29 +560,37 @@ func buildConnectorPullJobs(ctx context.Context, cfg config.Config, pool *pgxpoo
 		}
 		if settings.OAuth != nil {
 			if len(cfg.ConnectorTokenEncryptionKey) != 32 {
-				return nil, errors.New("worker OAuth connectors require CONNECTOR_TOKEN_ENCRYPTION_KEY")
+				slog.Warn("worker skipped OAuth connector with missing token encryption key",
+					"source_system", registered.System.SourceSystem)
+				continue
 			}
 			clientSecret, err := secretResolver.Resolve(ctx, settings.OAuth.ClientSecretRef)
 			if err != nil {
-				return nil, fmt.Errorf("worker OAuth client secret reference for connector %s is unavailable: %w",
-					registered.System.SourceSystem, err)
+				slog.Warn("worker skipped OAuth connector with unavailable client secret",
+					"source_system", registered.System.SourceSystem, "error_type", fmt.Sprintf("%T", err))
+				continue
 			}
 			initialRefresh := ""
 			if settings.OAuth.InitialRefreshTokenRef != "" {
 				refresh, err := secretResolver.Resolve(ctx, settings.OAuth.InitialRefreshTokenRef)
 				if err != nil {
-					return nil, fmt.Errorf("worker OAuth refresh token reference for connector %s is unavailable: %w",
-						registered.System.SourceSystem, err)
+					slog.Warn("worker skipped OAuth connector with unavailable refresh token",
+						"source_system", registered.System.SourceSystem, "error_type", fmt.Sprintf("%T", err))
+					continue
 				}
 				initialRefresh = string(refresh)
 			}
 			tokenCipher, err := connectors.NewAESGCMTokenCipher(cfg.ConnectorTokenEncryptionKey)
 			if err != nil {
-				return nil, err
+				slog.Warn("worker skipped OAuth connector with invalid token cipher",
+					"source_system", registered.System.SourceSystem, "error_type", fmt.Sprintf("%T", err))
+				continue
 			}
-			tokenStore, err := postgresstore.NewPostgresOAuthTokenStore(pool, tokenCipher)
+			tokenStore, err := newTokenStore(tokenCipher)
 			if err != nil {
-				return nil, err
+				slog.Warn("worker skipped OAuth connector with unavailable token store",
+					"source_system", registered.System.SourceSystem, "error_type", fmt.Sprintf("%T", err))
+				continue
 			}
 			tokenManager, err := connectors.NewOAuth2TokenManager(connectors.OAuth2Config{
 				SystemID: registered.System.ID, TokenURL: settings.OAuth.TokenURL,
@@ -535,24 +599,30 @@ func buildConnectorPullJobs(ctx context.Context, cfg config.Config, pool *pgxpoo
 				Scope: settings.OAuth.Scope, Grant: connectors.OAuthGrant(settings.OAuth.Grant),
 			}, tokenStore)
 			if err != nil {
-				return nil, fmt.Errorf("worker OAuth config for connector %s is invalid: %w", registered.System.SourceSystem, err)
+				slog.Warn("worker skipped OAuth connector with invalid config",
+					"source_system", registered.System.SourceSystem, "error_type", fmt.Sprintf("%T", err))
+				continue
 			}
 			restConfig.BearerToken = tokenManager.AccessToken
 		}
 		restConnector, err := connectors.NewRESTPullConnector(restConfig)
 		if err != nil {
-			return nil, fmt.Errorf("worker REST connector %s is invalid: %w", registered.System.SourceSystem, err)
+			slog.Warn("worker skipped invalid REST connector",
+				"source_system", registered.System.SourceSystem, "error_type", fmt.Sprintf("%T", err))
+			continue
 		}
-		runner, err := connectors.NewPullRunner(registered.System.ID, restConnector, checkpoints,
-			ingestion.ConnectorAcceptor(inbound))
+		runner, err := connectors.NewPullRunner(registered.System.ID, restConnector, checkpoints, acceptor)
 		if err != nil {
-			return nil, err
+			slog.Warn("worker skipped connector with unavailable pull runner",
+				"source_system", registered.System.SourceSystem, "error_type", fmt.Sprintf("%T", err))
+			continue
 		}
 		jobs = append(jobs, connectorPullJob{
 			source: registered.System.SourceSystem, runner: runner,
+			systemID: registered.System.ID, leases: leases,
 		})
 	}
-	return jobs, nil
+	return jobs
 }
 
 func applyLedgerID(raw json.RawMessage, ledgerID string) ([]byte, error) {
@@ -576,10 +646,28 @@ func applyLedgerID(raw json.RawMessage, ledgerID string) ([]byte, error) {
 }
 
 func runConnectorPullSchedule(ctx context.Context, cfg config.Config, pool *pgxpool.Pool, logger *slog.Logger) {
-	ticker := time.NewTicker(cfg.ConnectorPullInterval)
+	owner := workerInstanceID()
+	leaseDuration := cfg.ConnectorPullInterval * 2
+	if leaseDuration < 30*time.Second {
+		leaseDuration = 30 * time.Second
+	}
+	runConnectorPullLoop(ctx, cfg.ConnectorPullInterval, owner, leaseDuration, logger, func(refreshCtx context.Context) ([]connectorPullJob, error) {
+		return buildConnectorPullJobs(refreshCtx, cfg, pool)
+	})
+}
+
+func runConnectorPullLoop(
+	ctx context.Context,
+	interval time.Duration,
+	owner string,
+	leaseDuration time.Duration,
+	logger *slog.Logger,
+	refresh func(context.Context) ([]connectorPullJob, error),
+) {
+	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	for {
-		jobs, err := buildConnectorPullJobs(ctx, cfg, pool)
+		jobs, err := refresh(ctx)
 		if err != nil {
 			logger.Error("connector pull configuration refresh failed", "error_type", fmt.Sprintf("%T", err))
 			jobs = nil
@@ -588,20 +676,48 @@ func runConnectorPullSchedule(ctx context.Context, cfg config.Config, pool *pgxp
 			if ctx.Err() != nil {
 				return
 			}
-			count, err := job.runner.Sync(ctx)
-			if err != nil {
-				logger.Error("connector pull failed", "source_system", job.source, "error_type", fmt.Sprintf("%T", err))
-				continue
-			}
-			if count > 0 {
-				logger.Info("connector pull accepted records", "source_system", job.source, "record_count", count)
-			}
+			syncConnectorPullJob(ctx, logger, job, owner, leaseDuration)
 		}
 		select {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
 		}
+	}
+}
+
+func syncConnectorPullJob(ctx context.Context, logger *slog.Logger, job connectorPullJob, owner string, leaseDuration time.Duration) {
+	if job.runner == nil {
+		logger.Error("connector pull skipped", "source_system", job.source, "error", "runner is not configured")
+		return
+	}
+	if job.leases == nil || job.systemID == uuid.Nil {
+		logger.Error("connector pull skipped", "source_system", job.source, "error", "pull lease store is not configured")
+		return
+	}
+	claimed, err := job.leases.Claim(ctx, job.systemID, owner, leaseDuration)
+	if err != nil {
+		logger.Error("connector pull lease claim failed", "source_system", job.source, "error_type", fmt.Sprintf("%T", err))
+		return
+	}
+	if !claimed {
+		logger.Debug("connector pull skipped; lease held by another worker", "source_system", job.source)
+		return
+	}
+	defer func() {
+		releaseCtx, cancelRelease := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancelRelease()
+		if err := job.leases.Release(releaseCtx, job.systemID, owner); err != nil {
+			logger.Warn("connector pull lease release failed", "source_system", job.source, "error_type", fmt.Sprintf("%T", err))
+		}
+	}()
+	count, err := job.runner.Sync(ctx)
+	if err != nil {
+		logger.Error("connector pull failed", "source_system", job.source, "error_type", fmt.Sprintf("%T", err))
+		return
+	}
+	if count > 0 {
+		logger.Info("connector pull accepted records", "source_system", job.source, "record_count", count)
 	}
 }
 

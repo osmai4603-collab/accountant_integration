@@ -13,8 +13,9 @@ import (
 )
 
 var (
-	ErrCheckpointConflict = errors.New("connectors: checkpoint changed concurrently")
-	ErrInvalidState       = errors.New("connectors: invalid connector state")
+	ErrCheckpointConflict  = errors.New("connectors: checkpoint changed concurrently")
+	ErrInvalidState        = errors.New("connectors: invalid connector state")
+	ErrPullLeaseInProgress = errors.New("connectors: pull lease is already held")
 )
 
 type Connector interface {
@@ -34,6 +35,11 @@ type Batch struct {
 type CheckpointStore interface {
 	Load(context.Context, uuid.UUID) (json.RawMessage, error)
 	Save(context.Context, uuid.UUID, json.RawMessage, json.RawMessage) error
+}
+
+type PullLeaseStore interface {
+	Claim(context.Context, uuid.UUID, string, time.Duration) (bool, error)
+	Release(context.Context, uuid.UUID, string) error
 }
 
 type AcceptFunc func(context.Context, RawInboundMessage, string) error

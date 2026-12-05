@@ -55,6 +55,29 @@ func TestP12ConnectorCheckpointImportAndEncryptedTokenStores(t *testing.T) {
 		t.Fatalf("saved checkpoint=%s error=%v", state, err)
 	}
 
+	pullLeases, err := NewConnectorPullLeaseStore(pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	claimed, err := pullLeases.Claim(ctx, systemID, "worker-a", time.Minute)
+	if err != nil || !claimed {
+		t.Fatalf("first pull lease Claim() claimed=%v error=%v", claimed, err)
+	}
+	claimed, err = pullLeases.Claim(ctx, systemID, "worker-b", time.Minute)
+	if err != nil || claimed {
+		t.Fatalf("concurrent pull lease Claim() claimed=%v error=%v", claimed, err)
+	}
+	if err := pullLeases.Release(ctx, systemID, "worker-a"); err != nil {
+		t.Fatal(err)
+	}
+	claimed, err = pullLeases.Claim(ctx, systemID, "worker-b", time.Minute)
+	if err != nil || !claimed {
+		t.Fatalf("pull lease after release Claim() claimed=%v error=%v", claimed, err)
+	}
+	if err := pullLeases.Release(ctx, systemID, "worker-b"); err != nil {
+		t.Fatal(err)
+	}
+
 	imports, err := NewConnectorFileImportStore(pool)
 	if err != nil {
 		t.Fatal(err)

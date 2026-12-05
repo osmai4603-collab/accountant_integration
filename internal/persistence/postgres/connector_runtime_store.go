@@ -21,6 +21,10 @@ type ConnectorCheckpointStore struct {
 	pool *pgxpool.Pool
 }
 
+type ConnectorPullLeaseStore struct {
+	pool *pgxpool.Pool
+}
+
 type ActivePullConfig struct {
 	System   connectors.ConnectedSystem
 	Settings json.RawMessage
@@ -72,6 +76,51 @@ func NewConnectorCheckpointStore(pool *pgxpool.Pool) (*ConnectorCheckpointStore,
 		return nil, errors.New("postgres connector checkpoints: pool is required")
 	}
 	return &ConnectorCheckpointStore{pool: pool}, nil
+}
+
+func NewConnectorPullLeaseStore(pool *pgxpool.Pool) (*ConnectorPullLeaseStore, error) {
+	if pool == nil {
+		return nil, errors.New("postgres connector pull leases: pool is required")
+	}
+	return &ConnectorPullLeaseStore{pool: pool}, nil
+}
+
+func (s *ConnectorPullLeaseStore) Claim(ctx context.Context, systemID uuid.UUID, owner string, lease time.Duration) (bool, error) {
+	if s == nil || s.pool == nil || systemID == uuid.Nil || strings.TrimSpace(owner) == "" || lease <= 0 {
+		return false, errors.New("postgres connector pull leases: invalid claim")
+	}
+	command, err := s.pool.Exec(ctx, `
+		INSERT INTO connector_checkpoints (
+			connected_system_id, state, pull_lease_owner, pull_lease_until
+		) VALUES ($1, '{}'::jsonb, $2, NOW()+($3 * INTERVAL '1 millisecond'))
+		ON CONFLICT (connected_system_id) DO UPDATE
+		SET pull_lease_owner=EXCLUDED.pull_lease_owner,
+			pull_lease_until=EXCLUDED.pull_lease_until
+		WHERE connector_checkpoints.pull_lease_until IS NULL
+		   OR connector_checkpoints.pull_lease_until <= NOW()`,
+		systemID, owner, lease.Milliseconds())
+	if err != nil {
+		return false, fmt.Errorf("postgres connector pull leases: claim: %w", err)
+	}
+	return command.RowsAffected() == 1, nil
+}
+
+func (s *ConnectorPullLeaseStore) Release(ctx context.Context, systemID uuid.UUID, owner string) error {
+	if s == nil || s.pool == nil || systemID == uuid.Nil || strings.TrimSpace(owner) == "" {
+		return errors.New("postgres connector pull leases: invalid release")
+	}
+	command, err := s.pool.Exec(ctx, `
+		UPDATE connector_checkpoints
+		SET pull_lease_owner=NULL, pull_lease_until=NULL
+		WHERE connected_system_id=$1 AND pull_lease_owner=$2`,
+		systemID, owner)
+	if err != nil {
+		return fmt.Errorf("postgres connector pull leases: release: %w", err)
+	}
+	if command.RowsAffected() != 1 {
+		return connectors.ErrPullLeaseInProgress
+	}
+	return nil
 }
 
 func (s *ConnectorCheckpointStore) Load(ctx context.Context, systemID uuid.UUID) (json.RawMessage, error) {

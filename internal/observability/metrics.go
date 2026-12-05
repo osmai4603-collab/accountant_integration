@@ -2,14 +2,19 @@ package observability
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
+
+// DefaultMetricsCacheTTL bounds database-backed metrics staleness.
+const DefaultMetricsCacheTTL = 10 * time.Second
 
 type OperationalSnapshot struct {
 	InboxDepth               map[string]int64
@@ -25,6 +30,104 @@ type MetricsSource interface {
 	Snapshot(context.Context) (OperationalSnapshot, error)
 }
 
+// CachedMetricsSource caches operational snapshots and coalesces concurrent refreshes.
+type CachedMetricsSource struct {
+	source MetricsSource
+	ttl    time.Duration
+
+	mu        sync.Mutex
+	snapshot  OperationalSnapshot
+	expiresAt time.Time
+	inFlight  *metricsSnapshotCall
+}
+
+type metricsSnapshotCall struct {
+	done     chan struct{}
+	snapshot OperationalSnapshot
+	err      error
+}
+
+// NewCachedMetricsSource creates a cache with a positive TTL and configured source.
+func NewCachedMetricsSource(source MetricsSource, ttl time.Duration) (*CachedMetricsSource, error) {
+	if source == nil {
+		return nil, errors.New("metrics source is not configured")
+	}
+	if ttl <= 0 {
+		return nil, errors.New("metrics cache TTL must be positive")
+	}
+	return &CachedMetricsSource{source: source, ttl: ttl}, nil
+}
+
+func (s *CachedMetricsSource) Snapshot(ctx context.Context) (OperationalSnapshot, error) {
+	if err := ctx.Err(); err != nil {
+		return OperationalSnapshot{}, err
+	}
+
+	s.mu.Lock()
+	if time.Now().Before(s.expiresAt) {
+		snapshot := cloneOperationalSnapshot(s.snapshot)
+		s.mu.Unlock()
+		return snapshot, nil
+	}
+	if call := s.inFlight; call != nil {
+		s.mu.Unlock()
+		select {
+		case <-call.done:
+			return cloneOperationalSnapshot(call.snapshot), call.err
+		case <-ctx.Done():
+			return OperationalSnapshot{}, ctx.Err()
+		}
+	}
+
+	call := &metricsSnapshotCall{done: make(chan struct{})}
+	s.inFlight = call
+	s.mu.Unlock()
+
+	snapshot, err := s.source.Snapshot(ctx)
+	if err == nil {
+		snapshot = cloneOperationalSnapshot(snapshot)
+	}
+
+	s.mu.Lock()
+	call.snapshot = snapshot
+	call.err = err
+	if err == nil {
+		s.snapshot = cloneOperationalSnapshot(snapshot)
+		s.expiresAt = time.Now().Add(s.ttl)
+	}
+	s.inFlight = nil
+	close(call.done)
+	s.mu.Unlock()
+
+	if err != nil {
+		return OperationalSnapshot{}, err
+	}
+	return cloneOperationalSnapshot(snapshot), nil
+}
+
+func cloneOperationalSnapshot(snapshot OperationalSnapshot) OperationalSnapshot {
+	return OperationalSnapshot{
+		InboxDepth:               cloneMetricValues(snapshot.InboxDepth),
+		OutboxDepth:              cloneMetricValues(snapshot.OutboxDepth),
+		DeadLetterDepth:          snapshot.DeadLetterDepth,
+		EventsReceivedPerSecond:  snapshot.EventsReceivedPerSecond,
+		ProcessingDurationSecond: snapshot.ProcessingDurationSecond,
+		ReconciliationRuns:       cloneMetricValues(snapshot.ReconciliationRuns),
+		ReconciliationItems:      cloneMetricValues(snapshot.ReconciliationItems),
+	}
+}
+
+func cloneMetricValues(values map[string]int64) map[string]int64 {
+	if values == nil {
+		return nil
+	}
+	clone := make(map[string]int64, len(values))
+	for key, value := range values {
+		clone[key] = value
+	}
+	return clone
+}
+
 type ReplicaSnapshot struct {
 	CircuitBreakerState string
 	RetryBudgetUsed     int
@@ -32,6 +135,22 @@ type ReplicaSnapshot struct {
 }
 
 func MetricsHandler(source MetricsSource, replica func() ReplicaSnapshot) http.Handler {
+	if source == nil {
+		return metricsHandler(source, replica)
+	}
+	return metricsHandler(&CachedMetricsSource{source: source, ttl: DefaultMetricsCacheTTL}, replica)
+}
+
+// MetricsHandlerWithTTL creates a metrics handler with a configurable operational cache TTL.
+func MetricsHandlerWithTTL(source MetricsSource, replica func() ReplicaSnapshot, ttl time.Duration) (http.Handler, error) {
+	cachedSource, err := NewCachedMetricsSource(source, ttl)
+	if err != nil {
+		return nil, err
+	}
+	return metricsHandler(cachedSource, replica), nil
+}
+
+func metricsHandler(source MetricsSource, replica func() ReplicaSnapshot) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if source == nil {
 			http.Error(w, "metrics source is not configured", http.StatusServiceUnavailable)

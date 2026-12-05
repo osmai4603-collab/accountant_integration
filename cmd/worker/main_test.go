@@ -1,9 +1,47 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"sync/atomic"
 	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/osmai4603-collab/accountant_integration/internal/config"
+	"github.com/osmai4603-collab/accountant_integration/internal/connectors"
+	postgresstore "github.com/osmai4603-collab/accountant_integration/internal/persistence/postgres"
 )
+
+type fakeOutboxBatchProcessor struct {
+	results []outboxAttempt
+	calls   int
+	cancel  context.CancelFunc
+}
+
+type outboxAttempt struct {
+	worked bool
+	err    error
+}
+
+func (f *fakeOutboxBatchProcessor) ProcessOne(context.Context) (bool, error) {
+	resultIndex := f.calls
+	f.calls++
+	if f.cancel != nil && resultIndex == 0 {
+		f.cancel()
+	}
+	if resultIndex >= len(f.results) {
+		return false, nil
+	}
+	return f.results[resultIndex].worked, f.results[resultIndex].err
+}
+
+func discardLogger() *slog.Logger {
+	return slog.New(slog.NewTextHandler(io.Discard, nil))
+}
 
 func TestApplyLedgerIDUsesValidatedDefaultLedger(t *testing.T) {
 	raw := json.RawMessage(`{"tenant_id":"tenant","ledger_id":"","payload":{}}`)
@@ -23,5 +61,253 @@ func TestApplyLedgerIDUsesValidatedDefaultLedger(t *testing.T) {
 func TestApplyLedgerIDRejectsNonObjectEvents(t *testing.T) {
 	if _, err := applyLedgerID(json.RawMessage(`[]`), "ledger-allowed"); err == nil {
 		t.Fatal("applyLedgerID() accepted a non-object event")
+	}
+}
+
+func TestProcessOutboxBatchDrainsMultipleMessages(t *testing.T) {
+	fake := &fakeOutboxBatchProcessor{results: []outboxAttempt{{worked: true}, {worked: true}, {worked: true}}}
+
+	delivered := processOutboxBatch(context.Background(), discardLogger(), fake, 3)
+
+	if delivered != 3 {
+		t.Fatalf("delivered=%d, want 3", delivered)
+	}
+	if fake.calls != 3 {
+		t.Fatalf("calls=%d, want 3", fake.calls)
+	}
+}
+
+func TestProcessOutboxBatchContinuesAfterFailedAttempt(t *testing.T) {
+	fake := &fakeOutboxBatchProcessor{results: []outboxAttempt{
+		{worked: true, err: errors.New("publish failed")},
+		{worked: true},
+		{worked: false},
+	}}
+
+	delivered := processOutboxBatch(context.Background(), discardLogger(), fake, 10)
+
+	if delivered != 1 {
+		t.Fatalf("delivered=%d, want 1 successful delivery", delivered)
+	}
+	if fake.calls != 3 {
+		t.Fatalf("calls=%d, want 3", fake.calls)
+	}
+}
+
+func TestProcessOutboxBatchHonorsBatchLimit(t *testing.T) {
+	fake := &fakeOutboxBatchProcessor{results: []outboxAttempt{{worked: true}, {worked: true}, {worked: true}}}
+
+	delivered := processOutboxBatch(context.Background(), discardLogger(), fake, 2)
+
+	if delivered != 2 {
+		t.Fatalf("delivered=%d, want 2", delivered)
+	}
+	if fake.calls != 2 {
+		t.Fatalf("calls=%d, want 2", fake.calls)
+	}
+}
+
+func TestProcessOutboxBatchStopsOnCancellation(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	fake := &fakeOutboxBatchProcessor{
+		results: []outboxAttempt{{worked: true}, {worked: true}},
+		cancel:  cancel,
+	}
+
+	delivered := processOutboxBatch(ctx, discardLogger(), fake, 10)
+
+	if delivered != 0 {
+		t.Fatalf("delivered=%d, want 0 after cancellation", delivered)
+	}
+	if fake.calls != 1 {
+		t.Fatalf("calls=%d, want 1 before cancellation stops the loop", fake.calls)
+	}
+}
+
+type pullLeaseFake struct {
+	owner    string
+	claims   int
+	releases int
+	held     bool
+}
+
+func (f *pullLeaseFake) Claim(_ context.Context, _ uuid.UUID, owner string, _ time.Duration) (bool, error) {
+	f.claims++
+	if f.held {
+		return false, nil
+	}
+	f.held = true
+	f.owner = owner
+	return true, nil
+}
+
+func (f *pullLeaseFake) Release(_ context.Context, _ uuid.UUID, owner string) error {
+	if f.held && f.owner == owner {
+		f.held = false
+		f.releases++
+	}
+	return nil
+}
+
+type pullTestConnector struct {
+	pulls int
+}
+
+func (c *pullTestConnector) Check(context.Context) error { return nil }
+func (c *pullTestConnector) Pull(context.Context, json.RawMessage) (connectors.Batch, json.RawMessage, error) {
+	c.pulls++
+	return connectors.Batch{}, json.RawMessage(`{}`), nil
+}
+
+type checkpointStoreFake struct{}
+
+func (*checkpointStoreFake) Load(context.Context, uuid.UUID) (json.RawMessage, error) {
+	return json.RawMessage(`{}`), nil
+}
+func (*checkpointStoreFake) Save(context.Context, uuid.UUID, json.RawMessage, json.RawMessage) error {
+	return nil
+}
+
+func TestSyncConnectorPullJobPreventsOverlappingExecution(t *testing.T) {
+	systemID := uuid.New()
+	store := &pullLeaseFake{}
+	connector := &pullTestConnector{}
+	runner, err := connectors.NewPullRunner(systemID, connector, &checkpointStoreFake{},
+		func(context.Context, connectors.RawInboundMessage, string) error { return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	job := connectorPullJob{source: "p15-pos", runner: runner, systemID: systemID, leases: store}
+
+	syncConnectorPullJob(context.Background(), discardLogger(), job, "worker-a", time.Minute)
+	if connector.pulls != 1 || store.claims != 1 || store.releases != 1 {
+		t.Fatalf("first sync pulls=%d claims=%d releases=%d", connector.pulls, store.claims, store.releases)
+	}
+
+	store.held = true
+	store.owner = "worker-b"
+	syncConnectorPullJob(context.Background(), discardLogger(), job, "worker-a", time.Minute)
+	if connector.pulls != 1 {
+		t.Fatalf("overlapping sync ran again: pulls=%d", connector.pulls)
+	}
+}
+
+type staticSecretResolver struct {
+	err error
+}
+
+func (r staticSecretResolver) Resolve(context.Context, string) ([]byte, error) {
+	return nil, r.err
+}
+
+func TestBuildConnectorPullJobsIsolatesBrokenConnector(t *testing.T) {
+	brokenID := uuid.New()
+	healthyID := uuid.New()
+	active := []postgresstore.ActivePullConfig{
+		{
+			System: connectors.ConnectedSystem{
+				ID:               brokenID,
+				TenantID:         "tenant-1",
+				CompanyID:        uuid.New(),
+				SourceSystem:     "broken-pos",
+				AllowedLedgerIDs: []string{"ledger-1"},
+			},
+			Settings: json.RawMessage(`{"base_url":"http://insecure.example.com","allowed_hosts":["insecure.example.com"],"require_https":false}`),
+		},
+		{
+			System: connectors.ConnectedSystem{
+				ID:               healthyID,
+				TenantID:         "tenant-1",
+				CompanyID:        uuid.New(),
+				SourceSystem:     "healthy-pos",
+				AllowedLedgerIDs: []string{"ledger-1"},
+			},
+			Settings: json.RawMessage(`{"base_url":"https://pos.example.com/events","allowed_hosts":["pos.example.com"],"require_https":true}`),
+		},
+	}
+
+	jobs := buildConnectorPullJobsFromActive(
+		context.Background(),
+		config.Config{},
+		active,
+		&checkpointStoreFake{},
+		func(context.Context, connectors.RawInboundMessage, string) error { return nil },
+		&pullLeaseFake{},
+		staticSecretResolver{err: errors.New("unused")},
+		nil,
+	)
+
+	if len(jobs) != 1 {
+		t.Fatalf("len(jobs)=%d, want 1 healthy job", len(jobs))
+	}
+	if jobs[0].source != "healthy-pos" || jobs[0].systemID != healthyID {
+		t.Fatalf("got job %+v, want healthy-pos (%s)", jobs[0], healthyID)
+	}
+}
+
+type atomicPullTestConnector struct {
+	pulls atomic.Int32
+}
+
+func (c *atomicPullTestConnector) Check(context.Context) error { return nil }
+func (c *atomicPullTestConnector) Pull(context.Context, json.RawMessage) (connectors.Batch, json.RawMessage, error) {
+	c.pulls.Add(1)
+	return connectors.Batch{}, json.RawMessage(`{}`), nil
+}
+
+func TestRunConnectorPullLoopPicksUpDynamicallyAddedConnector(t *testing.T) {
+	systemID := uuid.New()
+	store := &pullLeaseFake{}
+	connector := &atomicPullTestConnector{}
+	runner, err := connectors.NewPullRunner(systemID, connector, &checkpointStoreFake{},
+		func(context.Context, connectors.RawInboundMessage, string) error { return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	dynamicJob := connectorPullJob{source: "dynamic-pos", runner: runner, systemID: systemID, leases: store}
+
+	var refreshed atomic.Int32
+	var enabled atomic.Bool
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		runConnectorPullLoop(ctx, 5*time.Millisecond, "worker-a", time.Minute, discardLogger(), func(context.Context) ([]connectorPullJob, error) {
+			refreshed.Add(1)
+			if !enabled.Load() {
+				return nil, nil
+			}
+			return []connectorPullJob{dynamicJob}, nil
+		})
+	}()
+
+	deadline := time.After(2 * time.Second)
+	for refreshed.Load() == 0 {
+		select {
+		case <-deadline:
+			t.Fatal("initial refresh did not run")
+		default:
+			time.Sleep(time.Millisecond)
+		}
+	}
+
+	enabled.Store(true)
+	for connector.pulls.Load() == 0 {
+		select {
+		case <-deadline:
+			t.Fatal("dynamically added connector was not picked up")
+		default:
+			time.Sleep(2 * time.Millisecond)
+		}
+	}
+
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("runConnectorPullLoop did not exit after cancellation")
 	}
 }

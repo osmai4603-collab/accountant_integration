@@ -18,6 +18,10 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/osmai4603-collab/accountant_engine/pkg/api/v1/types"
+	"github.com/osmai4603-collab/accountant_engine/pkg/sdk"
+	publicmasterdata "github.com/osmai4603-collab/accountant_engine/pkg/spi/masterdata"
+	enginepostgres "github.com/osmai4603-collab/accountant_engine/storage/postgres"
 	"github.com/osmai4603-collab/accountant_integration/internal/connectors"
 	"github.com/osmai4603-collab/accountant_integration/internal/contracts"
 	"github.com/osmai4603-collab/accountant_integration/internal/engine/gateway"
@@ -29,10 +33,6 @@ import (
 	postgresstore "github.com/osmai4603-collab/accountant_integration/internal/persistence/postgres"
 	"github.com/osmai4603-collab/accountant_integration/internal/routing"
 	"github.com/osmai4603-collab/accountant_integration/internal/validation"
-	"github.com/osmai4603-collab/accountant_engine/pkg/api/v1/types"
-	"github.com/osmai4603-collab/accountant_engine/pkg/sdk"
-	publicmasterdata "github.com/osmai4603-collab/accountant_engine/pkg/spi/masterdata"
-	enginepostgres "github.com/osmai4603-collab/accountant_engine/storage/postgres"
 )
 
 const (
@@ -373,6 +373,7 @@ func newIntegrationPool(t *testing.T, ctx context.Context, dsn string) *pgxpool.
 		"000009_p11_fx_rates.up.sql",
 		"000010_p12_connector_framework.up.sql",
 		"000011_p13_operations.up.sql",
+		"000012_p15_connector_pull_leases.up.sql",
 	} {
 		migration, err := os.ReadFile(filepath.Join(repoRoot(), "migrations", name))
 		if err != nil {
