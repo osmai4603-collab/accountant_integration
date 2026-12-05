@@ -7,7 +7,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/osmai4603-collab/accountant_integration/internal/contracts"
-	"github.com/osmai4603-collab/accountant_integration/internal/engine/gateway"
+	"github.com/osmai4603-collab/accountant_integration/internal/engine/port"
 )
 
 type fakeReplayStore struct {
@@ -26,7 +26,7 @@ func (s *fakeReplayStore) LoadReplayTarget(context.Context, string, uuid.UUID, s
 	}
 	return s.target, nil
 }
-func (s *fakeReplayStore) MarkReplayPosted(context.Context, ReplayTarget, gateway.EngineResult) error {
+func (s *fakeReplayStore) MarkReplayPosted(context.Context, ReplayTarget, port.EngineResult) error {
 	s.posted = true
 	if s.order != nil {
 		*s.order = append(*s.order, "posted")
@@ -43,12 +43,12 @@ func (s *fakeReplayStore) QueueReplay(_ context.Context, _ ReplayTarget, rotate 
 }
 
 type fakeStatusReader struct {
-	result gateway.EngineResult
+	result port.EngineResult
 	err    error
 	order  *[]string
 }
 
-func (r fakeStatusReader) GetStatus(context.Context, uuid.UUID, string, string) (gateway.EngineResult, error) {
+func (r fakeStatusReader) GetStatus(context.Context, uuid.UUID, string, string) (port.EngineResult, error) {
 	if r.order != nil {
 		*r.order = append(*r.order, "status")
 	}
@@ -59,7 +59,7 @@ func TestReplayChecksEngineBeforeChangingState(t *testing.T) {
 	order := []string{}
 	target := ReplayTarget{EventID: "e-1", TenantID: "tenant-a", CompanyID: uuid.New(), SourceSystem: "pos", IdempotencyKey: "key", Status: contracts.StatusTerminalFailed, Version: 3, FencingToken: 1}
 	store := &fakeReplayStore{target: target, order: &order}
-	service, _ := NewReplayService(store, fakeStatusReader{result: gateway.EngineResult{Status: gateway.StatusPosted, EntryID: uuid.NewString()}, order: &order})
+	service, _ := NewReplayService(store, fakeStatusReader{result: port.EngineResult{Status: port.StatusPosted, EntryID: uuid.NewString()}, order: &order})
 	if err := service.Replay(context.Background(), target.TenantID, target.CompanyID, target.EventID); err != nil {
 		t.Fatal(err)
 	}
@@ -72,12 +72,12 @@ func TestReplayQueuesOnlyAfterConfirmedFailureOrNoRecord(t *testing.T) {
 	target := ReplayTarget{EventID: "e-2", TenantID: "tenant-a", CompanyID: uuid.New(), SourceSystem: "pos", IdempotencyKey: "key", Status: contracts.StatusTerminalFailed, Version: 2, FencingToken: 1}
 	for _, test := range []struct {
 		name   string
-		result gateway.EngineResult
+		result port.EngineResult
 		err    error
 	}{
-		{name: "no engine record", err: gateway.ErrStatusNotFound},
-		{name: "retryable failure confirmed", result: gateway.EngineResult{Status: gateway.StatusRetryableFailure}},
-		{name: "permanent failure needs new key", result: gateway.EngineResult{Status: gateway.StatusEngineRejected}},
+		{name: "no engine record", err: port.ErrStatusNotFound},
+		{name: "retryable failure confirmed", result: port.EngineResult{Status: port.StatusRetryableFailure}},
+		{name: "permanent failure needs new key", result: port.EngineResult{Status: port.StatusEngineRejected}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			store := &fakeReplayStore{target: target}
@@ -88,7 +88,7 @@ func TestReplayQueuesOnlyAfterConfirmedFailureOrNoRecord(t *testing.T) {
 			if !store.queued || store.posted {
 				t.Fatalf("replay queued=%v posted=%v", store.queued, store.posted)
 			}
-			wantRotate := test.result.Status == gateway.StatusEngineRejected
+			wantRotate := test.result.Status == port.StatusEngineRejected
 			if store.rotate != wantRotate {
 				t.Fatalf("replay key rotation=%v, want %v", store.rotate, wantRotate)
 			}
@@ -98,9 +98,9 @@ func TestReplayQueuesOnlyAfterConfirmedFailureOrNoRecord(t *testing.T) {
 
 func TestReplayRefusesUnknownOrInProgressEngineStatus(t *testing.T) {
 	target := ReplayTarget{EventID: "e-3", TenantID: "tenant-a", CompanyID: uuid.New(), SourceSystem: "pos", IdempotencyKey: "key", Status: contracts.StatusReconciliationRequired, Version: 4, FencingToken: 2}
-	for _, status := range []gateway.SubmissionStatus{gateway.StatusInProgress, "UNKNOWN"} {
+	for _, status := range []port.SubmissionStatus{port.StatusInProgress, "UNKNOWN"} {
 		store := &fakeReplayStore{target: target}
-		service, _ := NewReplayService(store, fakeStatusReader{result: gateway.EngineResult{Status: status}})
+		service, _ := NewReplayService(store, fakeStatusReader{result: port.EngineResult{Status: status}})
 		err := service.Replay(context.Background(), target.TenantID, target.CompanyID, target.EventID)
 		if err == nil || store.queued || store.posted {
 			t.Fatalf("status %q replay err=%v queued=%v posted=%v", status, err, store.queued, store.posted)

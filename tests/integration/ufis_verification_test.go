@@ -10,7 +10,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/osmai4603-collab/accountant_integration/internal/contracts"
 	"github.com/osmai4603-collab/accountant_integration/internal/derivation"
-	"github.com/osmai4603-collab/accountant_integration/internal/engine/gateway"
+	"github.com/osmai4603-collab/accountant_integration/internal/engine/port"
 	"github.com/osmai4603-collab/accountant_integration/internal/orchestration"
 	postgresstore "github.com/osmai4603-collab/accountant_integration/internal/persistence/postgres"
 	"github.com/osmai4603-collab/accountant_integration/internal/routing"
@@ -135,21 +135,21 @@ func insertUfisSingleRuleAndMapping(t *testing.T, ctx context.Context, fixture *
 }
 
 type failThirdDraftGateway struct {
-	delegate    gateway.EngineGateway
+	delegate    port.EngineGateway
 	submitCalls int
 	failCalls   int
 }
 
-func (g *failThirdDraftGateway) Submit(ctx context.Context, command gateway.EngineCommand) (gateway.EngineResult, error) {
+func (g *failThirdDraftGateway) Submit(ctx context.Context, command port.EngineCommand) (port.EngineResult, error) {
 	g.submitCalls++
 	if g.submitCalls == 3 {
 		g.failCalls++
-		return gateway.EngineResult{Status: gateway.StatusEngineRejected, FailureCode: "P8_TEMPORARY_PARTIAL_FAILURE"}, nil
+		return port.EngineResult{Status: port.StatusEngineRejected, FailureCode: "P8_TEMPORARY_PARTIAL_FAILURE"}, nil
 	}
 	return g.delegate.Submit(ctx, command)
 }
 
-func (g *failThirdDraftGateway) GetStatus(ctx context.Context, companyID uuid.UUID, sourceSystem, idempotencyKey string) (gateway.EngineResult, error) {
+func (g *failThirdDraftGateway) GetStatus(ctx context.Context, companyID uuid.UUID, sourceSystem, idempotencyKey string) (port.EngineResult, error) {
 	return g.delegate.GetStatus(ctx, companyID, sourceSystem, idempotencyKey)
 }
 
@@ -157,7 +157,7 @@ func (g *failThirdDraftGateway) HealthCheck(ctx context.Context) error {
 	return g.delegate.HealthCheck(ctx)
 }
 
-func buildUFISProcessor(t *testing.T, fixture *testsupport.SaleFixture, runtime *testsupport.Runtime, overrides ...gateway.EngineGateway) *orchestration.Processor {
+func buildUFISProcessor(t *testing.T, fixture *testsupport.SaleFixture, runtime *testsupport.Runtime, overrides ...port.EngineGateway) *orchestration.Processor {
 	t.Helper()
 	engine := runtime.Gateway
 	if len(overrides) > 0 && overrides[0] != nil {
@@ -202,7 +202,7 @@ func buildUFISProcessor(t *testing.T, fixture *testsupport.SaleFixture, runtime 
 		runtime.Mapper,
 		postingStore,
 		engine,
-		runtime.Gateway.(gateway.ReversalGateway),
+		runtime.Gateway.(port.ReversalGateway),
 		orchestration.UFISProcessorOptions{EngineTimeout: 2 * time.Second})
 	if err != nil {
 		t.Fatal(err)

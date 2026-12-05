@@ -11,7 +11,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/osmai4603-collab/accountant_integration/internal/contracts"
-	"github.com/osmai4603-collab/accountant_integration/internal/engine/gateway"
+	"github.com/osmai4603-collab/accountant_integration/internal/engine/port"
 	"github.com/osmai4603-collab/accountant_integration/internal/orchestration"
 )
 
@@ -124,7 +124,7 @@ func (s *PostingSetStore) Ensure(ctx context.Context, item orchestration.WorkIte
 			Scan(&storedDerived, &storedPayload, &storedMappingID, &storedMappingVersion, &storedRuleID, &storedRuleVersion, &storedReleaseID); err != nil {
 			return orchestration.UFISPostingSet{}, 0, err
 		}
-		var storedCommand gateway.EngineCommand
+		var storedCommand port.EngineCommand
 		if len(storedPayload) > 0 && string(storedPayload) != "{}" {
 			if err := json.Unmarshal(storedPayload, &storedCommand); err != nil {
 				return orchestration.UFISPostingSet{}, 0, err

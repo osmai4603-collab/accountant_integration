@@ -8,6 +8,7 @@ import (
 
 	"github.com/osmai4603-collab/accountant_engine/pkg/sdk"
 	enginepostgres "github.com/osmai4603-collab/accountant_engine/storage/postgres"
+	"github.com/osmai4603-collab/accountant_integration/internal/engine/port"
 )
 
 // Runtime owns the in-process accountant_engine resources. It creates and
@@ -20,8 +21,8 @@ type Runtime struct {
 }
 
 var (
-	_ EngineGateway   = (*Runtime)(nil)
-	_ ReversalGateway = (*Runtime)(nil)
+	_ port.EngineGateway   = (*Runtime)(nil)
+	_ port.ReversalGateway = (*Runtime)(nil)
 )
 
 // OpenRuntime initializes the engine storage adapter, builds the SDK engine,

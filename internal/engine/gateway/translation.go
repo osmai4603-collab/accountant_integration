@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/osmai4603-collab/accountant_engine/pkg/api/v1/journal"
 	"github.com/osmai4603-collab/accountant_engine/pkg/api/v1/types"
+	"github.com/osmai4603-collab/accountant_integration/internal/engine/port"
 	"github.com/shopspring/decimal"
 )
 
@@ -55,7 +56,7 @@ func entryTotals(entry journal.JournalEntry) (decimal.Decimal, string) {
 	return amount, currency
 }
 
-func validateCommand(cmd EngineCommand) error {
+func validateCommand(cmd port.EngineCommand) error {
 	if strings.TrimSpace(cmd.EventID) == "" {
 		return errors.New("gateway: event_id is required")
 	}
@@ -77,7 +78,7 @@ func validateCommand(cmd EngineCommand) error {
 	return nil
 }
 
-func buildJournalDraft(cmd EngineCommand, companyID types.CompanyID) (journal.JournalEntry, error) {
+func buildJournalDraft(cmd port.EngineCommand, companyID types.CompanyID) (journal.JournalEntry, error) {
 	postingAt := cmd.PostingAt
 	if postingAt.IsZero() {
 		postingAt = cmd.EffectiveAt

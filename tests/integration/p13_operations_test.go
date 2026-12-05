@@ -12,7 +12,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/osmai4603-collab/accountant_integration/internal/contracts"
-	"github.com/osmai4603-collab/accountant_integration/internal/engine/gateway"
+	"github.com/osmai4603-collab/accountant_integration/internal/engine/port"
 	"github.com/osmai4603-collab/accountant_integration/internal/orchestration"
 	"github.com/osmai4603-collab/accountant_integration/internal/reliability"
 	"github.com/osmai4603-collab/accountant_integration/internal/tracecontext"
@@ -20,17 +20,17 @@ import (
 )
 
 type recoverableEngine struct {
-	gateway.EngineGateway
+	port.EngineGateway
 	failed      bool
 	traceparent string
 }
 
-func (g *recoverableEngine) Submit(ctx context.Context, command gateway.EngineCommand) (gateway.EngineResult, error) {
+func (g *recoverableEngine) Submit(ctx context.Context, command port.EngineCommand) (port.EngineResult, error) {
 	g.traceparent = tracecontext.FromContext(ctx)
 	if !g.failed {
 		g.failed = true
-		return gateway.EngineResult{
-			Status: gateway.StatusRetryableFailure, FailureCode: "ENGINE_UNAVAILABLE",
+		return port.EngineResult{
+			Status: port.StatusRetryableFailure, FailureCode: "ENGINE_UNAVAILABLE",
 			FailureClass: "transient", Message: "injected engine outage",
 		}, nil
 	}

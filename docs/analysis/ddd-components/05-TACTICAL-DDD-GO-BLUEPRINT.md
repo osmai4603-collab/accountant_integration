@@ -33,14 +33,17 @@
 | `2.2` الاستيعاب | بوابة الدخول | `internal/ingestion` | `InboundPort`, `InboundMessage`, `InboxStore`, حفظ ذري + منع تكرار + `202` | `connectors`, `normalization`, `validation`, `engine/gateway` |
 | `2.4` التطبيع | التأهيل الاقتصادي | `internal/normalization` | `Normalizer` + `TransformerRegistry` بالإصدار | `connectors`, `identity`, `engine/gateway` |
 | `2.5` التحقق | التأهيل الاقتصادي | `internal/validation` | `Validator` + `Notification` (`RFC 9457` + `JSON Pointer`) | `engine/gateway`, حالة المحرك أو الدفاتر |
-| `2.6` الهوية والتوجيه والربط | التأهيل الاقتصادي | `internal/identity`, `internal/routing`, `internal/mapping` | حل `TenantContext`، `RoutingSlip`، خرائط `Effective-Dated` + تثبيت النسخة | `connectors`, `accounting_engine` |
-| `2.7` تنسيق دورة الحياة | التنسيق | `internal/orchestration` | `Worker` / `ProcessManager`، `Lease + FencingToken`، `Sequential Convoy` | `postgres` مباشرة (عبر Port)، `pkg/sdk` |
-| `2.8` بوابة المحرك | **ACL الصادر** | `internal/engine/gateway` | **الوحيدة** التي تستورد `accounting_engine/pkg/sdk` و`pkg/api/v1` و`pkg/spi` | منطق `Retry/Backoff` أو التطبيع القطاعي |
-| `2.9` الاعتمادية والاسترداد | الاعتمادية | `internal/reliability` | `Full Jitter`, `RetryBudget`, `DLQ`, `Check-Before-Replay`, `Outbox` | تعديل قيود المحرك أو حذف `DLQ` |
+| `2.6` الهوية والتوجيه والربط | التأهيل الاقتصادي | `internal/identity`, `internal/routing`, `internal/mapping` | حل `TenantContext`، `RoutingSlip`، خرائط `Effective-Dated` + تثبيت النسخة؛ يستخدم `mapping` عقد `engine/port` لإخراج أوامر الإرسال | `connectors`, `accounting_engine`, `engine/gateway` |
+| `2.7` تنسيق دورة الحياة | التنسيق | `internal/orchestration` | `Worker` / `ProcessManager`، `Lease + FencingToken`، `Sequential Convoy`؛ يستهلك واجهات `engine/port` | `postgres` مباشرة (عبر Port)، `pkg/sdk`, `engine/gateway` |
+| `2.8` بوابة المحرك | **ACL الصادر** | `internal/engine/gateway` | تنفذ واجهات `engine/port`؛ **الوحيدة** التي تستورد `accounting_engine/pkg/sdk` و`pkg/api/v1` و`pkg/spi` | منطق `Retry/Backoff` أو التطبيع القطاعي |
+| عقد منفذ الإرسال | منفذ المحرك المجرد | `internal/engine/port` | `EngineCommand`, `DraftLine`, `EngineResult`, الحالات، أخطاء المنفذ، `EngineGateway`, `ReversalGateway` | SDK المحرك، تخزين المحرك، `engine/gateway` |
+| `2.9` الاعتمادية والاسترداد | الاعتمادية | `internal/reliability` | `Full Jitter`, `RetryBudget`, `DLQ`, `Check-Before-Replay`, `Outbox` عبر عقد `engine/port` | تعديل قيود المحرك أو حذف `DLQ`, `engine/gateway` |
 | `2.10` المطابقة والأمن والتحكم | الرقابة (`Control Plane`) | `internal/reconciliation`, `internal/security` | مطابقة ثلاثية، `RBAC/SoD`, `Append-Only Audit`, `Log Redaction` | الاتصال المباشر بالمحرك لتعديل سياساته |
-| محول التخزين | البنية التحتية | `internal/persistence/postgres` | تنفيذ منافذ `InboxStore`, `LifecycleStore`, `OutboxStore`, `MappingStore` | أي منطق أعمال أو قواعد محاسبية |
+| محول التخزين | البنية التحتية | `internal/persistence/postgres` | تنفيذ منافذ `InboxStore`, `LifecycleStore`, `OutboxStore`, `MappingStore`؛ يقرأ أوامر UFIS المخزنة عبر `engine/port` | أي منطق أعمال أو قواعد محاسبية، `engine/gateway` |
 
 > **حد تحويل عقد الاستقبال:** `internal/connectors` يملك `RawInboundMessage` (بيانات الحافة وسياق التحقق)، و`internal/ingestion` يملك `InboundMessage` (المدخل الثابت بعد التحقق). التحويل بينهما مسؤولية حدود التطبيق في `cmd/api` و`cmd/worker`؛ لذلك تُمنع تبعية `internal/ingestion` على `internal/connectors`، ويبقى `connectors.AcceptFunc` عقداً عاماً في إطار الموصلات لا يعرف حفظ `Inbox`. راجع [ADR-002](../../ard/ADR-002.md).
+
+> **حد عقد إرسال المحرك:** `EngineCommand` و`DraftLine` و`EngineResult` أنواع منفذ إرسال وليست عقود أعمال أو أنواع SDK؛ تملكها `internal/engine/port` مع حالاتها وأخطائها وواجهات الإرسال والتعويض. `internal/contracts` يبقى مالكاً لعقود الأعمال والحدث الموحد فقط. تستورد حزم التطبيق المنفذ، بينما تنفذ `internal/engine/gateway` واجهاته وتحتفظ وحدها باعتماد SDK وتخزين المحرك.
 
 ---
 
@@ -156,7 +159,7 @@ import (
  "context"
 
  "github.com/osmai4603-collab/accountant_integration/internal/contracts"
- "github.com/osmai4603-collab/accountant_integration/internal/engine/gateway"
+ "github.com/osmai4603-collab/accountant_integration/internal/engine/port"
 )
 
 type LifecycleStore interface {
@@ -173,7 +176,7 @@ type Validator interface {
 }
 
 type ContextMapper interface {
- ResolveAndMap(ctx context.Context, ev contracts.EconomicEvent) (gateway.EngineCommand, error)
+ ResolveAndMap(ctx context.Context, ev contracts.EconomicEvent) (port.EngineCommand, error)
 }
 ```
 
@@ -208,11 +211,11 @@ func (p *Processor) ProcessOne(ctx context.Context, item *ClaimedEvent) error {
 
  // 3. تحديث الحالة بالنتيجة المؤكدة المصنفة فقط
  switch res.Status {
- case gateway.StatusPosted:
+ case port.StatusPosted:
   return p.transition(ctx, item, contracts.StatusPosted, res.EntryID)
- case gateway.StatusEngineRejected:
+ case port.StatusEngineRejected:
   return p.transition(ctx, item, contracts.StatusEngineRejected, res.Message)
- case gateway.StatusRetryableFailure:
+ case port.StatusRetryableFailure:
   return p.scheduleRetry(ctx, item, res.Message)
  default:
   return p.transition(ctx, item, contracts.StatusReconciliationRequired, res.Message)

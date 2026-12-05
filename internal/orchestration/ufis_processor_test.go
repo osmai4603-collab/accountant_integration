@@ -11,7 +11,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/osmai4603-collab/accountant_integration/internal/contracts"
 	"github.com/osmai4603-collab/accountant_integration/internal/derivation"
-	"github.com/osmai4603-collab/accountant_integration/internal/engine/gateway"
+	"github.com/osmai4603-collab/accountant_integration/internal/engine/port"
 	"github.com/osmai4603-collab/accountant_integration/internal/identity"
 	"github.com/osmai4603-collab/accountant_integration/internal/mapping"
 	"github.com/osmai4603-collab/accountant_integration/internal/normalization"
@@ -111,7 +111,7 @@ func (m fakeUFISMapper) MapDerivedMany(_ context.Context, tenant identity.Tenant
 		results = append(results, mapping.DerivedMappingResult{CommandKey: key, MappingID: "mapping-v1",
 			MappingVersion: "1", RuleID: decision.RuleID, RuleVersion: decision.RuleVersion,
 			KnowledgeReleaseID: decision.KnowledgeReleaseID,
-			Command: gateway.EngineCommand{EventID: event.ParentEventID, EventType: event.FinancialEventCode,
+			Command: port.EngineCommand{EventID: event.ParentEventID, EventType: event.FinancialEventCode,
 				CompanyID: tenant.CompanyID, TenantID: tenant.TenantID, LedgerID: tenant.LedgerID,
 				SourceSystem: tenant.SourceSystem, IdempotencyKey: key, EffectiveAt: event.EffectiveAt}})
 	}
@@ -120,47 +120,47 @@ func (m fakeUFISMapper) MapDerivedMany(_ context.Context, tenant identity.Tenant
 
 type fakeUFISEngine struct {
 	mu              sync.Mutex
-	submitResults   map[string][]gateway.EngineResult
-	statusResults   map[string]gateway.EngineResult
-	afterInProgress map[string]gateway.EngineResult
+	submitResults   map[string][]port.EngineResult
+	statusResults   map[string]port.EngineResult
+	afterInProgress map[string]port.EngineResult
 	submitCount     map[string]int
 	lookupCount     map[string]int
 }
 
 func newFakeUFISEngine() *fakeUFISEngine {
-	return &fakeUFISEngine{submitResults: map[string][]gateway.EngineResult{}, statusResults: map[string]gateway.EngineResult{},
-		afterInProgress: map[string]gateway.EngineResult{}, submitCount: map[string]int{}, lookupCount: map[string]int{}}
+	return &fakeUFISEngine{submitResults: map[string][]port.EngineResult{}, statusResults: map[string]port.EngineResult{},
+		afterInProgress: map[string]port.EngineResult{}, submitCount: map[string]int{}, lookupCount: map[string]int{}}
 }
-func (e *fakeUFISEngine) Submit(_ context.Context, command gateway.EngineCommand) (gateway.EngineResult, error) {
+func (e *fakeUFISEngine) Submit(_ context.Context, command port.EngineCommand) (port.EngineResult, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	key := command.IdempotencyKey
 	e.submitCount[key]++
 	results := e.submitResults[key]
 	if len(results) == 0 {
-		result := gateway.EngineResult{Status: gateway.StatusPosted, EntryID: uuid.NewString()}
+		result := port.EngineResult{Status: port.StatusPosted, EntryID: uuid.NewString()}
 		e.statusResults[key] = result
 		return result, nil
 	}
 	result := results[0]
 	e.submitResults[key] = results[1:]
-	if result.Status == gateway.StatusPosted {
+	if result.Status == port.StatusPosted {
 		e.statusResults[key] = result
 	}
-	if result.Status == gateway.StatusInProgress {
+	if result.Status == port.StatusInProgress {
 		if after, ok := e.afterInProgress[key]; ok {
 			e.statusResults[key] = after
 		}
 	}
 	return result, nil
 }
-func (e *fakeUFISEngine) GetStatus(_ context.Context, _ uuid.UUID, _ string, key string) (gateway.EngineResult, error) {
+func (e *fakeUFISEngine) GetStatus(_ context.Context, _ uuid.UUID, _ string, key string) (port.EngineResult, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.lookupCount[key]++
 	result, ok := e.statusResults[key]
 	if !ok {
-		return gateway.EngineResult{}, gateway.ErrStatusNotFound
+		return port.EngineResult{}, port.ErrStatusNotFound
 	}
 	return result, nil
 }
@@ -168,25 +168,25 @@ func (*fakeUFISEngine) HealthCheck(context.Context) error { return nil }
 
 type fakeUFISReversal struct {
 	entries       []string
-	results       map[string]gateway.EngineResult
+	results       map[string]port.EngineResult
 	errOnce       bool
 	unknownErrors int
 }
 
-func (r *fakeUFISReversal) ReverseEntry(_ context.Context, _ uuid.UUID, entryID, _ string) (gateway.EngineResult, error) {
+func (r *fakeUFISReversal) ReverseEntry(_ context.Context, _ uuid.UUID, entryID, _ string) (port.EngineResult, error) {
 	r.entries = append(r.entries, entryID)
 	if r.results == nil {
-		r.results = make(map[string]gateway.EngineResult)
+		r.results = make(map[string]port.EngineResult)
 	}
 	result, exists := r.results[entryID]
 	if !exists {
-		result = gateway.EngineResult{Status: gateway.StatusPosted, EntryID: uuid.NewString()}
+		result = port.EngineResult{Status: port.StatusPosted, EntryID: uuid.NewString()}
 		r.results[entryID] = result
 	}
 	if r.errOnce {
 		r.errOnce = false
 		r.unknownErrors++
-		return gateway.EngineResult{Status: gateway.StatusInProgress}, errors.New("reversal outcome unknown")
+		return port.EngineResult{Status: port.StatusInProgress}, errors.New("reversal outcome unknown")
 	}
 	return result, nil
 }
@@ -531,8 +531,8 @@ func TestUFISProcessorResumesUnknownEngineResultByStatusLookup(t *testing.T) {
 	plan, _ := fixture.processor.planner.Plan(context.Background(), contracts.EconomicEvent{Envelope: fixture.item.Envelope})
 	derived, _ := derivation.NewService().Derive(context.Background(), contracts.EconomicEvent{Envelope: fixture.item.Envelope}, plan)
 	key := derived.Events[0].SubIdempotencyKey + "-draft-1"
-	fixture.engine.submitResults[key] = []gateway.EngineResult{{Status: gateway.StatusInProgress}}
-	fixture.engine.afterInProgress[key] = gateway.EngineResult{Status: gateway.StatusPosted, EntryID: uuid.NewString()}
+	fixture.engine.submitResults[key] = []port.EngineResult{{Status: port.StatusInProgress}}
+	fixture.engine.afterInProgress[key] = port.EngineResult{Status: port.StatusPosted, EntryID: uuid.NewString()}
 	if err := fixture.processor.ProcessClaimed(context.Background(), fixture.item); err != nil {
 		t.Fatal(err)
 	}
@@ -561,8 +561,8 @@ func TestUFISProcessorIndependentPartialReplayDoesNotResubmitPostedMember(t *tes
 	derived, _ := derivation.NewService().Derive(context.Background(), contracts.EconomicEvent{Envelope: fixture.item.Envelope}, plan)
 	postedKey := derived.Events[0].SubIdempotencyKey + "-draft-1"
 	retryKey := derived.Events[0].SubIdempotencyKey + "-draft-2"
-	fixture.engine.submitResults[postedKey] = []gateway.EngineResult{{Status: gateway.StatusPosted, EntryID: uuid.NewString()}}
-	fixture.engine.submitResults[retryKey] = []gateway.EngineResult{{Status: gateway.StatusRetryableFailure, FailureCode: "TEMP"}, {Status: gateway.StatusPosted, EntryID: uuid.NewString()}}
+	fixture.engine.submitResults[postedKey] = []port.EngineResult{{Status: port.StatusPosted, EntryID: uuid.NewString()}}
+	fixture.engine.submitResults[retryKey] = []port.EngineResult{{Status: port.StatusRetryableFailure, FailureCode: "TEMP"}, {Status: port.StatusPosted, EntryID: uuid.NewString()}}
 	if err := fixture.processor.ProcessClaimed(context.Background(), fixture.item); err != nil {
 		t.Fatal(err)
 	}
@@ -611,8 +611,8 @@ func TestUFISProcessorCompensatesPostedMembersInAtomicGroup(t *testing.T) {
 	first := derived.Events[0].SubIdempotencyKey + "-draft-1"
 	second := derived.Events[0].SubIdempotencyKey + "-draft-2"
 	entryID := uuid.NewString()
-	fixture.engine.submitResults[first] = []gateway.EngineResult{{Status: gateway.StatusPosted, EntryID: entryID}}
-	fixture.engine.submitResults[second] = []gateway.EngineResult{{Status: gateway.StatusEngineRejected, FailureCode: "INVALID_ACCOUNT"}}
+	fixture.engine.submitResults[first] = []port.EngineResult{{Status: port.StatusPosted, EntryID: entryID}}
+	fixture.engine.submitResults[second] = []port.EngineResult{{Status: port.StatusEngineRejected, FailureCode: "INVALID_ACCOUNT"}}
 	if err := fixture.processor.ProcessClaimed(context.Background(), fixture.item); err != nil {
 		t.Fatal(err)
 	}
@@ -635,8 +635,8 @@ func TestUFISProcessorResumesUnknownCompensationIdempotently(t *testing.T) {
 	first := derived.Events[0].SubIdempotencyKey + "-draft-1"
 	second := derived.Events[0].SubIdempotencyKey + "-draft-2"
 	entryID := uuid.NewString()
-	fixture.engine.submitResults[first] = []gateway.EngineResult{{Status: gateway.StatusPosted, EntryID: entryID}}
-	fixture.engine.submitResults[second] = []gateway.EngineResult{{Status: gateway.StatusEngineRejected, FailureCode: "INVALID_ACCOUNT"}}
+	fixture.engine.submitResults[first] = []port.EngineResult{{Status: port.StatusPosted, EntryID: entryID}}
+	fixture.engine.submitResults[second] = []port.EngineResult{{Status: port.StatusEngineRejected, FailureCode: "INVALID_ACCOUNT"}}
 	fixture.reversal.errOnce = true
 	if err := fixture.processor.ProcessClaimed(context.Background(), fixture.item); err != nil {
 		t.Fatal(err)
@@ -681,7 +681,7 @@ func TestUFISProcessorAllNotApplicableHasNoEngineSideEffects(t *testing.T) {
 func TestUFISProcessorTerminatesAfterRetryAttemptsExhausted(t *testing.T) {
 	fixture := newUFISFixture(t, []contracts.PostingPolicy{contracts.PostingPolicyIndependent}, nil, 1, false)
 	key := fixture.singleCommandKey(t)
-	fixture.engine.submitResults[key] = []gateway.EngineResult{{Status: gateway.StatusRetryableFailure, FailureCode: "TEMP"}}
+	fixture.engine.submitResults[key] = []port.EngineResult{{Status: port.StatusRetryableFailure, FailureCode: "TEMP"}}
 	fixture.item.RetryAttempt = fixture.processor.retryPolicy.MaxAttempts - 1
 
 	if err := fixture.processor.ProcessClaimed(context.Background(), fixture.item); err != nil {
@@ -701,7 +701,7 @@ func TestUFISProcessorTerminatesAfterRetryAttemptsExhausted(t *testing.T) {
 func TestUFISProcessorTerminatesAfterRetryBudgetExhausted(t *testing.T) {
 	fixture := newUFISFixture(t, []contracts.PostingPolicy{contracts.PostingPolicyIndependent}, nil, 1, false)
 	key := fixture.singleCommandKey(t)
-	fixture.engine.submitResults[key] = []gateway.EngineResult{{Status: gateway.StatusRetryableFailure, FailureCode: "TEMP"}}
+	fixture.engine.submitResults[key] = []port.EngineResult{{Status: port.StatusRetryableFailure, FailureCode: "TEMP"}}
 	budget, err := reliability.NewRetryBudget(1, time.Hour)
 	if err != nil {
 		t.Fatal(err)
@@ -730,7 +730,7 @@ func TestUFISProcessorCircuitBreakerBlocksSubmissionAndSchedulesRetry(t *testing
 		t.Fatal(err)
 	}
 	fixture.processor.circuit = breaker
-	fixture.engine.submitResults[key] = []gateway.EngineResult{{Status: gateway.StatusRetryableFailure, FailureCode: "TEMP"}}
+	fixture.engine.submitResults[key] = []port.EngineResult{{Status: port.StatusRetryableFailure, FailureCode: "TEMP"}}
 
 	if err := fixture.processor.ProcessClaimed(context.Background(), fixture.item); err != nil {
 		t.Fatal(err)
@@ -761,8 +761,8 @@ func TestUFISProcessorAtomicGroupCompensatesAfterRetryExhaustion(t *testing.T) {
 	fixture := newUFISFixture(t, []contracts.PostingPolicy{contracts.PostingPolicyAtomic}, nil, 2, false)
 	keys := fixture.commandKeys(t, 2)
 	entryID := uuid.NewString()
-	fixture.engine.submitResults[keys[0]] = []gateway.EngineResult{{Status: gateway.StatusPosted, EntryID: entryID}}
-	fixture.engine.submitResults[keys[1]] = []gateway.EngineResult{{Status: gateway.StatusRetryableFailure, FailureCode: "TEMP"}}
+	fixture.engine.submitResults[keys[0]] = []port.EngineResult{{Status: port.StatusPosted, EntryID: entryID}}
+	fixture.engine.submitResults[keys[1]] = []port.EngineResult{{Status: port.StatusRetryableFailure, FailureCode: "TEMP"}}
 	fixture.item.RetryAttempt = fixture.processor.retryPolicy.MaxAttempts - 1
 
 	if err := fixture.processor.ProcessClaimed(context.Background(), fixture.item); err != nil {
@@ -783,8 +783,8 @@ func TestUFISProcessorAtomicGroupCompensatesAfterRetryExhaustion(t *testing.T) {
 func TestUFISProcessorIndependentGroupFinishesAfterRetryExhaustion(t *testing.T) {
 	fixture := newUFISFixture(t, []contracts.PostingPolicy{contracts.PostingPolicyIndependent}, nil, 2, false)
 	keys := fixture.commandKeys(t, 2)
-	fixture.engine.submitResults[keys[0]] = []gateway.EngineResult{{Status: gateway.StatusRetryableFailure, FailureCode: "TEMP"}}
-	fixture.engine.submitResults[keys[1]] = []gateway.EngineResult{{Status: gateway.StatusPosted, EntryID: uuid.NewString()}}
+	fixture.engine.submitResults[keys[0]] = []port.EngineResult{{Status: port.StatusRetryableFailure, FailureCode: "TEMP"}}
+	fixture.engine.submitResults[keys[1]] = []port.EngineResult{{Status: port.StatusPosted, EntryID: uuid.NewString()}}
 	fixture.item.RetryAttempt = fixture.processor.retryPolicy.MaxAttempts - 1
 
 	if err := fixture.processor.ProcessClaimed(context.Background(), fixture.item); err != nil {
@@ -877,7 +877,7 @@ func TestUFISProcessorStatusLookupUnknownKeepsHalfOpenProbe(t *testing.T) {
 	if !breaker.Allow() {
 		t.Fatal("half-open probe was not admitted")
 	}
-	fixture.engine.statusResults[key] = gateway.EngineResult{Status: gateway.StatusInProgress}
+	fixture.engine.statusResults[key] = port.EngineResult{Status: port.StatusInProgress}
 
 	if err := fixture.processor.ProcessClaimed(context.Background(), fixture.item); err != nil {
 		t.Fatal(err)
@@ -935,4 +935,4 @@ func (f *ufisFixture) engineSubmitTotal() int {
 	return total
 }
 
-var _ gateway.ReversalGateway = (*fakeUFISReversal)(nil)
+var _ port.ReversalGateway = (*fakeUFISReversal)(nil)

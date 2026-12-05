@@ -14,6 +14,7 @@ import (
 	publicevents "github.com/osmai4603-collab/accountant_engine/pkg/spi/events"
 	"github.com/osmai4603-collab/accountant_engine/storage/memory"
 	"github.com/osmai4603-collab/accountant_integration/internal/engine/gateway"
+	"github.com/osmai4603-collab/accountant_integration/internal/engine/port"
 	"github.com/shopspring/decimal"
 )
 
@@ -54,13 +55,13 @@ func TestEngineGatewaySubmitContractTranslatesCommands(t *testing.T) {
 	}
 
 	effectiveAt := time.Date(2026, 6, 15, 12, 0, 0, 0, time.UTC)
-	command := gateway.EngineCommand{
+	command := port.EngineCommand{
 		EventID: "event-1", EventType: "commerce.sale.completed", ActorID: "contract",
 		TenantID: "tenant-a", CompanyID: companyID, LedgerID: "primary", JournalID: uuid.New(),
 		SourceSystem: "pos", CorrelationID: "corr-1", IdempotencyKey: "idem-1",
 		EffectiveAt: effectiveAt, TransactionCurrency: "SAR", ExchangeRate: decimal.NewFromInt(1),
 		FunctionalCurrency: "SAR",
-		Lines: []gateway.DraftLine{
+		Lines: []port.DraftLine{
 			{AccountID: uuid.New(), TransactionAmount: decimal.NewFromInt(100), TransactionCurrency: "SAR",
 				ExchangeRate: decimal.NewFromInt(1), FunctionalCurrency: "SAR", FunctionalDebit: decimal.NewFromInt(100)},
 			{AccountID: uuid.New(), TransactionAmount: decimal.NewFromInt(100), TransactionCurrency: "SAR",
@@ -71,7 +72,7 @@ func TestEngineGatewaySubmitContractTranslatesCommands(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Submit: %v", err)
 	}
-	if result.Status != gateway.StatusPosted || result.EntryID != uuid.UUID(entry.ID).String() ||
+	if result.Status != port.StatusPosted || result.EntryID != uuid.UUID(entry.ID).String() ||
 		result.EntryNumber != entry.EntryNumber || !result.Amount.Equal(decimal.NewFromInt(100)) || result.Currency != "SAR" {
 		t.Fatalf("Submit result = %+v; want POSTED entry with 100 SAR", result)
 	}
@@ -104,10 +105,10 @@ func TestEngineGatewayRejectsInvalidCommandsBeforeCallingEngine(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewSDKGateway: %v", err)
 	}
-	result, err := gw.Submit(context.Background(), gateway.EngineCommand{
+	result, err := gw.Submit(context.Background(), port.EngineCommand{
 		EventID: "event-1", EventType: "commerce.sale.completed", ActorID: "contract", CompanyID: uuid.New(),
 	})
-	if err == nil || result.Status != gateway.StatusEngineRejected || result.FailureClass != "validation" {
+	if err == nil || result.Status != port.StatusEngineRejected || result.FailureClass != "validation" {
 		t.Fatalf("invalid Submit result = %+v err = %v; want ENGINE_REJECTED validation error", result, err)
 	}
 	if len(events.received) != 0 {
@@ -127,7 +128,7 @@ func TestEngineGatewayGetStatusContractReflectsIdempotencyStore(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewSDKGateway: %v", err)
 	}
-	if _, err := gw.GetStatus(ctx, companyID, sourceSystem, idempotencyKey); !errors.Is(err, gateway.ErrStatusNotFound) {
+	if _, err := gw.GetStatus(ctx, companyID, sourceSystem, idempotencyKey); !errors.Is(err, port.ErrStatusNotFound) {
 		t.Fatalf("unknown GetStatus error = %v; want ErrStatusNotFound", err)
 	}
 
@@ -149,7 +150,7 @@ func TestEngineGatewayGetStatusContractReflectsIdempotencyStore(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetStatus: %v", err)
 	}
-	if result.Status != gateway.StatusPosted || result.EntryID != uuid.UUID(entry.ID).String() ||
+	if result.Status != port.StatusPosted || result.EntryID != uuid.UUID(entry.ID).String() ||
 		result.EntryNumber != entry.EntryNumber || !result.Amount.Equal(decimal.NewFromInt(100)) || result.Currency != "SAR" {
 		t.Fatalf("GetStatus result = %+v; want POSTED entry with 100 SAR", result)
 	}

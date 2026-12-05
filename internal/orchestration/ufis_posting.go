@@ -9,7 +9,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/osmai4603-collab/accountant_integration/internal/contracts"
-	"github.com/osmai4603-collab/accountant_integration/internal/engine/gateway"
+	"github.com/osmai4603-collab/accountant_integration/internal/engine/port"
 )
 
 func (p *UFISProcessor) processMember(ctx context.Context, item *WorkItem, set *UFISPostingSet, member *UFISPostingMember, command ufisCommand) error {
@@ -27,13 +27,13 @@ func (p *UFISProcessor) processMember(ctx context.Context, item *WorkItem, set *
 		lookupCtx, cancel := context.WithTimeout(ctx, p.engineWait)
 		result, lookupErr := p.engine.GetStatus(lookupCtx, command.result.Command.CompanyID, command.result.Command.SourceSystem, command.result.Command.IdempotencyKey)
 		cancel()
-		if lookupErr == nil && result.Status != gateway.StatusInProgress {
+		if lookupErr == nil && result.Status != port.StatusInProgress {
 			return p.applyCommandResult(ctx, item, set, member, command, "STATUS_LOOKUP", result, nil)
 		}
-		if lookupErr != nil && !errors.Is(lookupErr, gateway.ErrStatusNotFound) {
+		if lookupErr != nil && !errors.Is(lookupErr, port.ErrStatusNotFound) {
 			return p.persistUnknown(ctx, item, set, member, command, "STATUS_LOOKUP", result, lookupErr)
 		}
-		if lookupErr == nil && result.Status == gateway.StatusInProgress {
+		if lookupErr == nil && result.Status == port.StatusInProgress {
 			return p.persistUnknown(ctx, item, set, member, command, "STATUS_LOOKUP", result, errors.New("engine command is still in progress"))
 		}
 		// A durable not-found response is safe to retry with the identical engine key.
@@ -45,10 +45,10 @@ func (p *UFISProcessor) processMember(ctx context.Context, item *WorkItem, set *
 		submitCtx, cancel := context.WithTimeout(ctx, p.engineWait)
 		result, submitErr := p.engine.Submit(submitCtx, command.result.Command)
 		cancel()
-		if result.Status == gateway.StatusPosted {
+		if result.Status == port.StatusPosted {
 			return p.applyCommandResult(ctx, item, set, member, command, "SUBMIT", result, submitErr)
 		}
-		if submitErr != nil || result.Status == gateway.StatusInProgress || result.Status == "" {
+		if submitErr != nil || result.Status == port.StatusInProgress || result.Status == "" {
 			p.circuit.ReleaseProbe()
 			cause := submitErr
 			if cause == nil {
@@ -79,11 +79,11 @@ func (p *UFISProcessor) scheduleCircuitRetry(ctx context.Context, item *WorkItem
 		member.Status = "PENDING"
 		return nil
 	}
-	return p.failRetryAttempt(ctx, item, set, member, command, "SUBMIT", code, gateway.EngineResult{})
+	return p.failRetryAttempt(ctx, item, set, member, command, "SUBMIT", code, port.EngineResult{})
 }
 
 func (p *UFISProcessor) failRetryAttempt(ctx context.Context, item *WorkItem, set *UFISPostingSet, member *UFISPostingMember,
-	command ufisCommand, operation, code string, result gateway.EngineResult) error {
+	command ufisCommand, operation, code string, result port.EngineResult) error {
 	attempt := p.attempt(command, operation, code, result, item)
 	if err := p.apply(ctx, item, set, UFISPostingMutation{CommandKey: member.CommandKey, MemberFrom: member.Status,
 		MemberTo: "FAILED", SetTo: "SUBMITTING", FailureCode: code, Attempt: attempt}); err != nil {
@@ -94,7 +94,7 @@ func (p *UFISProcessor) failRetryAttempt(ctx context.Context, item *WorkItem, se
 }
 
 func (p *UFISProcessor) persistUnknown(ctx context.Context, item *WorkItem, set *UFISPostingSet, member *UFISPostingMember,
-	command ufisCommand, operation string, result gateway.EngineResult, cause error) error {
+	command ufisCommand, operation string, result port.EngineResult, cause error) error {
 	from := member.Status
 	if from == "SUBMITTED" {
 		mutation := UFISPostingMutation{CommandKey: member.CommandKey, MemberFrom: from, MemberTo: "RECONCILIATION_REQUIRED",
@@ -116,9 +116,9 @@ func (p *UFISProcessor) persistUnknown(ctx context.Context, item *WorkItem, set 
 }
 
 func (p *UFISProcessor) applyCommandResult(ctx context.Context, item *WorkItem, set *UFISPostingSet, member *UFISPostingMember,
-	command ufisCommand, operation string, result gateway.EngineResult, submitErr error) error {
+	command ufisCommand, operation string, result port.EngineResult, submitErr error) error {
 	from := member.Status
-	if result.Status == gateway.StatusPosted {
+	if result.Status == port.StatusPosted {
 		if operation == "SUBMIT" {
 			p.circuit.RecordSuccess()
 		}
@@ -133,7 +133,7 @@ func (p *UFISProcessor) applyCommandResult(ctx context.Context, item *WorkItem, 
 		member.Status, member.EngineEntryID = "POSTED", result.EntryID
 		return nil
 	}
-	if result.Status == gateway.StatusRetryableFailure {
+	if result.Status == port.StatusRetryableFailure {
 		if operation == "SUBMIT" {
 			p.circuit.RecordFailure()
 		}
@@ -161,7 +161,7 @@ func (p *UFISProcessor) applyCommandResult(ctx context.Context, item *WorkItem, 
 		member.Status = "PENDING"
 		return nil
 	}
-	if result.Status == gateway.StatusEngineRejected {
+	if result.Status == port.StatusEngineRejected {
 		if operation == "SUBMIT" {
 			p.circuit.RecordSuccess()
 		}
@@ -208,7 +208,7 @@ func (p *UFISProcessor) compensateSet(ctx context.Context, item *WorkItem, set *
 			continue
 		}
 		result, reverseErr := p.reversal.ReverseEntry(ctx, companyID, member.EngineEntryID, "ADQ-07 atomic posting-set compensation")
-		if reverseErr != nil || result.Status != gateway.StatusPosted {
+		if reverseErr != nil || result.Status != port.StatusPosted {
 			attempt := UFISPostingAttempt{ID: uuid.New(), DerivedEventID: &member.DerivedEventID, Operation: "COMPENSATE",
 				IdempotencyKey: fmt.Sprintf("%s:compensate:%d", member.CommandKey, item.AttemptCount), EngineEntryID: result.EntryID,
 				ResultStatus: "RECONCILIATION_REQUIRED", FailureCode: "COMPENSATION_RESULT_UNKNOWN", OccurredAt: time.Now().UTC()}
@@ -254,7 +254,7 @@ func (p *UFISProcessor) apply(ctx context.Context, item *WorkItem, set *UFISPost
 	return nil
 }
 
-func (p *UFISProcessor) attempt(command ufisCommand, operation, status string, result gateway.EngineResult, item *WorkItem) *UFISPostingAttempt {
+func (p *UFISProcessor) attempt(command ufisCommand, operation, status string, result port.EngineResult, item *WorkItem) *UFISPostingAttempt {
 	suffix := fmt.Sprintf("%s:%d:%d", strings.ToLower(operation), item.RetryAttempt, item.AttemptCount)
 	return &UFISPostingAttempt{ID: uuid.New(), DerivedEventID: &command.derivedID, Operation: operation,
 		IdempotencyKey: command.result.Command.IdempotencyKey + ":" + suffix, EngineEntryID: result.EntryID,

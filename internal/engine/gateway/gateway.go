@@ -3,8 +3,9 @@
 // its public API/SPI packages, and its storage/postgres adapter (§15.1). It
 // acts as an Anti-Corruption Layer (ACL) and owns the complete in-process
 // engine runtime: the engine storage adapter, the sdk.Engine, and their
-// lifecycle. Production entrypoints such as cmd/worker must depend only on the
-// EngineGateway and ReversalGateway ports exposed here.
+// lifecycle. Application services depend on the port.EngineGateway and
+// port.ReversalGateway interfaces defined in internal/engine/port; composition
+// roots may import this package to construct the adapter.
 //
 // Test-only fixtures may construct sdk.Engine directly to exercise the real
 // engine against PostgreSQL (for example cmd/api/p2_e2e_integration_test.go
@@ -19,7 +20,6 @@ import (
 	"hash/fnv"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/osmai4603-collab/accountant_engine/pkg/api/v1/events"
@@ -27,70 +27,8 @@ import (
 	"github.com/osmai4603-collab/accountant_engine/pkg/sdk"
 	publicapplication "github.com/osmai4603-collab/accountant_engine/pkg/spi/application"
 	publicevents "github.com/osmai4603-collab/accountant_engine/pkg/spi/events"
-	"github.com/shopspring/decimal"
+	"github.com/osmai4603-collab/accountant_integration/internal/engine/port"
 )
-
-// SubmissionStatus normalizes the engine's outcome for the orchestration layer.
-type SubmissionStatus string
-
-const (
-	StatusPosted           SubmissionStatus = "POSTED"
-	StatusInProgress       SubmissionStatus = "IN_PROGRESS"
-	StatusRetryableFailure SubmissionStatus = "RETRYABLE_FAILURE"
-	StatusEngineRejected   SubmissionStatus = "ENGINE_REJECTED"
-)
-
-// DraftLine represents one balanced journal line produced by integration mapping.
-type DraftLine struct {
-	AccountID           uuid.UUID
-	PartnerID           *uuid.UUID
-	CostCenterID        *uuid.UUID
-	ProjectID           *uuid.UUID
-	SegmentID           *uuid.UUID
-	BusinessUnitID      *uuid.UUID
-	TransactionAmount   decimal.Decimal
-	TransactionCurrency string
-	ExchangeRate        decimal.Decimal
-	FunctionalCurrency  string
-	FunctionalDebit     decimal.Decimal
-	FunctionalCredit    decimal.Decimal
-}
-
-// EngineCommand is the ACL input submitted to EngineGateway.
-// It uses the JournalDraft path so dimensions and FX rates are preserved.
-type EngineCommand struct {
-	EventID             string
-	EventType           string
-	ActorID             string
-	TenantID            string
-	CompanyID           uuid.UUID
-	LedgerID            string
-	JournalID           uuid.UUID
-	SourceSystem        string
-	CorrelationID       string
-	IdempotencyKey      string
-	EffectiveAt         time.Time
-	PostingAt           time.Time
-	Description         string
-	TransactionCurrency string
-	ExchangeRate        decimal.Decimal
-	ExchangeRateSource  string
-	RateTimestamp       time.Time
-	FunctionalCurrency  string
-	Lines               []DraftLine
-}
-
-// EngineResult is the normalized response returned by EngineGateway.
-type EngineResult struct {
-	Status       SubmissionStatus
-	EntryID      string
-	EntryNumber  string
-	Amount       decimal.Decimal
-	Currency     string
-	FailureClass string
-	FailureCode  string
-	Message      string
-}
 
 // HealthChecker is an optional port (e.g. storage/postgres Adapter.Ping) used
 // because sdk.Engine intentionally does not expose Health/Ping.
@@ -98,20 +36,7 @@ type HealthChecker interface {
 	Ping(ctx context.Context) error
 }
 
-// EngineGateway defines the stable internal boundary to accountant_engine.
-type EngineGateway interface {
-	Submit(ctx context.Context, cmd EngineCommand) (EngineResult, error)
-	GetStatus(ctx context.Context, companyID uuid.UUID, sourceSystem, idempotencyKey string) (EngineResult, error)
-	HealthCheck(ctx context.Context) error
-}
-
-// ReversalGateway is an optional capability for compensation flows. Keeping
-// it separate preserves existing P2/P4 gateway fakes and integrations.
-type ReversalGateway interface {
-	ReverseEntry(ctx context.Context, companyID uuid.UUID, entryID, reason string) (EngineResult, error)
-}
-
-// SDKGateway implements EngineGateway using an in-process sdk.Engine instance.
+// SDKGateway implements port.EngineGateway using an in-process sdk.Engine instance.
 type SDKGateway struct {
 	engine          sdk.Engine
 	idemStore       publicevents.IdempotencyStore
@@ -131,9 +56,9 @@ func NewSDKGateway(engine sdk.Engine, idemStore publicevents.IdempotencyStore, h
 	}, nil
 }
 
-// Submit translates EngineCommand into an AccountingEvent with a ready
+// Submit translates port.EngineCommand into an AccountingEvent with a ready
 // JournalDraft and submits it to Engine.Events().ProcessEvent.
-func (g *SDKGateway) Submit(ctx context.Context, cmd EngineCommand) (EngineResult, error) {
+func (g *SDKGateway) Submit(ctx context.Context, cmd port.EngineCommand) (port.EngineResult, error) {
 	lockKey := strings.Join([]string{cmd.CompanyID.String(), strings.TrimSpace(cmd.LedgerID),
 		strings.TrimSpace(cmd.SourceSystem), strings.TrimSpace(cmd.IdempotencyKey)}, "\x00")
 	hash := fnv.New32a()
@@ -143,8 +68,8 @@ func (g *SDKGateway) Submit(ctx context.Context, cmd EngineCommand) (EngineResul
 	defer lock.Unlock()
 
 	if err := validateCommand(cmd); err != nil {
-		return EngineResult{
-			Status:       StatusEngineRejected,
+		return port.EngineResult{
+			Status:       port.StatusEngineRejected,
 			FailureClass: "validation",
 			Message:      err.Error(),
 		}, err
@@ -160,8 +85,8 @@ func (g *SDKGateway) Submit(ctx context.Context, cmd EngineCommand) (EngineResul
 
 	draft, err := buildJournalDraft(cmd, companyID)
 	if err != nil {
-		return EngineResult{
-			Status:       StatusEngineRejected,
+		return port.EngineResult{
+			Status:       port.StatusEngineRejected,
 			FailureClass: "validation",
 			Message:      err.Error(),
 		}, err
@@ -183,8 +108,8 @@ func (g *SDKGateway) Submit(ctx context.Context, cmd EngineCommand) (EngineResul
 		return classifyEngineError(err), err
 	}
 
-	return EngineResult{
-		Status:      StatusPosted,
+	return port.EngineResult{
+		Status:      port.StatusPosted,
 		EntryID:     uuid.UUID(entry.ID).String(),
 		EntryNumber: entry.EntryNumber,
 		Amount:      postedEntryAmount(entry),
@@ -196,35 +121,35 @@ func (g *SDKGateway) Submit(ctx context.Context, cmd EngineCommand) (EngineResul
 // accept a caller idempotency key, so an ambiguous/error result is resolved by
 // reading the original and its ReversedByID before returning. Engine-level
 // uniqueness prevents a second reversal of the same original.
-func (g *SDKGateway) ReverseEntry(ctx context.Context, companyID uuid.UUID, entryID, reason string) (EngineResult, error) {
+func (g *SDKGateway) ReverseEntry(ctx context.Context, companyID uuid.UUID, entryID, reason string) (port.EngineResult, error) {
 	if g == nil || g.engine == nil || companyID == uuid.Nil || strings.TrimSpace(entryID) == "" || strings.TrimSpace(reason) == "" {
-		return EngineResult{Status: StatusEngineRejected, FailureClass: "validation", Message: "company, entry, and reason are required"}, errors.New("gateway: invalid reversal request")
+		return port.EngineResult{Status: port.StatusEngineRejected, FailureClass: "validation", Message: "company, entry, and reason are required"}, errors.New("gateway: invalid reversal request")
 	}
 	originalID, err := uuid.Parse(entryID)
 	if err != nil {
-		return EngineResult{Status: StatusEngineRejected, FailureClass: "validation", Message: "entry id is invalid"}, err
+		return port.EngineResult{Status: port.StatusEngineRejected, FailureClass: "validation", Message: "entry id is invalid"}, err
 	}
 	reversed, reverseErr := g.engine.Ledger().ReverseEntry(ctx, types.CompanyID(companyID), types.JournalEntryID(originalID), reason)
 	if reverseErr == nil {
-		return EngineResult{Status: StatusPosted, EntryID: reversed.ID.String()}, nil
+		return port.EngineResult{Status: port.StatusPosted, EntryID: reversed.ID.String()}, nil
 	}
 	original, getErr := g.engine.Ledger().GetEntry(ctx, types.CompanyID(companyID), types.JournalEntryID(originalID))
 	if getErr != nil {
-		return EngineResult{Status: StatusInProgress, FailureClass: "reconciliation", Message: "reversal outcome is unknown"}, errors.Join(reverseErr, getErr)
+		return port.EngineResult{Status: port.StatusInProgress, FailureClass: "reconciliation", Message: "reversal outcome is unknown"}, errors.Join(reverseErr, getErr)
 	}
 	if original.ReversedByID == nil {
-		return EngineResult{Status: StatusEngineRejected, FailureClass: "engine", Message: "original entry was not reversed"}, reverseErr
+		return port.EngineResult{Status: port.StatusEngineRejected, FailureClass: "engine", Message: "original entry was not reversed"}, reverseErr
 	}
 	reversal, getErr := g.engine.Ledger().GetEntry(ctx, types.CompanyID(companyID), *original.ReversedByID)
 	if getErr != nil {
-		return EngineResult{Status: StatusInProgress, FailureClass: "reconciliation", Message: "reversal exists but could not be loaded"}, getErr
+		return port.EngineResult{Status: port.StatusInProgress, FailureClass: "reconciliation", Message: "reversal exists but could not be loaded"}, getErr
 	}
-	return EngineResult{Status: StatusPosted, EntryID: reversal.ID.String()}, nil
+	return port.EngineResult{Status: port.StatusPosted, EntryID: reversal.ID.String()}, nil
 }
 
 // GetStatus queries the engine's durable idempotency store because sdk.Engine
 // does not expose a public GetStatus method.
-func (g *SDKGateway) GetStatus(ctx context.Context, companyID uuid.UUID, sourceSystem, idempotencyKey string) (EngineResult, error) {
+func (g *SDKGateway) GetStatus(ctx context.Context, companyID uuid.UUID, sourceSystem, idempotencyKey string) (port.EngineResult, error) {
 	return lookupStatus(ctx, g.idemStore, companyID, sourceSystem, idempotencyKey)
 }
 
@@ -247,19 +172,19 @@ func NewStatusReader(store publicevents.IdempotencyStore) (*StatusReader, error)
 	return &StatusReader{idemStore: store}, nil
 }
 
-func (r *StatusReader) GetStatus(ctx context.Context, companyID uuid.UUID, sourceSystem, idempotencyKey string) (EngineResult, error) {
+func (r *StatusReader) GetStatus(ctx context.Context, companyID uuid.UUID, sourceSystem, idempotencyKey string) (port.EngineResult, error) {
 	if r == nil {
-		return EngineResult{}, errors.New("gateway: status reader is not configured")
+		return port.EngineResult{}, errors.New("gateway: status reader is not configured")
 	}
 	return lookupStatus(ctx, r.idemStore, companyID, sourceSystem, idempotencyKey)
 }
 
-func lookupStatus(ctx context.Context, idemStore publicevents.IdempotencyStore, companyID uuid.UUID, sourceSystem, idempotencyKey string) (EngineResult, error) {
+func lookupStatus(ctx context.Context, idemStore publicevents.IdempotencyStore, companyID uuid.UUID, sourceSystem, idempotencyKey string) (port.EngineResult, error) {
 	if idemStore == nil {
-		return EngineResult{}, errors.New("gateway: idempotency store is not configured for status lookup")
+		return port.EngineResult{}, errors.New("gateway: idempotency store is not configured for status lookup")
 	}
 	if companyID == uuid.Nil || strings.TrimSpace(idempotencyKey) == "" {
-		return EngineResult{}, errors.New("gateway: companyID and idempotencyKey are required")
+		return port.EngineResult{}, errors.New("gateway: companyID and idempotencyKey are required")
 	}
 
 	var (
@@ -275,38 +200,38 @@ func lookupStatus(ctx context.Context, idemStore publicevents.IdempotencyStore, 
 	}
 	if err != nil {
 		if errors.Is(err, publicevents.ErrRecordNotFound) {
-			return EngineResult{}, fmt.Errorf("%w: %v", ErrStatusNotFound, err)
+			return port.EngineResult{}, fmt.Errorf("%w: %v", port.ErrStatusNotFound, err)
 		}
-		return EngineResult{}, fmt.Errorf("gateway: lookup ingestion status: %w", err)
+		return port.EngineResult{}, fmt.Errorf("gateway: lookup ingestion status: %w", err)
 	}
 	if !ok {
-		return EngineResult{}, ErrStatusNotFound
+		return port.EngineResult{}, port.ErrStatusNotFound
 	}
 
 	switch publicevents.NormalizeStatus(rec.Status) {
 	case publicevents.StatusCompleted:
-		return EngineResult{
-			Status:      StatusPosted,
+		return port.EngineResult{
+			Status:      port.StatusPosted,
 			EntryID:     rec.EntryID.String(),
 			EntryNumber: rec.Entry.EntryNumber,
 			Amount:      postedEntryAmount(rec.Entry),
 			Currency:    postedEntryCurrency(rec.Entry),
 		}, nil
 	case publicevents.StatusStarted:
-		return EngineResult{Status: StatusInProgress}, nil
+		return port.EngineResult{Status: port.StatusInProgress}, nil
 	case publicevents.StatusRetryableFailure:
-		return EngineResult{
-			Status:       StatusRetryableFailure,
+		return port.EngineResult{
+			Status:       port.StatusRetryableFailure,
 			FailureClass: rec.FailureClass,
 			Message:      rec.FailureReason,
 		}, nil
 	case publicevents.StatusTerminalFailure:
-		return EngineResult{
-			Status:       StatusEngineRejected,
+		return port.EngineResult{
+			Status:       port.StatusEngineRejected,
 			FailureClass: rec.FailureClass,
 			Message:      rec.FailureReason,
 		}, nil
 	default:
-		return EngineResult{}, fmt.Errorf("gateway: unknown ingestion status %q", rec.Status)
+		return port.EngineResult{}, fmt.Errorf("gateway: unknown ingestion status %q", rec.Status)
 	}
 }

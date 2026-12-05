@@ -11,7 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/osmai4603-collab/accountant_integration/internal/contracts"
-	"github.com/osmai4603-collab/accountant_integration/internal/engine/gateway"
+	"github.com/osmai4603-collab/accountant_integration/internal/engine/port"
 	"github.com/osmai4603-collab/accountant_integration/internal/orchestration"
 )
 
@@ -293,7 +293,7 @@ func (s *LifecycleStore) recordSubmission(ctx context.Context, tx pgx.Tx, transi
 		if result.FailureClass != "" {
 			failureClass = result.FailureClass
 		}
-		if result.Status == gateway.StatusPosted && result.Amount.IsPositive() && result.Currency != "" {
+		if result.Status == port.StatusPosted && result.Amount.IsPositive() && result.Currency != "" {
 			engineAmount := result.Amount.String()
 			amount = &engineAmount
 			currency = result.Currency

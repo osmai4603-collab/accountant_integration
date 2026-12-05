@@ -10,7 +10,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/osmai4603-collab/accountant_integration/internal/contracts"
-	"github.com/osmai4603-collab/accountant_integration/internal/engine/gateway"
+	"github.com/osmai4603-collab/accountant_integration/internal/engine/port"
 	"github.com/osmai4603-collab/accountant_integration/internal/orchestration"
 	postgresstore "github.com/osmai4603-collab/accountant_integration/internal/persistence/postgres"
 	"github.com/osmai4603-collab/accountant_integration/internal/reconciliation"
@@ -23,33 +23,33 @@ import (
 
 type retryableFailureGateway struct{ calls int }
 
-func (g *retryableFailureGateway) Submit(context.Context, gateway.EngineCommand) (gateway.EngineResult, error) {
+func (g *retryableFailureGateway) Submit(context.Context, port.EngineCommand) (port.EngineResult, error) {
 	g.calls++
-	return gateway.EngineResult{Status: gateway.StatusRetryableFailure, FailureCode: "ENGINE_TEMPORARY", FailureClass: "transient", Message: "temporary outage"}, nil
+	return port.EngineResult{Status: port.StatusRetryableFailure, FailureCode: "ENGINE_TEMPORARY", FailureClass: "transient", Message: "temporary outage"}, nil
 }
-func (g *retryableFailureGateway) GetStatus(context.Context, uuid.UUID, string, string) (gateway.EngineResult, error) {
-	return gateway.EngineResult{Status: gateway.StatusRetryableFailure, FailureCode: "ENGINE_TEMPORARY", FailureClass: "transient"}, nil
+func (g *retryableFailureGateway) GetStatus(context.Context, uuid.UUID, string, string) (port.EngineResult, error) {
+	return port.EngineResult{Status: port.StatusRetryableFailure, FailureCode: "ENGINE_TEMPORARY", FailureClass: "transient"}, nil
 }
 func (*retryableFailureGateway) HealthCheck(context.Context) error { return nil }
 
 type rejectedGateway struct{ calls int }
 
-func (g *rejectedGateway) Submit(context.Context, gateway.EngineCommand) (gateway.EngineResult, error) {
+func (g *rejectedGateway) Submit(context.Context, port.EngineCommand) (port.EngineResult, error) {
 	g.calls++
-	return gateway.EngineResult{Status: gateway.StatusEngineRejected, FailureCode: "PERIOD_CLOSED", FailureClass: "accounting", Message: "period closed"}, nil
+	return port.EngineResult{Status: port.StatusEngineRejected, FailureCode: "PERIOD_CLOSED", FailureClass: "accounting", Message: "period closed"}, nil
 }
-func (*rejectedGateway) GetStatus(context.Context, uuid.UUID, string, string) (gateway.EngineResult, error) {
-	return gateway.EngineResult{Status: gateway.StatusEngineRejected, FailureCode: "PERIOD_CLOSED"}, nil
+func (*rejectedGateway) GetStatus(context.Context, uuid.UUID, string, string) (port.EngineResult, error) {
+	return port.EngineResult{Status: port.StatusEngineRejected, FailureCode: "PERIOD_CLOSED"}, nil
 }
 func (*rejectedGateway) HealthCheck(context.Context) error { return nil }
 
 type fixedStatusReader struct {
-	result gateway.EngineResult
+	result port.EngineResult
 	err    error
 	calls  int
 }
 
-func (r *fixedStatusReader) GetStatus(context.Context, uuid.UUID, string, string) (gateway.EngineResult, error) {
+func (r *fixedStatusReader) GetStatus(context.Context, uuid.UUID, string, string) (port.EngineResult, error) {
 	r.calls++
 	return r.result, r.err
 }
@@ -231,7 +231,7 @@ func TestP4ReplayChecksPostedStatusBeforeUpdatingLifecycle(t *testing.T) {
 		t.Fatalf("initial rejected processing worked=%v err=%v", worked, err)
 	}
 	entryID := uuid.NewString()
-	status := &fixedStatusReader{result: gateway.EngineResult{Status: gateway.StatusPosted, EntryID: entryID}}
+	status := &fixedStatusReader{result: port.EngineResult{Status: port.StatusPosted, EntryID: entryID}}
 	replayStore, err := postgresstore.NewReplayStore(fixture.Integration)
 	if err != nil {
 		t.Fatal(err)
@@ -424,7 +424,7 @@ func TestP4AuditStoreIsAppendOnlyAndMaintainsTenantHashChain(t *testing.T) {
 	}
 }
 
-func newP4Processor(t *testing.T, runtime *testsupport.Runtime, engine gateway.EngineGateway, validator validation.Validator, policy reliability.RetryPolicy) *orchestration.Processor {
+func newP4Processor(t *testing.T, runtime *testsupport.Runtime, engine port.EngineGateway, validator validation.Validator, policy reliability.RetryPolicy) *orchestration.Processor {
 	t.Helper()
 	budget, err := reliability.NewRetryBudget(20, time.Minute)
 	if err != nil {

@@ -10,6 +10,7 @@ import (
 	"github.com/osmai4603-collab/accountant_engine/pkg/api/v1/types"
 	publicevents "github.com/osmai4603-collab/accountant_engine/pkg/spi/events"
 	"github.com/osmai4603-collab/accountant_engine/storage/memory"
+	"github.com/osmai4603-collab/accountant_integration/internal/engine/port"
 	"github.com/shopspring/decimal"
 )
 
@@ -42,8 +43,8 @@ func TestStatusReaderReflectsEngineIdempotencyState(t *testing.T) {
 		t.Fatalf("NewStatusReader: %v", err)
 	}
 
-	if _, err := reader.GetStatus(ctx, companyID, sourceSystem, idempotencyKey); !errors.Is(err, ErrStatusNotFound) {
-		t.Fatalf("unknown idempotency key error = %v; want ErrStatusNotFound", err)
+	if _, err := reader.GetStatus(ctx, companyID, sourceSystem, idempotencyKey); !errors.Is(err, port.ErrStatusNotFound) {
+		t.Fatalf("unknown idempotency key error = %v; want port.ErrStatusNotFound", err)
 	}
 
 	record := publicevents.Ingestion{
@@ -60,8 +61,8 @@ func TestStatusReaderReflectsEngineIdempotencyState(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetStatus while started: %v", err)
 	}
-	if result.Status != StatusInProgress {
-		t.Fatalf("started status = %s; want %s", result.Status, StatusInProgress)
+	if result.Status != port.StatusInProgress {
+		t.Fatalf("started status = %s; want %s", result.Status, port.StatusInProgress)
 	}
 
 	amount, err := types.NewMoney(decimal.NewFromInt(50), "SAR")
@@ -92,7 +93,7 @@ func TestStatusReaderReflectsEngineIdempotencyState(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetStatus after completion: %v", err)
 	}
-	if result.Status != StatusPosted || result.EntryID != uuid.UUID(entry.ID).String() ||
+	if result.Status != port.StatusPosted || result.EntryID != uuid.UUID(entry.ID).String() ||
 		result.EntryNumber != "JE-STATUS-1" || !result.Amount.Equal(decimal.NewFromInt(50)) || result.Currency != "SAR" {
 		t.Fatalf("posted status = %+v; want POSTED JE-STATUS-1 50 SAR", result)
 	}

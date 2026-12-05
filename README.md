@@ -18,12 +18,13 @@
 ## هيكل المشروع
 
 - `cmd/api`: خادم استقبال الأحداث (`Data Plane`) وواجهات الصحة والجاهزية.
-- `cmd/worker`: المعالج الخلفي للأحداث (`Inbox Worker`)؛ يستخدم `EngineGateway`/`ReversalGateway` من `internal/engine/gateway` ولا يستورد SDK المحرك أو تخزينه مباشرة.
+- `cmd/worker`: المعالج الخلفي للأحداث (`Inbox Worker`)؛ يربط `EngineGateway`/`ReversalGateway` من `internal/engine/port` بتنفيذ `internal/engine/gateway`، ولا يستورد SDK المحرك أو تخزينه مباشرة.
 - `cmd/admin`: خادم التحكم الإداري والمطابقة (`Control Plane`) المعزول عن مسار الاستقبال والمحرك.
 - `cmd/migrate`: أداة تطبيق هجرات قاعدة بيانات التكامل والتحقق من حالتها (`up`/`status`). للتراجع اليدوي يمكن تنفيذ ملفات `migrations/*.down.sql` المعتمدة في البيئة، دون اعتبار أوامر CLI غير المدعومة هنا.
 - `internal/contracts`: العقود الموحدة (`EventEnvelope`, `EconomicEvent`, `EventStatus`) معزولة عن البنية التحتية والـ SDK (نواة صفرية التبعيات).
+- `internal/engine/port`: عقد إرسال المحرك (`EngineCommand`, `DraftLine`, `EngineResult`، الحالات والواجهات)؛ تستورده حزم التطبيق دون اعتماد على SDK أو تخزين المحرك.
 - `internal/server`: مكوّن دورة الحياة المشترك (مهلات HTTP، فحوص `livez`/`readyz`/`startupz`، `Drain`، `Shutdown`، و`Cleanup` بترتيب عكسي).
-- `internal/engine/gateway`: طبقة مكافحة الفساد (`ACL`) الوحيدة في كود الإنتاج التي تستورد `accountant_engine/pkg/sdk` ومحوّل `accountant_engine/storage/postgres`، وتتولى إنشاء دورة حياة المحرك وتخزينه وإغلاقها.
+- `internal/engine/gateway`: محول طبقة مكافحة الفساد (`ACL`) الوحيد في كود الإنتاج الذي يستورد `accountant_engine/pkg/sdk` ومحوّل `accountant_engine/storage/postgres`؛ ينفذ منافذ `internal/engine/port` ويتولى إنشاء دورة حياة المحرك وتخزينه وإغلاقها.
 - `internal/persistence/postgres`: محول البنية التحتية المنفّذ لمنافذ التخزين المعرفة داخل حزم المجال (`Ports & Adapters`).
 - `migrations/`: مخطط قاعدة PostgreSQL المستقلة لطبقة التكامل.
 

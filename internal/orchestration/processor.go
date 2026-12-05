@@ -9,7 +9,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/osmai4603-collab/accountant_integration/internal/contracts"
-	"github.com/osmai4603-collab/accountant_integration/internal/engine/gateway"
+	"github.com/osmai4603-collab/accountant_integration/internal/engine/port"
 	"github.com/osmai4603-collab/accountant_integration/internal/identity"
 	"github.com/osmai4603-collab/accountant_integration/internal/mapping"
 	"github.com/osmai4603-collab/accountant_integration/internal/normalization"
@@ -57,7 +57,7 @@ type EventTransition struct {
 	FailureCode     string
 	FailureClass    string
 	FailureMessage  string
-	EngineResult    *gateway.EngineResult
+	EngineResult    *port.EngineResult
 	MappingID       uuid.UUID
 	MappingVersion  int
 	NextRetryAt     time.Time
@@ -70,7 +70,7 @@ type Processor struct {
 	identity       identity.IdentityResolver
 	router         routing.RouteSelector
 	mapper         mapping.Mapper
-	engine         gateway.EngineGateway
+	engine         port.EngineGateway
 	workerID       string
 	lease          time.Duration
 	engineWait     time.Duration
@@ -100,7 +100,7 @@ type ReliabilitySnapshot struct {
 
 func NewProcessor(store LifecycleStore, normalizer normalization.Normalizer, validator validation.Validator,
 	identityResolver identity.IdentityResolver, selector routing.RouteSelector, mapper mapping.Mapper,
-	engine gateway.EngineGateway, options ProcessorOptions) (*Processor, error) {
+	engine port.EngineGateway, options ProcessorOptions) (*Processor, error) {
 	if store == nil || normalizer == nil || validator == nil || identityResolver == nil || selector == nil || mapper == nil || engine == nil {
 		return nil, errors.New("orchestration: all lifecycle processors and gateways are required")
 	}

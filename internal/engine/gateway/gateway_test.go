@@ -10,6 +10,7 @@ import (
 	"github.com/osmai4603-collab/accountant_engine/pkg/api/v1/types"
 	"github.com/osmai4603-collab/accountant_engine/pkg/sdk"
 	"github.com/osmai4603-collab/accountant_engine/storage/memory"
+	"github.com/osmai4603-collab/accountant_integration/internal/engine/port"
 	"github.com/shopspring/decimal"
 )
 
@@ -21,12 +22,12 @@ func TestNewSDKGatewayRequiresEngine(t *testing.T) {
 
 func TestBuildJournalDraftUsesStableIDsForIdempotentRetries(t *testing.T) {
 	companyID := uuid.New()
-	command := EngineCommand{
+	command := port.EngineCommand{
 		EventID: "event-stable-1", EventType: "commerce.sale.completed", ActorID: "worker",
 		TenantID: "tenant", CompanyID: companyID, LedgerID: "primary", JournalID: uuid.New(),
 		SourceSystem: "pos", IdempotencyKey: "sale-stable-1", EffectiveAt: time.Date(2026, 6, 15, 12, 0, 0, 0, time.UTC),
 		TransactionCurrency: "SAR", ExchangeRate: decimal.NewFromInt(1),
-		Lines: []DraftLine{
+		Lines: []port.DraftLine{
 			{AccountID: uuid.New(), TransactionAmount: decimal.NewFromInt(100), TransactionCurrency: "SAR", ExchangeRate: decimal.NewFromInt(1), FunctionalDebit: decimal.NewFromInt(100)},
 			{AccountID: uuid.New(), TransactionAmount: decimal.NewFromInt(100), TransactionCurrency: "SAR", ExchangeRate: decimal.NewFromInt(1), FunctionalCredit: decimal.NewFromInt(100)},
 		},
@@ -84,14 +85,14 @@ func TestSDKGatewayValidateCommandRejectsMissingFields(t *testing.T) {
 		t.Fatalf("NewSDKGateway: %v", err)
 	}
 
-	res, err := gw.Submit(context.Background(), EngineCommand{
+	res, err := gw.Submit(context.Background(), port.EngineCommand{
 		EventID:        "evt_1",
 		EventType:      "commerce.sale.completed",
 		ActorID:        "system",
 		CompanyID:      uuid.New(),
 		IdempotencyKey: "", // missing on purpose
 		EffectiveAt:    time.Now().UTC(),
-		Lines: []DraftLine{
+		Lines: []port.DraftLine{
 			{
 				AccountID:        uuid.New(),
 				FunctionalDebit:  decimal.NewFromInt(100),
@@ -102,7 +103,7 @@ func TestSDKGatewayValidateCommandRejectsMissingFields(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected validation error for empty idempotency_key")
 	}
-	if res.Status != StatusEngineRejected {
-		t.Fatalf("expected StatusEngineRejected, got %s", res.Status)
+	if res.Status != port.StatusEngineRejected {
+		t.Fatalf("expected port.StatusEngineRejected, got %s", res.Status)
 	}
 }

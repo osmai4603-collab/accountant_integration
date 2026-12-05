@@ -10,7 +10,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/osmai4603-collab/accountant_integration/internal/contracts"
-	"github.com/osmai4603-collab/accountant_integration/internal/engine/gateway"
+	"github.com/osmai4603-collab/accountant_integration/internal/engine/port"
 	"github.com/osmai4603-collab/accountant_integration/tests/testsupport"
 )
 
@@ -78,7 +78,7 @@ func TestIdempotency(t *testing.T) {
 		t.Fatalf("map accepted event for engine idempotency retry: %v", err)
 	}
 	type engineResponse struct {
-		result gateway.EngineResult
+		result port.EngineResult
 		err    error
 	}
 	engineResponses := make(chan engineResponse, duplicateCount)
@@ -101,7 +101,7 @@ func TestIdempotency(t *testing.T) {
 			t.Errorf("concurrent first engine submission: %v", result.err)
 			continue
 		}
-		if result.result.Status != gateway.StatusPosted {
+		if result.result.Status != port.StatusPosted {
 			t.Errorf("concurrent engine result = %+v, want POSTED", result.result)
 			continue
 		}
@@ -120,7 +120,7 @@ func TestIdempotency(t *testing.T) {
 		t.Fatal("concurrent engine submissions did not return a posted entry")
 	}
 	sequential, err := runtime.Gateway.Submit(ctx, command)
-	if err != nil || sequential.Status != gateway.StatusPosted || sequential.EntryID != originalEntryID.String() {
+	if err != nil || sequential.Status != port.StatusPosted || sequential.EntryID != originalEntryID.String() {
 		t.Fatalf("sequential engine idempotency retry = %+v, %v; want original posted entry %s", sequential, err, originalEntryID)
 	}
 	worked, err := runtime.NewProcessor(t, runtime.Gateway).ProcessOne(ctx)

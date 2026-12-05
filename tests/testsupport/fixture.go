@@ -24,6 +24,7 @@ import (
 	enginepostgres "github.com/osmai4603-collab/accountant_engine/storage/postgres"
 	"github.com/osmai4603-collab/accountant_integration/internal/contracts"
 	"github.com/osmai4603-collab/accountant_integration/internal/engine/gateway"
+	"github.com/osmai4603-collab/accountant_integration/internal/engine/port"
 	"github.com/osmai4603-collab/accountant_integration/internal/identity"
 	"github.com/osmai4603-collab/accountant_integration/internal/ingestion"
 	"github.com/osmai4603-collab/accountant_integration/internal/mapping"
@@ -61,7 +62,7 @@ type SaleFixture struct {
 type Runtime struct {
 	Fixture    *SaleFixture
 	Engine     sdk.Engine
-	Gateway    gateway.EngineGateway
+	Gateway    port.EngineGateway
 	Inbox      *postgresstore.InboxStore
 	Lifecycle  *postgresstore.LifecycleStore
 	Identity   *identity.Resolver
@@ -138,7 +139,7 @@ func (f *SaleFixture) NewRuntime(t *testing.T) *Runtime {
 	return f.NewRuntimeWithGateway(t, engine, engineGateway)
 }
 
-func (f *SaleFixture) NewRuntimeWithGateway(t *testing.T, engine sdk.Engine, engineGateway gateway.EngineGateway) *Runtime {
+func (f *SaleFixture) NewRuntimeWithGateway(t *testing.T, engine sdk.Engine, engineGateway port.EngineGateway) *Runtime {
 	t.Helper()
 	inbox, err := postgresstore.NewInboxStore(f.Integration)
 	if err != nil {
@@ -167,7 +168,7 @@ func (f *SaleFixture) NewRuntimeWithGateway(t *testing.T, engine sdk.Engine, eng
 	}
 }
 
-func (r *Runtime) NewProcessor(t *testing.T, engine gateway.EngineGateway) *orchestration.Processor {
+func (r *Runtime) NewProcessor(t *testing.T, engine port.EngineGateway) *orchestration.Processor {
 	t.Helper()
 	if engine == nil {
 		engine = r.Gateway
@@ -182,29 +183,29 @@ func (r *Runtime) NewProcessor(t *testing.T, engine gateway.EngineGateway) *orch
 	return processor
 }
 
-func (r *Runtime) CommandForEnvelope(ctx context.Context, envelope contracts.EventEnvelope) (gateway.EngineCommand, error) {
+func (r *Runtime) CommandForEnvelope(ctx context.Context, envelope contracts.EventEnvelope) (port.EngineCommand, error) {
 	canonical, err := r.Normalizer.Normalize(ctx, envelope)
 	if err != nil {
-		return gateway.EngineCommand{}, err
+		return port.EngineCommand{}, err
 	}
 	if report := r.Validator.Validate(ctx, canonical); !report.Valid() {
-		return gateway.EngineCommand{}, fmt.Errorf("sale validation failed: %s", report.Detail)
+		return port.EngineCommand{}, fmt.Errorf("sale validation failed: %s", report.Detail)
 	}
 	companyID, err := uuid.Parse(envelope.CompanyID)
 	if err != nil {
-		return gateway.EngineCommand{}, err
+		return port.EngineCommand{}, err
 	}
 	tenant, err := r.Identity.Resolve(ctx, envelope.SourceSystem, envelope.TenantID, companyID, envelope.LedgerID)
 	if err != nil {
-		return gateway.EngineCommand{}, err
+		return port.EngineCommand{}, err
 	}
 	route, err := r.Router.Select(ctx, canonical)
 	if err != nil {
-		return gateway.EngineCommand{}, err
+		return port.EngineCommand{}, err
 	}
 	mapped, err := r.Mapper.Map(ctx, tenant, canonical, route)
 	if err != nil {
-		return gateway.EngineCommand{}, err
+		return port.EngineCommand{}, err
 	}
 	return mapped.Command, nil
 }

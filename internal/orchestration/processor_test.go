@@ -8,7 +8,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/osmai4603-collab/accountant_integration/internal/contracts"
-	"github.com/osmai4603-collab/accountant_integration/internal/engine/gateway"
+	"github.com/osmai4603-collab/accountant_integration/internal/engine/port"
 	"github.com/osmai4603-collab/accountant_integration/internal/identity"
 	"github.com/osmai4603-collab/accountant_integration/internal/mapping"
 	"github.com/osmai4603-collab/accountant_integration/internal/routing"
@@ -73,19 +73,19 @@ func (m fakeMapper) Map(context.Context, identity.TenantContext, contracts.Econo
 }
 
 type fakeEngine struct {
-	submitResult gateway.EngineResult
+	submitResult port.EngineResult
 	submitErr    error
-	statusResult gateway.EngineResult
+	statusResult port.EngineResult
 	statusErr    error
 	submits      int
 	lookups      int
 }
 
-func (e *fakeEngine) Submit(context.Context, gateway.EngineCommand) (gateway.EngineResult, error) {
+func (e *fakeEngine) Submit(context.Context, port.EngineCommand) (port.EngineResult, error) {
 	e.submits++
 	return e.submitResult, e.submitErr
 }
-func (e *fakeEngine) GetStatus(context.Context, uuid.UUID, string, string) (gateway.EngineResult, error) {
+func (e *fakeEngine) GetStatus(context.Context, uuid.UUID, string, string) (port.EngineResult, error) {
 	e.lookups++
 	return e.statusResult, e.statusErr
 }
@@ -115,7 +115,7 @@ func processorFixture(t *testing.T, itemStatus contracts.EventStatus, report val
 }
 
 func TestProcessOneMarksPostedOnlyAfterConfirmedEngineResult(t *testing.T) {
-	engine := &fakeEngine{submitResult: gateway.EngineResult{Status: gateway.StatusPosted, EntryID: uuid.NewString(), EntryNumber: "J-1"}}
+	engine := &fakeEngine{submitResult: port.EngineResult{Status: port.StatusPosted, EntryID: uuid.NewString(), EntryNumber: "J-1"}}
 	processor, store := processorFixture(t, contracts.StatusProcessing, validation.ValidationReport{}, engine, nil)
 	worked, err := processor.ProcessOne(context.Background())
 	if err != nil || !worked {
@@ -145,7 +145,7 @@ func TestProcessOneTerminatesValidationFailureWithoutSubmitting(t *testing.T) {
 }
 
 func TestProcessOneReconcilesAmbiguousSubmission(t *testing.T) {
-	engine := &fakeEngine{submitResult: gateway.EngineResult{Status: gateway.StatusInProgress}, submitErr: errors.New("submission still in progress")}
+	engine := &fakeEngine{submitResult: port.EngineResult{Status: port.StatusInProgress}, submitErr: errors.New("submission still in progress")}
 	processor, store := processorFixture(t, contracts.StatusProcessing, validation.ValidationReport{}, engine, nil)
 	if _, err := processor.ProcessOne(context.Background()); err != nil {
 		t.Fatal(err)
@@ -159,7 +159,7 @@ func TestProcessOneReconcilesAmbiguousSubmission(t *testing.T) {
 func TestTimedOutSubmissionPersistsReconciliationBeforeGetStatus(t *testing.T) {
 	engine := &fakeEngine{
 		submitErr:    context.DeadlineExceeded,
-		statusResult: gateway.EngineResult{Status: gateway.StatusPosted, EntryID: uuid.NewString()},
+		statusResult: port.EngineResult{Status: port.StatusPosted, EntryID: uuid.NewString()},
 	}
 	processor, store := processorFixture(t, contracts.StatusProcessing, validation.ValidationReport{}, engine, nil)
 	worked, err := processor.ProcessOne(context.Background())
@@ -180,7 +180,7 @@ func TestTimedOutSubmissionPersistsReconciliationBeforeGetStatus(t *testing.T) {
 }
 
 func TestSubmittedRecoveryUsesGetStatusWithoutBlindResubmit(t *testing.T) {
-	engine := &fakeEngine{statusResult: gateway.EngineResult{Status: gateway.StatusPosted, EntryID: uuid.NewString()}}
+	engine := &fakeEngine{statusResult: port.EngineResult{Status: port.StatusPosted, EntryID: uuid.NewString()}}
 	processor, store := processorFixture(t, contracts.StatusSubmitted, validation.ValidationReport{}, engine, nil)
 	if _, err := processor.ProcessOne(context.Background()); err != nil {
 		t.Fatal(err)

@@ -10,7 +10,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/osmai4603-collab/accountant_integration/internal/contracts"
-	"github.com/osmai4603-collab/accountant_integration/internal/engine/gateway"
+	"github.com/osmai4603-collab/accountant_integration/internal/engine/port"
 	"github.com/osmai4603-collab/accountant_integration/internal/identity"
 	"github.com/osmai4603-collab/accountant_integration/internal/routing"
 	"github.com/shopspring/decimal"
@@ -45,7 +45,7 @@ type Mapper interface {
 }
 
 type MappingResult struct {
-	Command        gateway.EngineCommand
+	Command        port.EngineCommand
 	MappingID      uuid.UUID
 	MappingVersion int
 }
@@ -148,7 +148,7 @@ func (s *Service) Map(ctx context.Context, tenant identity.TenantContext, event 
 		return MappingResult{}, fmt.Errorf("%w: MVP JournalDraft mapping requires an exchange rate of 1", ErrInvalidMapping)
 	}
 
-	base := gateway.EngineCommand{
+	base := port.EngineCommand{
 		EventID: event.Envelope.EventID, EventType: event.Envelope.EventType,
 		ActorID: s.actorID, TenantID: tenant.TenantID, CompanyID: tenant.CompanyID,
 		LedgerID: tenant.LedgerID, JournalID: rules.JournalID,
@@ -167,7 +167,7 @@ func (s *Service) Map(ctx context.Context, tenant identity.TenantContext, event 
 		if err != nil {
 			return err
 		}
-		line := gateway.DraftLine{AccountID: accountID, TransactionAmount: amount.Abs(), TransactionCurrency: event.Currency, ExchangeRate: exchangeRate}
+		line := port.DraftLine{AccountID: accountID, TransactionAmount: amount.Abs(), TransactionCurrency: event.Currency, ExchangeRate: exchangeRate}
 		if debit {
 			line.FunctionalDebit = amount.Abs()
 			debits = debits.Add(amount.Abs())

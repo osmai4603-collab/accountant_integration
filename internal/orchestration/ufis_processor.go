@@ -8,7 +8,7 @@ import (
 
 	"github.com/osmai4603-collab/accountant_integration/internal/contracts"
 	"github.com/osmai4603-collab/accountant_integration/internal/derivation"
-	"github.com/osmai4603-collab/accountant_integration/internal/engine/gateway"
+	"github.com/osmai4603-collab/accountant_integration/internal/engine/port"
 	"github.com/osmai4603-collab/accountant_integration/internal/identity"
 	"github.com/osmai4603-collab/accountant_integration/internal/mapping"
 	"github.com/osmai4603-collab/accountant_integration/internal/normalization"
@@ -47,8 +47,8 @@ type UFISProcessor struct {
 	ruleStore   UFISRuleStore
 	mapper      mapping.DerivedMultiMapper
 	posting     UFISPostingStore
-	engine      gateway.EngineGateway
-	reversal    gateway.ReversalGateway
+	engine      port.EngineGateway
+	reversal    port.ReversalGateway
 	engineWait  time.Duration
 	retryPolicy reliability.RetryPolicy
 	retryBudget *reliability.RetryBudget
@@ -59,7 +59,7 @@ func NewUFISProcessor(lifecycle LifecycleStore, normalizer normalization.Normali
 	identityResolver identity.IdentityResolver, selector routing.RouteSelector, planner DerivationPlanner,
 	deriver derivation.Deriver, derivationStore UFISDerivationStore, evaluator rules.Evaluator,
 	ruleStore UFISRuleStore, mapper mapping.DerivedMultiMapper, postingStore UFISPostingStore,
-	engine gateway.EngineGateway, reversal gateway.ReversalGateway, options UFISProcessorOptions) (*UFISProcessor, error) {
+	engine port.EngineGateway, reversal port.ReversalGateway, options UFISProcessorOptions) (*UFISProcessor, error) {
 	if lifecycle == nil || normalizer == nil || validator == nil || identityResolver == nil || selector == nil ||
 		planner == nil || deriver == nil || derivationStore == nil || evaluator == nil || ruleStore == nil ||
 		mapper == nil || postingStore == nil || engine == nil {

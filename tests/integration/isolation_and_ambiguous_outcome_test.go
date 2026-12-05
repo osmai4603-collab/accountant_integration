@@ -12,7 +12,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/osmai4603-collab/accountant_integration/internal/engine/gateway"
+	"github.com/osmai4603-collab/accountant_integration/internal/engine/port"
 	"github.com/osmai4603-collab/accountant_integration/tests/testsupport"
 )
 
@@ -105,7 +105,7 @@ func TestTenantIsolationAndAmbiguousOutcome(t *testing.T) {
 }
 
 type outcomeLostGateway struct {
-	delegate          gateway.EngineGateway
+	delegate          port.EngineGateway
 	pool              *pgxpool.Pool
 	eventID           string
 	submits           atomic.Int32
@@ -113,23 +113,23 @@ type outcomeLostGateway struct {
 	sawReconciliation atomic.Bool
 }
 
-func (g *outcomeLostGateway) Submit(ctx context.Context, command gateway.EngineCommand) (gateway.EngineResult, error) {
+func (g *outcomeLostGateway) Submit(ctx context.Context, command port.EngineCommand) (port.EngineResult, error) {
 	g.submits.Add(1)
 	_, err := g.delegate.Submit(ctx, command)
 	if err != nil {
-		return gateway.EngineResult{}, err
+		return port.EngineResult{}, err
 	}
-	return gateway.EngineResult{}, context.DeadlineExceeded
+	return port.EngineResult{}, context.DeadlineExceeded
 }
 
-func (g *outcomeLostGateway) GetStatus(ctx context.Context, companyID uuid.UUID, sourceSystem, idempotencyKey string) (gateway.EngineResult, error) {
+func (g *outcomeLostGateway) GetStatus(ctx context.Context, companyID uuid.UUID, sourceSystem, idempotencyKey string) (port.EngineResult, error) {
 	g.lookups.Add(1)
 	var status string
 	if err := g.pool.QueryRow(ctx, `SELECT status FROM inbox_events WHERE event_id=$1`, g.eventID).Scan(&status); err != nil {
-		return gateway.EngineResult{}, err
+		return port.EngineResult{}, err
 	}
 	if status != "RECONCILIATION_REQUIRED" {
-		return gateway.EngineResult{}, fmt.Errorf("GetStatus called before ambiguous state persisted: status=%s", status)
+		return port.EngineResult{}, fmt.Errorf("GetStatus called before ambiguous state persisted: status=%s", status)
 	}
 	g.sawReconciliation.Store(true)
 	return g.delegate.GetStatus(ctx, companyID, sourceSystem, idempotencyKey)

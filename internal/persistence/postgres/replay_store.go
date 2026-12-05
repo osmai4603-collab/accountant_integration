@@ -10,7 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/osmai4603-collab/accountant_integration/internal/contracts"
-	"github.com/osmai4603-collab/accountant_integration/internal/engine/gateway"
+	"github.com/osmai4603-collab/accountant_integration/internal/engine/port"
 	"github.com/osmai4603-collab/accountant_integration/internal/orchestration"
 	"github.com/osmai4603-collab/accountant_integration/internal/reliability"
 )
@@ -48,8 +48,8 @@ func (s *ReplayStore) LoadReplayTarget(ctx context.Context, tenantID string, com
 	return target, nil
 }
 
-func (s *ReplayStore) MarkReplayPosted(ctx context.Context, target reliability.ReplayTarget, result gateway.EngineResult) error {
-	if s == nil || s.pool == nil || target.EventID == "" || result.Status != gateway.StatusPosted || result.EntryID == "" {
+func (s *ReplayStore) MarkReplayPosted(ctx context.Context, target reliability.ReplayTarget, result port.EngineResult) error {
+	if s == nil || s.pool == nil || target.EventID == "" || result.Status != port.StatusPosted || result.EntryID == "" {
 		return errors.New("postgres replay: confirmed posted result and target are required")
 	}
 	lifecycle, err := NewLifecycleStore(s.pool)

@@ -11,7 +11,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/osmai4603-collab/accountant_integration/internal/contracts"
-	"github.com/osmai4603-collab/accountant_integration/internal/engine/gateway"
+	"github.com/osmai4603-collab/accountant_integration/internal/engine/port"
 	"github.com/osmai4603-collab/accountant_integration/internal/identity"
 	"github.com/osmai4603-collab/accountant_integration/internal/routing"
 	"github.com/osmai4603-collab/accountant_integration/internal/rules"
@@ -70,7 +70,7 @@ type DerivedMultiMapper interface {
 
 // DerivedMappingResult carries the engine command and pinned provenance.
 type DerivedMappingResult struct {
-	Command            gateway.EngineCommand
+	Command            port.EngineCommand
 	CommandKey         string
 	MappingID          string
 	MappingRecordID    uuid.UUID
@@ -273,7 +273,7 @@ func (s *Service) MapDerivedMany(ctx context.Context, tenant identity.TenantCont
 		if len(parts) > 1 {
 			commandKey = contracts.ComputeSubIdempotencyKey(event.SubIdempotencyKey, "JOURNAL_DRAFT", part.Key, selected.MappingID+":"+selected.Version, event.SubIdempotencyKey)
 		}
-		command := gateway.EngineCommand{
+		command := port.EngineCommand{
 			EventID:             event.ParentEventID,
 			EventType:           event.FinancialEventCode,
 			ActorID:             s.actorID,
@@ -292,7 +292,7 @@ func (s *Service) MapDerivedMany(ctx context.Context, tenant identity.TenantCont
 			ExchangeRateSource:  exchangeRateSource,
 			RateTimestamp:       quote.QuotedAt,
 			FunctionalCurrency:  functionalCurrency,
-			Lines: []gateway.DraftLine{
+			Lines: []port.DraftLine{
 				derivedLine(debitAccount, measured.Amount().Abs(), event.Currency, exchangeRate, functionalCurrency, functionalAmount.Amount().Abs(), true, target),
 				derivedLine(creditAccount, measured.Amount().Abs(), event.Currency, exchangeRate, functionalCurrency, functionalAmount.Amount().Abs(), false, target),
 			},
@@ -310,8 +310,8 @@ func (s *Service) MapDerivedMany(ctx context.Context, tenant identity.TenantCont
 	return results, nil
 }
 
-func derivedLine(accountID uuid.UUID, amount decimal.Decimal, currency string, exchangeRate decimal.Decimal, functionalCurrency string, functionalAmount decimal.Decimal, debit bool, target DimensionTarget) gateway.DraftLine {
-	line := gateway.DraftLine{
+func derivedLine(accountID uuid.UUID, amount decimal.Decimal, currency string, exchangeRate decimal.Decimal, functionalCurrency string, functionalAmount decimal.Decimal, debit bool, target DimensionTarget) port.DraftLine {
+	line := port.DraftLine{
 		AccountID:           accountID,
 		TransactionAmount:   amount,
 		TransactionCurrency: currency,
@@ -383,7 +383,7 @@ func resolveDerivedPartAccounts(template derivedJournalTemplate, part derivedJou
 	return uuid.Nil, uuid.Nil, fmt.Errorf("%w: derived mapping requires debit_account_id and credit_account_id", ErrInvalidMapping)
 }
 
-func validateBalancedDraft(lines []gateway.DraftLine) error {
+func validateBalancedDraft(lines []port.DraftLine) error {
 	var debit, credit decimal.Decimal
 	for _, line := range lines {
 		debit = debit.Add(line.FunctionalDebit)

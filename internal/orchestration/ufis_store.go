@@ -7,7 +7,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/osmai4603-collab/accountant_integration/internal/contracts"
 	"github.com/osmai4603-collab/accountant_integration/internal/derivation"
-	"github.com/osmai4603-collab/accountant_integration/internal/engine/gateway"
+	"github.com/osmai4603-collab/accountant_integration/internal/engine/port"
 )
 
 // UFISPostingMember is one idempotent engine command in an ADQ-07 group. A
@@ -15,7 +15,7 @@ import (
 type UFISPostingMember struct {
 	DerivedEventID     uuid.UUID
 	CommandKey         string
-	Command            gateway.EngineCommand
+	Command            port.EngineCommand
 	MappingID          string
 	MappingVersion     string
 	RuleID             string

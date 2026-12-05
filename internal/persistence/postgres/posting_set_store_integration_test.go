@@ -8,7 +8,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/osmai4603-collab/accountant_integration/internal/contracts"
-	"github.com/osmai4603-collab/accountant_integration/internal/engine/gateway"
+	"github.com/osmai4603-collab/accountant_integration/internal/engine/port"
 	"github.com/osmai4603-collab/accountant_integration/internal/orchestration"
 )
 
@@ -83,7 +83,7 @@ func TestUFISPostingStoreCommitsParentMembersOutboxAndFenceAtomically(t *testing
 	setID := uuid.New()
 	makeMember := func(key string) orchestration.UFISPostingMember {
 		return orchestration.UFISPostingMember{DerivedEventID: childID, CommandKey: key, Status: "PENDING",
-			Command: gateway.EngineCommand{EventID: parent, CompanyID: uuid.MustParse(company), IdempotencyKey: key,
+			Command: port.EngineCommand{EventID: parent, CompanyID: uuid.MustParse(company), IdempotencyKey: key,
 				SourceSystem: "pos", TransactionCurrency: "SAR"}, MappingID: "mapping-v1", MappingVersion: "1",
 			RuleID: "rule-1", RuleVersion: "1", KnowledgeReleaseID: release}
 	}

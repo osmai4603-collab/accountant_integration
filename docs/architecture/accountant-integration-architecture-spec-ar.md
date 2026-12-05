@@ -384,14 +384,23 @@ Dimensions map[string]string
 
 ## 8.1 Engine Gateway ونموذج الاستضافة (In-Process SDK)
 
-المحرك `accountant_engine` هو **مكتبة Go مضمّنة (In-Process Library)** (`github.com/osmai4603-collab/accounting_engine/pkg/sdk`) ولا يوفّر خادم HTTP أو gRPC. تستضيف عملية `cmd/worker` المحرك داخل العملية نفسها، لكن `internal/engine/gateway` هو المالك الوحيد لدورة حياة المحرك: ينشئ محوّل `storage/postgres` لقاعدة المحرك، ثم يبني مثيل `sdk.Engine`، ويعرضه عبر `EngineGateway` و`ReversalGateway`، ويغلقهما بالترتيب الصحيح عند الإيقاف. لا ينشئ `cmd/worker` أو أي نقطة دخول إنتاجية أخرى المحرك أو تخزينه مباشرة. تظل عملية `cmd/api` معزولة وتتعامل مع قاعدة بيانات التكامل (`Inbox`) فقط.
+المحرك `accountant_engine` هو **مكتبة Go مضمّنة (In-Process Library)** (`github.com/osmai4603-collab/accounting_engine/pkg/sdk`) ولا يوفّر خادم HTTP أو gRPC. تستضيف عملية `cmd/worker` المحرك داخل العملية نفسها، لكن `internal/engine/gateway` هو المالك الوحيد لدورة حياة المحرك: ينشئ محوّل `storage/postgres` لقاعدة المحرك، ثم يبني مثيل `sdk.Engine`، وينفّذ واجهتي `EngineGateway` و`ReversalGateway` المملوكتين لـ `internal/engine/port`، ويغلق الموارد بالترتيب الصحيح عند الإيقاف. تعتمد حزم التطبيق على `internal/engine/port` فقط؛ ولا ينشئ `cmd/worker` أو أي نقطة دخول إنتاجية أخرى المحرك أو تخزينه مباشرة. تظل عملية `cmd/api` معزولة وتتعامل مع قاعدة بيانات التكامل (`Inbox`) فقط.
 
-بوابة المحرك (`internal/engine/gateway`) هي الحد الوحيد المسؤول عن تحويل الحدث الموحد إلى العقد العام للمحرك (`sdk.Engine`) وتضمين `application.Principal` في السياق، وعن امتلاك محوّل تخزين المحرك. بقية مكونات التكامل تتعامل مع واجهة داخلية مستقرة:
+يملك `internal/engine/port` عقد الإرسال `EngineCommand` و`DraftLine` و`EngineResult` وحالاتها وأخطاءها والواجهتين؛ وهذه ليست عقود أعمال ولا أنواع SDK. تبقى `internal/contracts` مخصصة لعقود الأعمال والحدث الموحد. أما `internal/engine/gateway` فيترجم `EngineCommand` إلى العقد العام للمحرك (`sdk.Engine`) ويضمّن `application.Principal` في السياق، ويمتلك محوّل تخزين المحرك. بقية مكونات التطبيق تتعامل مع واجهة المنفذ المستقرة:
 
 ```go
+// internal/engine/port
+package port
+
+import (
+ "context"
+
+ "github.com/google/uuid"
+)
+
 type EngineGateway interface {
  Submit(ctx context.Context, cmd EngineCommand) (EngineResult, error)
- GetStatus(ctx context.Context, companyID types.CompanyID, sourceSystem, idempotencyKey string) (EngineResult, error)
+ GetStatus(ctx context.Context, companyID uuid.UUID, sourceSystem, idempotencyKey string) (EngineResult, error)
  HealthCheck(ctx context.Context) error
 }
 ```
@@ -406,7 +415,7 @@ type EngineGateway interface {
 
 ## 8.2 مسؤوليات البوابة
 
-- تحويل البيانات الموحدة إلى نوع الطلب الرسمي الذي يوفره المحرك.
+- تحويل `EngineCommand` المملوك لـ `internal/engine/port` إلى نوع الطلب الرسمي الذي يوفره المحرك.
 
 - تمرير معرفات الشركة والدفتر والمصدر والمراجع ومفتاح منع التكرار وفق العقد.
 
@@ -718,7 +727,7 @@ accountant-integration/
 
 - persistence تنفذ واجهات التخزين المعرفة في طبقة مناسبة.
 
-- engine/gateway هو المكان الوحيد في كود الإنتاج الذي يعتمد على SDK الرسمي للمحرك (`pkg/sdk` و`pkg/api/v1` و`pkg/spi/*`) وعلى محوّل تخزين المحرك (`storage/postgres`). يملك Gateway إنشاء المحرك ومحوّل التخزين وإغلاقهما، بينما تعتمد `cmd/worker` على واجهات `EngineGateway`/`ReversalGateway` فقط.
+- `internal/engine/port` يملك عقد الإرسال المجرد ولا يعتمد على SDK أو تخزين المحرك أو `gateway`؛ و`internal/engine/gateway` هو المكان الوحيد في كود الإنتاج الذي يعتمد على SDK الرسمي للمحرك (`pkg/sdk` و`pkg/api/v1` و`pkg/spi/*`) وعلى محوّل تخزين المحرك (`storage/postgres`). ينفذ Gateway الواجهات ويملك إنشاء المحرك ومحوّل التخزين وإغلاقهما. تستورد حزم التطبيق `port`، بينما يجوز لنقطة التركيب `cmd/worker` استيراد `gateway` لتهيئة التنفيذ وتمريره عبر واجهات المنفذ.
 
 - ملفات الاختبار التي تبني `sdk.Engine` مباشرة (مثل `cmd/api/p2_e2e_integration_test.go` و`tests/testsupport`) هي استثناء مقصود لاختبار المحرك الحقيقي، وليست توصيلاً إنتاجياً ولا يجوز نسخ نمطها إلى `cmd/*` أو بقية كود الإنتاج.
 

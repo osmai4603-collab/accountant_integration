@@ -7,7 +7,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/osmai4603-collab/accountant_integration/internal/contracts"
-	"github.com/osmai4603-collab/accountant_integration/internal/engine/gateway"
+	"github.com/osmai4603-collab/accountant_integration/internal/engine/port"
 	"github.com/osmai4603-collab/accountant_integration/internal/mapping"
 )
 
@@ -27,15 +27,15 @@ func (p *Processor) resolveAmbiguous(ctx context.Context, item WorkItem, mapped 
 		p.circuit.ReleaseProbe()
 		return p.transition(ctx, item, contracts.StatusReconciliationRequired, "ENGINE_STATUS_UNKNOWN", "reconciliation", "engine result could not be confirmed", nil, mapped.MappingID, mapped.MappingVersion)
 	}
-	if result.Status == gateway.StatusInProgress {
+	if result.Status == port.StatusInProgress {
 		p.circuit.ReleaseProbe()
 		return p.transition(ctx, item, contracts.StatusReconciliationRequired, "ENGINE_SUBMISSION_IN_PROGRESS", "reconciliation", "engine submission is still in progress", &result, mapped.MappingID, mapped.MappingVersion)
 	}
 	return p.applyEngineResult(ctx, item, item.Status, item.Version, mapped, result)
 }
 
-func (p *Processor) recordSubmissionFailure(ctx context.Context, item WorkItem, version int64, mapped mapping.MappingResult, result gateway.EngineResult, submitErr error) error {
-	if errors.Is(submitErr, context.DeadlineExceeded) || errors.Is(submitErr, context.Canceled) || result.Status == gateway.StatusInProgress {
+func (p *Processor) recordSubmissionFailure(ctx context.Context, item WorkItem, version int64, mapped mapping.MappingResult, result port.EngineResult, submitErr error) error {
+	if errors.Is(submitErr, context.DeadlineExceeded) || errors.Is(submitErr, context.Canceled) || result.Status == port.StatusInProgress {
 		p.circuit.ReleaseProbe()
 		reconciliationVersion, err := p.store.Transition(ctx, EventTransition{
 			EventID: item.Envelope.EventID, From: contracts.StatusSubmitted,
@@ -59,18 +59,18 @@ func (p *Processor) recordSubmissionFailure(ctx context.Context, item WorkItem, 
 	return p.applyEngineResult(ctx, item, contracts.StatusSubmitted, version, mapped, result)
 }
 
-func (p *Processor) applyEngineResult(ctx context.Context, item WorkItem, from contracts.EventStatus, expectedVersion int64, mapped mapping.MappingResult, result gateway.EngineResult) error {
+func (p *Processor) applyEngineResult(ctx context.Context, item WorkItem, from contracts.EventStatus, expectedVersion int64, mapped mapping.MappingResult, result port.EngineResult) error {
 	switch result.Status {
-	case gateway.StatusPosted:
+	case port.StatusPosted:
 		p.circuit.RecordSuccess()
 		return p.transitionAtVersion(ctx, item, from, expectedVersion, contracts.StatusPosted, "", "", "", &result, mapped.MappingID, mapped.MappingVersion)
-	case gateway.StatusRetryableFailure:
+	case port.StatusRetryableFailure:
 		p.circuit.RecordFailure()
 		if item.RetryAttempt+1 >= p.retryPolicy.MaxAttempts {
 			return p.transitionAtVersion(ctx, item, from, expectedVersion, contracts.StatusTerminalFailed, "RETRY_ATTEMPTS_EXHAUSTED", result.FailureClass, result.Message, &result, mapped.MappingID, mapped.MappingVersion)
 		}
 		return p.scheduleRetry(ctx, item, from, expectedVersion, mapped, result.FailureCode, result.FailureClass, result.Message)
-	case gateway.StatusEngineRejected:
+	case port.StatusEngineRejected:
 		p.circuit.RecordSuccess()
 		return p.transitionAtVersion(ctx, item, from, expectedVersion, contracts.StatusEngineRejected, result.FailureCode, result.FailureClass, result.Message, &result, mapped.MappingID, mapped.MappingVersion)
 	default:
@@ -104,11 +104,11 @@ func (p *Processor) fail(ctx context.Context, item WorkItem, to contracts.EventS
 	return p.transition(ctx, item, to, code, class, message, nil, uuid.Nil, 0)
 }
 
-func (p *Processor) transition(ctx context.Context, item WorkItem, to contracts.EventStatus, code, class, message string, result *gateway.EngineResult, mappingID uuid.UUID, mappingVersion int) error {
+func (p *Processor) transition(ctx context.Context, item WorkItem, to contracts.EventStatus, code, class, message string, result *port.EngineResult, mappingID uuid.UUID, mappingVersion int) error {
 	return p.transitionAtVersion(ctx, item, item.Status, item.Version, to, code, class, message, result, mappingID, mappingVersion)
 }
 
-func (p *Processor) transitionAtVersion(ctx context.Context, item WorkItem, from contracts.EventStatus, version int64, to contracts.EventStatus, code, class, message string, result *gateway.EngineResult, mappingID uuid.UUID, mappingVersion int) error {
+func (p *Processor) transitionAtVersion(ctx context.Context, item WorkItem, from contracts.EventStatus, version int64, to contracts.EventStatus, code, class, message string, result *port.EngineResult, mappingID uuid.UUID, mappingVersion int) error {
 	_, err := p.store.Transition(ctx, EventTransition{
 		EventID: item.Envelope.EventID, From: from, To: to,
 		ExpectedVersion: version, FencingToken: item.FencingToken,

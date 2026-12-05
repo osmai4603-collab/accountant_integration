@@ -29,8 +29,8 @@
 
 ### المكونات التكتيكية الانتقائية (20–30% DDD)
 
-- **Value Objects:** `EngineCommand`, `DraftLine`, `EngineResult`, `SubmissionStatus`.
-- **Ports & Adapters:** واجهة `EngineGateway` (المنفذ) وتنفيذ `SDKGateway` (المحول لـ `sdk.Engine` المضمّن).
+- **عقد منفذ الإرسال:** `internal/engine/port` يملك `EngineCommand`, `DraftLine`, `EngineResult`, `SubmissionStatus` وواجهات `EngineGateway`/`ReversalGateway`؛ وهو منفصل عن عقود الأعمال في `internal/contracts`.
+- **Ports & Adapters:** `internal/engine/gateway.SDKGateway` ينفّذ واجهة `port.EngineGateway` ويحوّل الطلب إلى `sdk.Engine` المضمّن؛ لا تستورد حزم التطبيق المحول.
 
 ---
 

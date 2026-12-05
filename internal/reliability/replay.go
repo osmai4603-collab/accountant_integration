@@ -8,7 +8,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/osmai4603-collab/accountant_integration/internal/contracts"
-	"github.com/osmai4603-collab/accountant_integration/internal/engine/gateway"
+	"github.com/osmai4603-collab/accountant_integration/internal/engine/port"
 )
 
 var (
@@ -31,12 +31,12 @@ type ReplayTarget struct {
 
 type ReplayStore interface {
 	LoadReplayTarget(context.Context, string, uuid.UUID, string) (ReplayTarget, error)
-	MarkReplayPosted(context.Context, ReplayTarget, gateway.EngineResult) error
+	MarkReplayPosted(context.Context, ReplayTarget, port.EngineResult) error
 	QueueReplay(context.Context, ReplayTarget, bool) error
 }
 
 type EngineStatusReader interface {
-	GetStatus(context.Context, uuid.UUID, string, string) (gateway.EngineResult, error)
+	GetStatus(context.Context, uuid.UUID, string, string) (port.EngineResult, error)
 }
 
 type ReplayService struct {
@@ -63,24 +63,24 @@ func (s *ReplayService) Replay(ctx context.Context, tenantID string, companyID u
 		return ErrReplayNotAllowed
 	}
 	result, err := s.engine.GetStatus(ctx, companyID, target.SourceSystem, target.IdempotencyKey)
-	if err != nil && !errors.Is(err, gateway.ErrStatusNotFound) {
+	if err != nil && !errors.Is(err, port.ErrStatusNotFound) {
 		return fmt.Errorf("reliability: check engine status before replay: %w", err)
 	}
 	if err == nil {
 		switch result.Status {
-		case gateway.StatusPosted:
+		case port.StatusPosted:
 			return s.store.MarkReplayPosted(ctx, target, result)
-		case gateway.StatusInProgress:
+		case port.StatusInProgress:
 			return ErrReplayInProgress
-		case gateway.StatusRetryableFailure, gateway.StatusEngineRejected:
+		case port.StatusRetryableFailure, port.StatusEngineRejected:
 			// A human-authorized replay may follow a confirmed failure. The
 			// repository rotates the key for a known permanent rejection.
 		default:
 			return ErrReplayUnknownStatus
 		}
 	}
-	rotateKey := err == nil && result.Status == gateway.StatusEngineRejected
-	if target.Status == contracts.StatusReconciliationRequired && err == nil && result.Status != gateway.StatusRetryableFailure {
+	rotateKey := err == nil && result.Status == port.StatusEngineRejected
+	if target.Status == contracts.StatusReconciliationRequired && err == nil && result.Status != port.StatusRetryableFailure {
 		return ErrReplayUnknownStatus
 	}
 	return s.store.QueueReplay(ctx, target, rotateKey)

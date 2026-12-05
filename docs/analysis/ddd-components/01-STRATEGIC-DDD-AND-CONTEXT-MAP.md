@@ -17,7 +17,7 @@
 | **التحقق (`Validation`)** | **أساسي (`Core`)** | عالية — يفرض ثوابت الاتزان الاقتصادي (`EN 16931`) ويكشف الأخطاء في تمريرة واحدة. | قواعد تحقق حتمية بنمط `Notification Pattern` دون ملامسة المحرك. |
 | **الهوية والتوجيه والربط (`Identity, Routing & Mapping`)** | **أساسي (`Core`)** | عالية — يمنع `BOLA`، ويدير خرائط العبور المؤرخة (`Bitemporal Crosswalk`) وتثبيت النسخة. | تحقق صارم من السياق المؤسسي وتثبيت بصمة الخريطة لكل حدث. |
 | **تنسيق دورة الحياة (`Lifecycle Orchestration`)** | **أساسي (`Core`)** | عالية — يقود التدفق، يفرض `Sequential Convoy`، ويضبط آلة الحالة بالنتيجة المؤكدة فقط. | `Process Manager` مع `SKIP LOCKED` + `Lease` + `Fencing Token` + `CAS`. |
-| **بوابة المحرك (`Engine Gateway — ACL`)** | **أساسي (`Core`)** | عالية جداً — الحد الوحيد العازل مع `accountant_engine` (`In-Process SDK` + `JournalDraft`). | **ACL صريح** يحمي المجالين، يصنّف الردود ثلاثياً، ويدعم `Read-Before-Retry`. |
+| **منفذ ومحول المحرك (`Engine Port + Gateway ACL`)** | **أساسي (`Core`)** | عالية جداً — عقد إرسال مجرد يفصل حزم التطبيق عن `accountant_engine` (`In-Process SDK` + `JournalDraft`). | واجهات مستقرة في `engine/port` ومحول ACL وحيد في `engine/gateway` يصنف الردود ويدعم `Read-Before-Retry`. |
 | **الاستيعاب (`Ingestion`)** | **داعم (`Supporting`)** | متوسطة — يضمن `Durability-Before-Ack` ومنع التكرار الذري في `Inbox`. | تنفيذ موثوق ومباشر في PostgreSQL (`ACID` + قيد تفرد ذري). |
 | **الاعتمادية والاسترداد (`Reliability & Recovery`)** | **داعم (`Supporting`)** | متوسطة — يدير `Retry` و`DLQ` و`Check-Before-Replay` و`Transactional Outbox`. | سياسات منضبطة ومباشرة في Go دون بناء محرك سير عمل عام معقد. |
 | **الموصلات (`Source Connectors`)** | **داعم (`Supporting`)** | متوسطة/منخفضة — محولات قنوات (`Push/Pull/Batch/CDC`) تفصل البروتوكول عن الاستيعاب. | محولات خفيفة (`Driving Adapters`) تتحقق من التوقيع وتغلف الحمولة الخام. |
@@ -98,7 +98,7 @@ flowchart LR
 | **الأنظمة القطاعية $\to$ الموصلات والتطبيع** | **Anti-Corruption Layer (ACL)** | الأنظمة الخارجية تمتلك هياكل ومصطلحات قطاعية متباينة؛ يحمي `Source Connectors` الحافة تقنياً، ويحمي `Normalization` النموذج الاقتصادي دلالياً عبر ترجمة الحقول والعملات والوحدات إلى `Canonical Contracts`. |
 | **الموصلات $\to$ الاستيعاب (`Ingestion`)** | **Open Host Service (OHS) + Published Language (PL)** | يوفّر `Ingestion` منفذاً موحداً (`Inbound Port`) وعقد `ingestion.InboundMessage` ثابتاً يقبل من جميع أنواع الموصلات (`Webhook / Poll / Batch / CDC`) بعد نجاح التحقق من المصدر. يبقى `connectors.RawInboundMessage` ملكاً للموصلات عند الحافة، ويتم التحويل بين العقدين في حد التطبيق فقط. |
 | **العقود الموحدة $\to$ مكونات المعالجة (4–8)** | **Published Language (PL) / Shared Contract Kernel** | تمثل `Canonical Contracts` اللغة المنشورة الداخلية الوحيدة، مع **قاعدة اعتماد صفرية (`Zero-Dependency`)** تمنع اعتمادها على أي مكون آخر أو على المحرك. |
-| **التنسيق / الهوية والربط $\to$ بوابة المحرك (`Engine Gateway`)** | **Anti-Corruption Layer (ACL)** | **حاسم جداً:** المحرك `accountant_engine` له عقد خاص (`sdk.Engine`, `JournalDraft`, `types.CompanyID`, `application.Principal`, وأخطاء `pkg/sdk` و`pkg/spi`). تعمل البوابة كـ `ACL` ثنائي الاتجاه يترجم `EngineCommand` للداخل ويطبّع ردود المحرك (`POSTED / RETRYABLE_FAILURE / UNKNOWN_OUTCOME / ENGINE_REJECTED`) للخارج. |
+| **التنسيق / الهوية والربط $\to$ منفذ المحرك (`Engine Port`) $\to$ محول البوابة** | **Ports & Adapters + Anti-Corruption Layer (ACL)** | يملك `internal/engine/port` عقد الإرسال المستقل (`EngineCommand`, `DraftLine`, `EngineResult` والحالات والواجهات)، ولا يستورد SDK أو تخزين المحرك. تعتمد حزم التطبيق على المنفذ؛ وحده محول `internal/engine/gateway` يترجم العقد إلى `sdk.Engine` و`JournalDraft` و`types.CompanyID` و`application.Principal` ويطبّع أخطاء SDK. |
 | **بوابة المحرك $\to$ المحرك المحاسبي (`accountant_engine`)** | **Customer-Supplier / Conformist-at-Edge** | المحرك هو المزود الرسمي للحقيقة المحاسبية (`System of Record`) ويُستدعى داخل العملية (`In-Process Library`). تمتنع البوابة عن استيراد `internal/*` وتلتزم بعقد `pkg/sdk` و`pkg/spi` فقط. |
 | **المطابقة والتحكم الإداري $\leftrightarrow$ مسار المعالجة** | **Separate Ways (Data Plane vs. Control Plane)** | تفصل لوحة التحكم الإداري (`Control Plane`) عن تدفق الأحداث اليومي (`Data Plane`)؛ وتُمنع تماماً من الاتصال المباشر بالمحرك لتعديل سياساته أو تعديل أي قيد مرحّل. |
 | **الاعتمادية (`Outbox`) $\to$ الأنظمة القطاعية** | **Open Host Service (OHS) + Published Language** | تصدر إشعارات الحالة للأنظمة الطالبة بصيغة موحدة موقّعة عبر جدول `Outbox` المعاملاتي مع معرف منع تكرار. |
@@ -120,6 +120,7 @@ flowchart TB
     end
 
     subgraph DP ["طبقة معالجة الأحداث (Data Plane)"]
+        WK["تركيب العامل (cmd/worker)"]
         AD_IN["محولات الدخول (Driving Adapters)<br/>Webhooks / Pollers / Batch / CDC"]
         ING["الاستيعاب الدائم (Inbox + Idempotency)"]
         ORCH["منسق دورة الحياة (State Machine + Convoy)"]
@@ -128,8 +129,9 @@ flowchart TB
         GW["بوابة المحرك (ACL Adapter -> sdk.Engine)"]
     end
 
-    subgraph KERNEL ["النواة المجردة (Zero-Dependency Domain Core)"]
+    subgraph KERNEL ["العقود المجردة (Domain Contracts & Engine Port)"]
         CC["العقود الموحدة: Money, EventEnvelope, EconomicEvent, Lifecycle FSM"]
+        EP["منفذ إرسال المحرك: EngineCommand, DraftLine, EngineResult, Gateways"]
     end
 
     subgraph INFRA ["محولات البنية التحتية (Driven Adapters)"]
@@ -141,18 +143,22 @@ flowchart TB
     ING --> ORCH
     ORCH --> PIPE
     ORCH --> REL
-    ORCH --> GW
+    ORCH -. "يعتمد على العقد" .-> EP
     PIPE --> CC
+    PIPE --> EP
     ORCH --> CC
-    GW --> CC
+    REL -. "يعتمد على العقد" .-> EP
+    PG_INT -. "يعتمد على العقد" .-> EP
+    GW -. "ينفذ الواجهات" .-> EP
     GW --> ENG_SDK
+    WK --> ORCH
+    WK --> GW
     ING --> PG_INT
     ORCH --> PG_INT
     REL --> PG_INT
     CP --> SEC
     CTRL --> PG_INT
     RECON --> PG_INT
-    RECON --> GW
 ```
 
 ---
@@ -176,7 +182,7 @@ flowchart TB
 | **ربط العبور المؤرخ** | `Effective-Dated Crosswalk` | ترجمة معرف خارجي إلى كيان معتمد وفق تاريخ `EffectiveAt` مع تثبيت نسخة الخريطة. | `mapping.AppliedSnapshot` |
 | **القافلة المتسلسلة** | `Sequential Convoy` | فرض الترتيب التسلسلي على مستوى `(TenantID, CompanyID, OrderingKey)` مع توازي بقية الشركات. | `contracts.OrderingKey` |
 | **رمز التسييج** | `Fencing Token` | رقم رتيب متزايد يُمنح مع عقد الحجز (`Lease`) لمنع العامل المتأخر من إفساد الحالة. | `orchestration.FencingToken` |
-| **التصنيف الثلاثي للنتيجة** | `Three-Way Outcome` | تصنيف رد المحرك حصراً إلى: نجاح مؤكد، رفض محاسبي نهائي، عطل مؤقت، أو نتيجة مجهولة. | `gateway.SubmissionStatus` |
-| **التحقق قبل إعادة التشغيل** | `Check-Before-Replay` | استعلام حالة المحرك بمفتاح التكرار قبل السماح بأي إعادة إرسال لحدث متعثر أو منقطع. | `gateway.GetStatus` |
+| **التصنيف الثلاثي للنتيجة** | `Three-Way Outcome` | تصنيف رد المحرك حصراً إلى: نجاح مؤكد، رفض محاسبي نهائي، عطل مؤقت، أو نتيجة مجهولة. | `port.SubmissionStatus` |
+| **التحقق قبل إعادة التشغيل** | `Check-Before-Replay` | استعلام حالة المحرك بمفتاح التكرار قبل السماح بأي إعادة إرسال لحدث متعثر أو منقطع. | `port.EngineGateway.GetStatus` |
 | **طابور العزل** | `Dead Letter Queue (DLQ)` | سجل دائم للأحداث الفاشلة نهائياً أو السامة مع سبب العزل وسجل المحاولات دون حذف صامت. | `dead_letter_events` |
 | **سجل الصادر المعاملاتي** | `Transactional Outbox` | جدول إشعارات صادر يُكتب في نفس معاملة تحديث الحالة لضمان عدم فقدان الإشعارات. | `outbox_messages` |
