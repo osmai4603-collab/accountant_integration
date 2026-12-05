@@ -27,9 +27,12 @@ type RateLimiter struct {
 	trustedProxies []netip.Prefix
 	mu             sync.Mutex
 	buckets        map[string]*bucket
+	maxBuckets     int
 	stop           chan struct{}
 	closeOnce      sync.Once
 }
+
+const defaultMaxBuckets = 10_000
 
 func NewRateLimiter(rps float64, burst int) *RateLimiter {
 	return NewRateLimiterWithTrustedProxies(rps, burst, nil)
@@ -49,6 +52,7 @@ func NewRateLimiterWithTrustedProxies(rps float64, burst int, trustedProxies []n
 		burst:          float64(burst),
 		trustedProxies: normalizePrefixes(trustedProxies),
 		buckets:        make(map[string]*bucket),
+		maxBuckets:     defaultMaxBuckets,
 		stop:           make(chan struct{}),
 	}
 	go l.cleanExpired(time.Minute)
@@ -127,6 +131,19 @@ func (l *RateLimiter) allow(key string, now time.Time) (string, bool) {
 
 	b, ok := l.buckets[key]
 	if !ok {
+		if len(l.buckets) >= l.maxBuckets {
+			var oldestKey string
+			var oldestSeen time.Time
+			for existingKey, existing := range l.buckets {
+				if oldestKey == "" || existing.lastSeen.Before(oldestSeen) {
+					oldestKey = existingKey
+					oldestSeen = existing.lastSeen
+				}
+			}
+			if oldestKey != "" {
+				delete(l.buckets, oldestKey)
+			}
+		}
 		b = &bucket{tokens: l.burst, lastRefill: now, lastSeen: now}
 		l.buckets[key] = b
 	}

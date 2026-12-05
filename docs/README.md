@@ -15,7 +15,7 @@
 | [`api/`](./api/) | عقود OpenAPI (`admin`/`inbound`) | نشط (مصدر عقد الواجهة) |
 | [`architecture/`](./architecture/) | التصميم المعماري ومواصفات الحدود/UFIS | نشط (مرجعي معماري) |
 | [`specifications/`](./specifications/) | الثوابت الوظيفية والتقنية والهندسية | نشط (معياري) |
-| [`operations/`](./operations/) | أدلة التشغيل/الإدارة/الترحيل (runbooks) | نشط (تشغيلي) |
+| [`operations/`](./operations/) | أدلة التشغيل/الإدارة/الترحيل ([`production-runbook-ar.md`](./operations/production-runbook-ar.md)، [`INTEGRATION_PLATFORM_PRODUCTION_READINESS.md`](./operations/INTEGRATION_PLATFORM_PRODUCTION_READINESS.md)، [`integrations/`](./operations/integrations/)) | نشط (تشغيلي) |
 | [`references/`](./references/) | مراجع داعمة ومعايير كتابة | نشط/مرجعي |
 | [`analysis/`](./analysis/) | تحليلات وبحوث وتقييمات | نشط (تاريخي/تحليلي) |
 | [`analysis/evaluation/`](./analysis/evaluation/) | تقارير التقييم | نشط (أحدث تقييم: `PROJECT_EVALUATION_P21_AR.md`) |

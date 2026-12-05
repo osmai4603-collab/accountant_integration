@@ -1,10 +1,12 @@
 package server
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
 	"testing"
+	"time"
 )
 
 func TestRateLimiterReturns429AndRetryAfter(t *testing.T) {
@@ -175,5 +177,27 @@ func TestRateLimiterHonorsXRealIPFromTrustedProxy(t *testing.T) {
 	handler.ServeHTTP(rec3, req3)
 	if rec3.Code != http.StatusTooManyRequests {
 		t.Fatalf("repeat client status=%d, want 429", rec3.Code)
+	}
+}
+
+func TestRateLimiterBoundsBucketMap(t *testing.T) {
+	limiter := NewRateLimiter(1, 1)
+	defer limiter.Close()
+	limiter.maxBuckets = 32
+
+	base := time.Now()
+	for i := 0; i < 1000; i++ {
+		key := fmt.Sprintf("192.0.2.%d|token-%d|connector", i/256, i)
+		limiter.allow(key, base.Add(time.Duration(i)*time.Millisecond))
+	}
+
+	limiter.mu.Lock()
+	got := len(limiter.buckets)
+	limiter.mu.Unlock()
+	if got > limiter.maxBuckets {
+		t.Fatalf("bucket count=%d, want <= %d", got, limiter.maxBuckets)
+	}
+	if got != limiter.maxBuckets {
+		t.Fatalf("bucket count=%d, want %d", got, limiter.maxBuckets)
 	}
 }

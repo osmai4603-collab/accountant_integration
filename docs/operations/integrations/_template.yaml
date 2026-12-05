@@ -1,0 +1,56 @@
+# سجل تأهيل واعتماد تكامل خارجي (Integration Qualification Record)
+# انسخ هذا الملف إلى: docs/operations/integrations/<integration-id>.yaml
+# المرجع: ../INTEGRATION_PLATFORM_PRODUCTION_READINESS.md
+
+integration:
+  id: "" # مثال: pos-vendorx-v1
+  name: ""
+  external_product: ""
+  vendor: ""
+  product_version: ""
+  sector: "" # pos | erp | wms | mes | other
+  environment: "sandbox" # sandbox | pilot | production
+  connector_id: ""
+  connector_type: "webhook" # webhook | rest_pull | file
+  schema_versions: []
+  event_types: []
+
+scope:
+  tenant_id: ""
+  company_id: ""
+  allowed_ledger_ids: []
+
+security:
+  authentication_method: "" # hmac-sha256 | oauth2 | other
+  secret_reference: "" # اسم المرجع في Secret Manager فقط — يُمنع وضع الأسرار الفعلية هنا
+  secret_rotation_tested: false
+  tenant_isolation_tested: false
+  ledger_scope_tested: false
+
+accounting:
+  ufis_ruleset_version: ""
+  mapping_version: ""
+  routing_version: ""
+  fx_policy: ""
+  accounting_owner_approval: ""
+
+verification:
+  contract_tests: "NOT_RUN" # NOT_RUN | PASS | FAIL
+  connector_tests: "NOT_RUN"
+  integration_tests: "NOT_RUN"
+  idempotency_tests: "NOT_RUN"
+  failure_recovery_tests: "NOT_RUN"
+  security_tests: "NOT_RUN"
+  reconciliation_tests: "NOT_RUN"
+  pilot: "NOT_RUN"
+
+approval:
+  status: "DRAFT" # DRAFT | DEVELOPMENT | SANDBOX_VERIFIED | PILOT | APPROVED | SUSPENDED | RETIRED
+  platform_owner: ""
+  integration_owner: ""
+  sector_owner: ""
+  accounting_owner: ""
+  security_owner: ""
+  qa_owner: ""
+  operations_owner: ""
+  approved_at: ""

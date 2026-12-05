@@ -291,6 +291,38 @@ func TestLoadRejectsNegativeDurations(t *testing.T) {
 	}
 }
 
+func TestLoadRejectsInvalidDurationSyntax(t *testing.T) {
+	tests := []struct {
+		name string
+		key  string
+	}{
+		{name: "shutdown grace", key: "SHUTDOWN_GRACE_PERIOD"},
+		{name: "read timeout", key: "HTTP_READ_TIMEOUT"},
+		{name: "read header timeout", key: "HTTP_READ_HEADER_TIMEOUT"},
+		{name: "write timeout", key: "HTTP_WRITE_TIMEOUT"},
+		{name: "idle timeout", key: "HTTP_IDLE_TIMEOUT"},
+		{name: "drain delay", key: "DRAIN_DELAY"},
+		{name: "worker poll wait", key: "WORKER_POLL_INTERVAL"},
+		{name: "retry budget window", key: "RETRY_BUDGET_WINDOW"},
+		{name: "circuit breaker cooldown", key: "CIRCUIT_BREAKER_COOLDOWN"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			clearLifecycleEnv(t)
+			t.Setenv(tt.key, "not-a-duration")
+
+			_, err := Load("test-service")
+			if err == nil {
+				t.Fatalf("Load() error = nil, want error containing %q", tt.key)
+			}
+			if !strings.Contains(err.Error(), tt.key) {
+				t.Errorf("Load() error = %q, want it to mention %q", err, tt.key)
+			}
+		})
+	}
+}
+
 func TestLoadRejectsZeroHTTPTimeouts(t *testing.T) {
 	clearLifecycleEnv(t)
 	t.Setenv("HTTP_READ_TIMEOUT", "0s")

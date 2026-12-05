@@ -280,6 +280,8 @@ Status, Reconciliation, Audit & Operations
 
 ## ملحق A — نموذج سجل اعتماد تكامل خارجي
 
+يتوفر القالب الجاهز للنسخ والتعبئة لكل نظام خارجي جديد في [`integrations/_template.yaml`](./integrations/_template.yaml) وفق التعليمات في [`integrations/README.md`](./integrations/README.md):
+
 ```yaml
 integration:
   id: ""

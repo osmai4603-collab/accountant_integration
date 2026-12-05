@@ -75,16 +75,16 @@ func Load(serviceName string) (Config, error) {
 		OutboxHMACSecret:        os.Getenv("OUTBOX_HMAC_SECRET"),
 		OutboxRequireHTTPS:      appEnv != "local" && appEnv != "development" && appEnv != "test",
 		OutboxAllowedHosts:      csvOrEmpty("OUTBOX_ALLOWED_HOSTS"),
-		ShutdownGrace:           durationOrDefault("SHUTDOWN_GRACE_PERIOD", 15*time.Second),
-		HTTPReadTimeout:         durationOrDefault("HTTP_READ_TIMEOUT", 5*time.Second),
-		HTTPReadHeaderTimeout:   durationOrDefault("HTTP_READ_HEADER_TIMEOUT", 2*time.Second),
-		HTTPWriteTimeout:        durationOrDefault("HTTP_WRITE_TIMEOUT", 10*time.Second),
-		HTTPIdleTimeout:         durationOrDefault("HTTP_IDLE_TIMEOUT", 120*time.Second),
+		ShutdownGrace:           15 * time.Second,
+		HTTPReadTimeout:         5 * time.Second,
+		HTTPReadHeaderTimeout:   2 * time.Second,
+		HTTPWriteTimeout:        10 * time.Second,
+		HTTPIdleTimeout:         120 * time.Second,
 		HTTPRateLimitRPS:        floatOrDefault("HTTP_RATE_LIMIT_RPS", 20),
 		HTTPRateLimitBurst:      intOrDefault("HTTP_RATE_LIMIT_BURST", 40),
-		DrainDelay:              durationOrDefault("DRAIN_DELAY", drainDefault),
+		DrainDelay:              drainDefault,
 		WorkerHealthAddr:        strings.TrimSpace(os.Getenv("WORKER_HEALTH_ADDR")),
-		WorkerPollWait:          durationOrDefault("WORKER_POLL_INTERVAL", 2*time.Second),
+		WorkerPollWait:          2 * time.Second,
 		WorkerBatch:             intOrDefault("WORKER_BATCH_SIZE", 50),
 		RetryBudgetLimit:        100,
 		RetryBudgetWindow:       time.Minute,
@@ -94,6 +94,24 @@ func Load(serviceName string) (Config, error) {
 		LogLevel:                envOrDefault("LOG_LEVEL", "info"),
 	}
 	var err error
+	durationFields := []struct {
+		key      string
+		fallback *time.Duration
+	}{
+		{"SHUTDOWN_GRACE_PERIOD", &cfg.ShutdownGrace},
+		{"HTTP_READ_TIMEOUT", &cfg.HTTPReadTimeout},
+		{"HTTP_READ_HEADER_TIMEOUT", &cfg.HTTPReadHeaderTimeout},
+		{"HTTP_WRITE_TIMEOUT", &cfg.HTTPWriteTimeout},
+		{"HTTP_IDLE_TIMEOUT", &cfg.HTTPIdleTimeout},
+		{"DRAIN_DELAY", &cfg.DrainDelay},
+		{"WORKER_POLL_INTERVAL", &cfg.WorkerPollWait},
+	}
+	for _, field := range durationFields {
+		*field.fallback, err = strictDurationOrDefault(field.key, *field.fallback)
+		if err != nil {
+			return Config{}, err
+		}
+	}
 	if cfg.HTTPRateLimitRPS, err = strictFloatOrDefault("HTTP_RATE_LIMIT_RPS", cfg.HTTPRateLimitRPS); err != nil {
 		return Config{}, err
 	}
@@ -236,18 +254,6 @@ func envOrDefault(key, fallback string) string {
 		return v
 	}
 	return fallback
-}
-
-func durationOrDefault(key string, fallback time.Duration) time.Duration {
-	v := strings.TrimSpace(os.Getenv(key))
-	if v == "" {
-		return fallback
-	}
-	d, err := time.ParseDuration(v)
-	if err != nil {
-		return fallback
-	}
-	return d
 }
 
 func intOrDefault(key string, fallback int) int {

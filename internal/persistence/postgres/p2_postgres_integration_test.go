@@ -318,8 +318,8 @@ func TestP2OutboxLeaseFencingAndTerminalMigration(t *testing.T) {
 	id := uuid.New()
 	if _, err := pool.Exec(ctx, `INSERT INTO outbox_messages
 		(id,event_id,destination,payload,status,attempt_count,idempotency_key)
-		VALUES ($1,'event-p2','https://receiver.example.test/notify',$2,'PENDING',0,'event-p2:POSTED')`,
-		id, []byte(`{"event_id":"event-p2"}`)); err != nil {
+		VALUES ($1,'event-p2','https://receiver.example.test/notify',$2::jsonb,'PENDING',0,'event-p2:POSTED')`,
+		id, `{"event_id":"event-p2"}`); err != nil {
 		t.Fatalf("seed outbox message: %v", err)
 	}
 	message, ok, err := store.ClaimNext(ctx, "worker-a", time.Minute)
