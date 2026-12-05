@@ -10,8 +10,6 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/osmai4603-collab/accountant_engine/pkg/sdk"
-	enginepostgres "github.com/osmai4603-collab/accountant_engine/storage/postgres"
 	"github.com/osmai4603-collab/accountant_integration/internal/config"
 	"github.com/osmai4603-collab/accountant_integration/internal/derivation"
 	"github.com/osmai4603-collab/accountant_integration/internal/engine/gateway"
@@ -63,21 +61,13 @@ func initWorkerRuntime(ctx context.Context, cfg config.Config, logger *slog.Logg
 		return fail(errors.New("worker integration schema is unavailable; apply the documented migrations"))
 	}
 
-	engineStorage, err := enginepostgres.New(ctx, cfg.EngineDSN)
+	// The gateway owns engine storage, the SDK engine, and their teardown order.
+	engineRuntime, err := gateway.OpenRuntime(ctx, cfg.EngineDSN)
 	if err != nil {
-		return fail(errors.New("worker could not initialize accountant_engine PostgreSQL storage"))
+		return fail(err)
 	}
-	cleanup = append(cleanup, func(context.Context) error { engineStorage.Close(); return nil })
-	engine, err := sdk.NewBuilder(sdk.WithStoragePorts(engineStorage.Ports())).Build(ctx)
-	if err != nil {
-		return fail(errors.New("worker could not build accountant_engine SDK"))
-	}
-	cleanup = append(cleanup, func(cleanupCtx context.Context) error { return engine.CloseWithContext(cleanupCtx) })
+	cleanup = append(cleanup, engineRuntime.Close)
 
-	engineGateway, err := gateway.NewSDKGateway(engine, engineStorage.Driver(), engineStorage)
-	if err != nil {
-		return fail(errors.New("worker could not initialize SDKGateway"))
-	}
 	lifecycleStore, err := postgresstore.NewLifecycleStore(integrationPool)
 	if err != nil {
 		return fail(err)
@@ -138,7 +128,7 @@ func initWorkerRuntime(ctx context.Context, cfg config.Config, logger *slog.Logg
 		}
 		ufisProcessor, err = orchestration.NewUFISProcessor(lifecycleStore, normalization.NewDefaultRegistry(), validation.NewValidator(),
 			resolver, routing.NewSelector(), planner, derivation.NewService(), derivationStore, evaluator,
-			rulesStore, mapper, postingStore, engineGateway, engineGateway,
+			rulesStore, mapper, postingStore, engineRuntime, engineRuntime,
 			orchestration.UFISProcessorOptions{EngineTimeout: 30 * time.Second,
 				RetryBudget: retryBudget, CircuitBreaker: circuitBreaker})
 		if err != nil {
@@ -148,7 +138,7 @@ func initWorkerRuntime(ctx context.Context, cfg config.Config, logger *slog.Logg
 	}
 	processor, err := orchestration.NewProcessor(
 		lifecycleStore, normalization.NewDefaultRegistry(), validation.NewValidator(),
-		resolver, routing.NewSelector(), mapper, engineGateway,
+		resolver, routing.NewSelector(), mapper, engineRuntime,
 		orchestration.ProcessorOptions{WorkerID: workerID, LeaseDuration: 2 * time.Minute, EngineTimeout: 30 * time.Second,
 			RetryBudget: retryBudget, CircuitBreaker: circuitBreaker,
 			UFISProcessor: ufisProcessor, UFISEventTypes: cfg.UFISEventTypes},
@@ -182,7 +172,7 @@ func initWorkerRuntime(ctx context.Context, cfg config.Config, logger *slog.Logg
 		logger.Warn("outbox relay is disabled; set OUTBOX_HMAC_SECRET to deliver configured notifications")
 	}
 	readinessCheck := func(checkCtx context.Context) error {
-		return errors.Join(integrationPool.Ping(checkCtx), postgresstore.CheckIntegrationSchema(checkCtx, integrationPool), engineGateway.HealthCheck(checkCtx))
+		return errors.Join(integrationPool.Ping(checkCtx), postgresstore.CheckIntegrationSchema(checkCtx, integrationPool), engineRuntime.HealthCheck(checkCtx))
 	}
 	return &workerRuntime{
 		processor: processor, outbox: outboxRelay, integrationPool: integrationPool,

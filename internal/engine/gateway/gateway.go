@@ -1,6 +1,15 @@
-// Package gateway is the ONLY package in accountant_integration permitted to
-// import github.com/osmai4603-collab/accountant_engine/pkg/sdk and its public
-// API/SPI packages (§15.1). It acts as an Anti-Corruption Layer (ACL).
+// Package gateway is the ONLY production package in accountant_integration
+// permitted to import github.com/osmai4603-collab/accountant_engine/pkg/sdk,
+// its public API/SPI packages, and its storage/postgres adapter (§15.1). It
+// acts as an Anti-Corruption Layer (ACL) and owns the complete in-process
+// engine runtime: the engine storage adapter, the sdk.Engine, and their
+// lifecycle. Production entrypoints such as cmd/worker must depend only on the
+// EngineGateway and ReversalGateway ports exposed here.
+//
+// Test-only fixtures may construct sdk.Engine directly to exercise the real
+// engine against PostgreSQL (for example cmd/api/p2_e2e_integration_test.go
+// and tests/testsupport). Those are intentional test exceptions, not production
+// wiring.
 package gateway
 
 import (

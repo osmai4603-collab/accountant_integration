@@ -116,6 +116,9 @@ func NewSaleFixture(t *testing.T) *SaleFixture {
 	return fixture
 }
 
+// NewRuntime constructs the real engine for test fixtures. This is an
+// intentional test-only exception to the production boundary; production
+// entrypoints must use gateway.OpenRuntime instead.
 func (f *SaleFixture) NewRuntime(t *testing.T) *Runtime {
 	t.Helper()
 	engine, err := sdk.NewBuilder(sdk.WithStoragePorts(f.EngineStorage.Ports())).Build(context.Background())

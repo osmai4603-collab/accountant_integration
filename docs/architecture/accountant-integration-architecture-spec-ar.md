@@ -41,7 +41,7 @@
 الهدف ليس بناء محرك محاسبي ثانٍ، ولا نقل منطق التشغيل القطاعي إلى المحرك. النظام الخارجي يظل مصدراً للحقيقة التشغيلية، وطبقة التكامل مسؤولة عن النقل والتوحيد والتوجيه والاعتمادية، بينما يظل المحرك مسؤولاً عن صحة المعالجة المحاسبية وسياساتها والترحيل.
 
 > **القرار المعماري المركزي**  
-> مشروع Go مستقل، Modular Monolith في البداية، قاعدة بيانات PostgreSQL مستقلة، وفصل تشغيلي إلى نقاط دخول `cmd/api` (Data Plane للاستقبال)، `cmd/worker` (Processing Plane للمعالجة الخلفية)، `cmd/admin` (Control Plane للإدارة والمطابقة)، و`cmd/migrate` (تطبيق/تراجع هجرات المخطط). يتم تضمين المحرك كمكتبة Go (In-Process) داخل `cmd/worker` عبر `pkg/sdk` و`pkg/spi/*` فقط، بينما تبقى بقية نقاط الدخول معزولة عن SDK المحرك.
+> مشروع Go مستقل، Modular Monolith في البداية، قاعدة بيانات PostgreSQL مستقلة، وفصل تشغيلي إلى نقاط دخول `cmd/api` (Data Plane للاستقبال)، `cmd/worker` (Processing Plane للمعالجة الخلفية)، `cmd/admin` (Control Plane للإدارة والمطابقة)، و`cmd/migrate` (تطبيق/تراجع هجرات المخطط). يتم تضمين المحرك كمكتبة Go (In-Process) داخل عملية `cmd/worker`، لكن ملكية تكامل `pkg/sdk` و`pkg/spi/*` ومحوّل `storage/postgres` تبقى محصورة في `internal/engine/gateway`، بينما تبقى بقية نقاط الدخول ومنها `cmd/worker` نفسه معزولة عن SDK المحرك وتخزينه.
 
 ## فهرس المحتويات
 
@@ -371,9 +371,9 @@ Dimensions map[string]string
 
 ## 8.1 Engine Gateway ونموذج الاستضافة (In-Process SDK)
 
-المحرك `accountant_engine` هو **مكتبة Go مضمّنة (In-Process Library)** (`github.com/osmai4603-collab/accounting_engine/pkg/sdk`) ولا يوفّر خادم HTTP أو gRPC. لذلك تستضيف عملية `cmd/worker` مثيل `sdk.Engine` (مع `storage/postgres` لقاعدة المحرك)، بينما تظل عملية `cmd/api` معزولة وتتعامل مع قاعدة بيانات التكامل (`Inbox`) فقط.
+المحرك `accountant_engine` هو **مكتبة Go مضمّنة (In-Process Library)** (`github.com/osmai4603-collab/accounting_engine/pkg/sdk`) ولا يوفّر خادم HTTP أو gRPC. تستضيف عملية `cmd/worker` المحرك داخل العملية نفسها، لكن `internal/engine/gateway` هو المالك الوحيد لدورة حياة المحرك: ينشئ محوّل `storage/postgres` لقاعدة المحرك، ثم يبني مثيل `sdk.Engine`، ويعرضه عبر `EngineGateway` و`ReversalGateway`، ويغلقهما بالترتيب الصحيح عند الإيقاف. لا ينشئ `cmd/worker` أو أي نقطة دخول إنتاجية أخرى المحرك أو تخزينه مباشرة. تظل عملية `cmd/api` معزولة وتتعامل مع قاعدة بيانات التكامل (`Inbox`) فقط.
 
-بوابة المحرك (`internal/engine/gateway`) هي الحد الوحيد المسؤول عن تحويل الحدث الموحد إلى العقد العام للمحرك (`sdk.Engine`) وتضمين `application.Principal` في السياق. بقية مكونات التكامل تتعامل مع واجهة داخلية مستقرة:
+بوابة المحرك (`internal/engine/gateway`) هي الحد الوحيد المسؤول عن تحويل الحدث الموحد إلى العقد العام للمحرك (`sdk.Engine`) وتضمين `application.Principal` في السياق، وعن امتلاك محوّل تخزين المحرك. بقية مكونات التكامل تتعامل مع واجهة داخلية مستقرة:
 
 ```go
 type EngineGateway interface {
@@ -402,6 +402,8 @@ type EngineGateway interface {
 - تمييز رفض المحرك عن تعذر معرفة النتيجة بسبب انقطاع الاتصال.
 
 - تطبيع نتائج SDK/API إلى EngineResult داخلي واضح.
+
+- امتلاك دورة حياة محوّل تخزين المحرك (`storage/postgres`) ومثيل `sdk.Engine` وإنشائهما وإغلاقهما، وتنظيف الموارد الجزئية عند فشل التهيئة.
 
 - حفظ معرف الإرسال أو القيد أو الترحيل الذي يعيده المحرك، عندما يوفره.
 
@@ -671,7 +673,7 @@ accountant-integration/
 │ ├── routing/ # processing route selection  
 │ ├── mapping/ # source references and dimensions  
 │ ├── orchestration/ # lifecycle and workflow  
-│ ├── engine/gateway/ # public engine contract adapter  
+│ ├── engine/gateway/ # engine ACL: SDK + storage adapter + runtime owner  
 │ ├── reliability/ # inbox, retry, idempotency, dlq, replay  
 │ ├── reconciliation/ # source-to-engine matching  
 │ ├── security/ # authn, authz, secrets, signatures  
@@ -703,7 +705,9 @@ accountant-integration/
 
 - persistence تنفذ واجهات التخزين المعرفة في طبقة مناسبة.
 
-- engine/gateway هو المكان الوحيد الذي يعتمد على SDK الرسمي للمحرك.
+- engine/gateway هو المكان الوحيد في كود الإنتاج الذي يعتمد على SDK الرسمي للمحرك (`pkg/sdk` و`pkg/api/v1` و`pkg/spi/*`) وعلى محوّل تخزين المحرك (`storage/postgres`). يملك Gateway إنشاء المحرك ومحوّل التخزين وإغلاقهما، بينما تعتمد `cmd/worker` على واجهات `EngineGateway`/`ReversalGateway` فقط.
+
+- ملفات الاختبار التي تبني `sdk.Engine` مباشرة (مثل `cmd/api/p2_e2e_integration_test.go` و`tests/testsupport`) هي استثناء مقصود لاختبار المحرك الحقيقي، وليست توصيلاً إنتاجياً ولا يجوز نسخ نمطها إلى `cmd/*` أو بقية كود الإنتاج.
 
 - لا تنشئ shared-contracts منفصلاً منذ البداية إلا إذا ثبت وجود أكثر من مستهلك مستقل يحتاج إصدار العقود خارج المشروع.
 

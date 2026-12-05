@@ -37,6 +37,11 @@ import (
 
 // This test is an executable acceptance check for the P2 vertical slice. It
 // uses isolated PostgreSQL schemas and the real SDK/PostgreSQL engine adapter.
+//
+// This is an intentional test-only exception to the production rule that only
+// internal/engine/gateway may import accountant_engine: the test must seed an
+// isolated engine schema and construct the real engine directly to verify the
+// end-to-end posting path. Production entrypoints use gateway.OpenRuntime.
 func TestP2VerticalSlicePostsSignedSaleThroughSDK(t *testing.T) {
 	integrationDSN := strings.TrimSpace(os.Getenv("INTEGRATION_DB_DSN"))
 	engineDSN := strings.TrimSpace(os.Getenv("ENGINE_DB_DSN"))
