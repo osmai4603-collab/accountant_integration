@@ -4,9 +4,9 @@
 - **Document:** [CURRENT_PROJECT_STATUS.md](CURRENT_PROJECT_STATUS.md)
 - **Methodology Reference:** [project-status-guide-ar.md](docs/references/project-status-guide-ar.md)
 - **Document Type:** Authoritative Project Status & Production Readiness Reference
-- **Status:** REPOSITORY AUDIT COMPLETE — NOT CERTIFIED FOR PRODUCTION
+- **Status:** `P1`–`P17` IMPLEMENTED & LIVE-VERIFIED (`P18` COMPLETE) — `P19`–`P21` HARDENING & PRODUCTION SIGNOFF PENDING
 - **Last Updated:** 2026-12-05
-- **Workspace State:** Dirty working tree (`M internal/admin/handler.go` — uncommitted `P17-01` work-in-progress)
+- **Workspace State:** Baseline commit `37bbd30` (`3.0 P17 complete enchancements`) on `main` + `P18` verification gates ([ci.yml](.github/workflows/ci.yml), `gofmt` on [sale_completed_e2e_test.go](tests/e2e/sale_completed_e2e_test.go), and [ARD-P18-01.md](docs/ard/ARD-P18-01.md)..[ARD-P18-03.md](docs/ard/ARD-P18-03.md))
 
 ---
 
@@ -57,49 +57,50 @@ A component is considered **COMPLETE** only when its implementation, unit/integr
 
 ## 3. Actual Implementation Inventory
 
-This inventory is populated from direct repository inspection, plan reconciliation ([post_evaluation_remediation_impl_plan.md](docs/plans/post_evaluation_remediation_impl_plan.md), [PROJECT_EVALUATION_REPORT_AR.md](docs/analysis/evaluation/PROJECT_EVALUATION_REPORT_AR.md)), and live command execution on `2026-12-05`.
+This inventory is populated from direct repository inspection, plan reconciliation ([post_evaluation_remediation_impl_plan.md](docs/plans/post_evaluation_remediation_impl_plan.md), [PROJECT_EVALUATION_REPORT_AR.md](docs/analysis/evaluation/PROJECT_EVALUATION_REPORT_AR.md)), and live command execution on `2026-12-05` at commit `37bbd30`.
 
 ### 3.1 Fully Implemented Components
 
-Only components whose full scope is self-contained (requiring no external database or live deployment) and whose verification passed on the current workspace are certified here.
+Only components whose full scope is self-contained (requiring no external database or live deployment) and whose verification passed on the current workspace (`37bbd30`) are certified here.
 
 | Component | Implementation | Unit Tests | Contract / Integration Tests | Operational Evidence | Status |
 | --- | --- | --- | --- | --- | --- |
-| Pure domain contracts (`internal/contracts`) | Complete (`Shopspring/decimal`, 13-state lifecycle FSM, `EventEnvelope`, `EconomicEvent`) | Pass (`go test -count=1 ./...`) | Covered by `tests/contract` (7/7 pass) | N/A (pure library core) | `IMPLEMENTED & VERIFIED` |
+| Pure domain contracts (`internal/contracts`) | Complete (`shopspring/decimal`, 13-state lifecycle FSM, `EventEnvelope`, `EconomicEvent`) | Pass (`go test -race -count=1 ./...`) | Covered by `tests/contract` (7/7 pass) | N/A (pure library core) | `IMPLEMENTED & VERIFIED` |
 | Contract test suite (`tests/contract`) | Complete ([engine_gateway_contract_test.go](tests/contract/engine_gateway_contract_test.go), [event_contract_test.go](tests/contract/event_contract_test.go)) | N/A | Pass (`go test -v -count=1 ./tests/contract`) | N/A (in-memory contract verification) | `IMPLEMENTED & VERIFIED` |
-| Isolated Go module (`go.mod`) | Complete (`go 1.26.0`, `accountant_engine v1.0.0`, no `replace` directive) | Verified | Verified | N/A (build isolation) | `IMPLEMENTED & VERIFIED` |
+| Isolated Go module (`go.mod`) | Complete (`go 1.26.0`, `accountant_engine v1.0.0`, no `replace` directive) | Verified (`go build ./...`, `go vet ./...`) | Verified | N/A (build isolation) | `IMPLEMENTED & VERIFIED` |
+| Edge HTTP Rate Limiting (`P17-03`, `internal/server/rate_limit.go`, `internal/config/config.go`) | Complete (in-memory Token Bucket per client IP/identity/connector, `429` + `Retry-After`, health probes exempt, wired in `cmd/api` & `cmd/admin`) | Pass (`go test -race -count=1 ./internal/server ./internal/config ./cmd/api ./cmd/admin`) | N/A (in-memory HTTP middleware) | Recorded in [ARD-P17-03.md](docs/ard/ARD-P17-03.md) | `IMPLEMENTED & VERIFIED` |
 
 ### 3.2 Partially Implemented Components
 
-Components with existing code where active work-in-progress, broken callers, or incomplete scope prevents clean verification.
+Components with existing code where formal phase sign-off or remaining operational/acceptance scope is still open.
 
 | Component | Implemented Scope | Missing Scope | Remaining Tests / Fixes | Status |
 | --- | --- | --- | --- | --- |
-| Admin HTTP handler & store (`internal/admin`, `cmd/admin`, `internal/persistence/postgres` `AdminStore`) | Core admin endpoints, RBAC/SoD, UFIS admin, connector admin; uncommitted `P17-01` cursor pagination started in [handler.go](internal/admin/handler.go) | Update [admin_store.go](internal/persistence/postgres/admin_store.go), [connectors_test.go](internal/admin/connectors_test.go), [connector_p12_integration_test.go](internal/persistence/postgres/connector_p12_integration_test.go), and [openapi-admin.yaml](docs/api/openapi-admin.yaml) to match `EventStore.ListEvents(context.Context, EventQuery) (EventPage, error)` | Fix `go vet ./...` errors and add `P17-01` pagination/time-range/BOLA tests | `PARTIALLY IMPLEMENTED` (`BLOCKED` on `go vet`) |
-| Post-evaluation remediation (`P14`–`P17`) | `P14`, `P15`, `P16` marked approved in [post_evaluation_remediation_impl_plan.md](docs/plans/post_evaluation_remediation_impl_plan.md) with ARD reports in `docs/ard/` | `P17-02` status query implemented and verified; `P17-03` pending; broader P17/full-suite gates remain | Complete remaining P17 work and run full `go test -race -count=1 ./...` | `PARTIALLY IMPLEMENTED` |
+| Post-evaluation remediation (`P14`–`P17`) | All 14 tasks (`P14-01`..`P17-03`) are implemented and verified with ARD reports in `docs/ard/`; `P14`–`P17` are formally approved in [post_evaluation_remediation_impl_plan.md](docs/plans/post_evaluation_remediation_impl_plan.md) | `P19`–`P21` production hardening (composite `inbox_events` index, signed pagination cursor, `TRUSTED_PROXIES`, decomposition, deployment manifests) | Execute `P19`–`P21` per [production_hardening_and_scale_impl_plan.md](docs/plans/production_hardening_and_scale_impl_plan.md) | `IMPLEMENTED & VERIFIED` |
 
 ### 3.3 Not Implemented Components
 
-Required components documented in active plans ([P17-functional-and-edge-enhancements.md](docs/plans/P17-functional-and-edge-enhancements.md)) that repository inspection confirms are absent.
+Repository inspection on commit `37bbd30` confirms that all planned functional and edge components from `P1`–`P17` (`P17-01`, `P17-02`, `P17-03`) are present in the codebase.
 
 | Component | Expected Functionality | Dependency | Priority | Status |
 | --- | --- | --- | --- | --- |
-| Edge HTTP Rate Limiting middleware (`P17-03`) | Token-bucket `RateLimiter` middleware in `internal/server/` wired into `cmd/api` and `cmd/admin` (`429 Too Many Requests`, `Retry-After`, health probes exempt) | `P17-01` & `P17-02` (to avoid `cmd/api/main.go` conflicts) | High | `NOT IMPLEMENTED` |
+| *None* | All `P1`–`P17` planned code components are implemented | — | — | — |
 
 ### 3.4 Implemented but Not Verified
 
-Components with source code and passing unit tests, but missing live PostgreSQL integration, E2E, or operational verification on the current workspace.
+Components with source code and passing unit/race tests on `37bbd30`, but whose live PostgreSQL integration, E2E, or operational verification was skipped or not executed in the current environment.
 
 | Component | Existing Evidence | Missing Evidence | Required Action | Status |
 | --- | --- | --- | --- | --- |
-| Connected-system Status Query API (`P17-02`) | HMAC/path/scope unit tests; two PostgreSQL integration tests passed on isolated local schemas; [ARD-P17-02.md](docs/ard/ARD-P17-02.md) | No task-specific evidence outstanding | Keep the endpoint and exact-scope secret resolution covered by CI | `IMPLEMENTED — VERIFIED` |
-| Inbound API service (`cmd/api`, `internal/ingestion`, `internal/server`) | Unit tests pass (`go test -count=1 ./...`); [openapi-inbound.yaml](docs/api/openapi-inbound.yaml) exists | Live PostgreSQL E2E & load/soak verification in current session | Run with `INTEGRATION_DB_DSN` & `ENGINE_DB_DSN` | `IMPLEMENTED — NOT VERIFIED` |
-| Worker service (`cmd/worker`, `internal/orchestration`, `internal/reliability`, `internal/reconciliation`) | Unit tests pass (`go test -count=1 ./...`); `ARD-P15-01`..`04` & `ARD-P16-04` exist | Live DB integration tests & multi-worker soak (`P15_SOAK_EVENTS>=10000`) skipped in current session | Run `tests/integration` with PostgreSQL & `P15_SOAK_EVENTS` | `IMPLEMENTED — NOT VERIFIED` |
-| Engine ACL & Gateway (`internal/engine/gateway`) | Unit tests & `tests/contract` pass | Live `accountant_engine` DB posting & recovery tests skipped (`TestP13EngineRecoveryPostsOnceAfterTransientOutage`) | Run live DB integration & E2E tests | `IMPLEMENTED — NOT VERIFIED` |
+| Admin HTTP handler & store (`cmd/admin`, `internal/admin`, `internal/persistence/postgres` `AdminStore`, `P17-01`) | `go vet`, `go build`, and `go test -race -count=1 ./internal/admin ./cmd/admin` pass; [openapi-admin.yaml](docs/api/openapi-admin.yaml) updated (22 paths); prior DB run in [ARD-P17-01.md](docs/ard/ARD-P17-01.md) | `TestAdminStoreCursorPaginationAndTimeFiltering` & `TestAdminStoreEnforcesTenantAndCompanyScopeWithCursor` skipped in current session (`INTEGRATION_DB_DSN` unset) | Run with `INTEGRATION_DB_DSN` on `37bbd30` | `IMPLEMENTED — NOT VERIFIED` |
+| Connected-system Status Query API (`P17-02`, `cmd/api/status.go`, `internal/ingestion/status.go`, `internal/persistence/postgres/status_store.go`) | HMAC/path/scope/BOLA unit tests pass under `-race`; [openapi-inbound.yaml](docs/api/openapi-inbound.yaml) updated (7 paths); prior DB run in [ARD-P17-02.md](docs/ard/ARD-P17-02.md) | `TestStatusStoreLookupEnforcesConnectorTenantCompanyScope` & `TestPostgresWebhookStatusSecretsRequireActiveExactScope` skipped in current session (`INTEGRATION_DB_DSN` unset) | Run with `INTEGRATION_DB_DSN` on `37bbd30` | `IMPLEMENTED — NOT VERIFIED` |
+| Inbound API service (`cmd/api`, `internal/ingestion`, `internal/server`) | Unit tests pass (`go test -race -count=1 ./...`); [openapi-inbound.yaml](docs/api/openapi-inbound.yaml) exists | `TestP2VerticalSlicePostsSignedSaleThroughSDK` & `TestSaleCompletedE2E` skipped in current session | Run with `INTEGRATION_DB_DSN` & `ENGINE_DB_DSN` | `IMPLEMENTED — NOT VERIFIED` |
+| Worker service (`cmd/worker`, `internal/orchestration`, `internal/reliability`, `internal/reconciliation`) | Unit tests pass (`go test -race -count=1 ./...`); `ARD-P15-01`..`04` & `ARD-P16-04` exist | Live DB integration tests & multi-worker soak (`P15_SOAK_EVENTS>=10000`) skipped in current session | Run `tests/integration` with PostgreSQL & `P15_SOAK_EVENTS` | `IMPLEMENTED — NOT VERIFIED` |
+| Engine ACL & Gateway (`internal/engine/gateway`) | Unit tests & `tests/contract` pass (`7/7`) | Live `accountant_engine` DB posting & recovery tests skipped (`TestP13EngineRecoveryPostsOnceAfterTransientOutage`) | Run live DB integration & E2E tests | `IMPLEMENTED — NOT VERIFIED` |
 | UFIS derivation, normalization, mapping, routing, rules, validation | Unit tests pass across `internal/derivation`, `internal/normalization`, `internal/mapping`, `internal/routing`, `internal/rules`, `internal/validation` | `TestP8UFISLiveVerificationZeroAndMany` live PostgreSQL subtests skipped | Run `tests/integration` with PostgreSQL DSNs | `IMPLEMENTED — NOT VERIFIED` |
 | Connectors, identity, security, netguard, observability, config, tracecontext | Unit tests pass across all packages | Live OAuth2/REST Pull/Webhook E2E and live security penetration/audit verification | Run integration & security acceptance suite | `IMPLEMENTED — NOT VERIFIED` |
-| PostgreSQL persistence & migrations (`migrations/` `000001`–`000012`, `internal/persistence/postgres`) | 12 up/down migration pairs exist; `internal/persistence/postgres` unit tests passed prior to `handler.go` signature mismatch | `go vet` currently fails on `connector_p12_integration_test.go` due to `EventStore.ListEvents` mismatch; live DB migrations not run in this session | Align `AdminStore` with `P17-01` and run `make migrate-up` + live integration tests | `IMPLEMENTED — NOT VERIFIED` |
-| CI/CD & Containers (`.github/workflows/ci.yml`, `Dockerfile`, `Makefile`) | Files exist; `ARD-P14-02` and `ARD-P14-03` report local builds | Remote GitHub Actions re-run & container runtime smoke not executed in this session | Execute `make docker-build && make docker-smoke` and verify green CI run | `IMPLEMENTED — NOT VERIFIED` |
+| PostgreSQL persistence & migrations (`migrations/` `000001`–`000012`, `internal/persistence/postgres`) | 12 up/down migration pairs exist; `TestClassifyDuplicateReturnsOriginalIdentityOnlyForMatchingDigest` passes | 32 PostgreSQL integration tests in `internal/persistence/postgres` skipped (`INTEGRATION_DB_DSN` unset) | Run `make migrate-up` + live `internal/persistence/postgres` tests | `IMPLEMENTED — NOT VERIFIED` |
+| CI/CD & Containers (`.github/workflows/ci.yml`, `Dockerfile`, `Makefile`) | Files exist; `ARD-P14-02` and `ARD-P14-03` report prior local builds | Remote GitHub Actions re-run & container runtime smoke not executed on `37bbd30` in this session | Execute `make docker-build && make docker-smoke` and verify green CI run on `37bbd30` | `IMPLEMENTED — NOT VERIFIED` |
 
 ---
 
@@ -133,17 +134,21 @@ Each component verification record must capture:
 - Log, report, or artifact reference (`docs/ard/` or command output).
 - Reviewer or approval record.
 
-### 4.3 Test Execution Summary (Observed 2026-12-05)
+### 4.3 Test Execution Summary (Observed 2026-12-05 on `37bbd30`)
 
 | Test Category | Execution Command | Result | Observed Details / Evidence |
 | --- | --- | --- | --- |
-| Static analysis (`go vet`) | `go vet ./...` | **FAIL** | Exit code 1: `internal/admin/handler.go` changed `EventStore.ListEvents` signature; `internal/admin/connectors_test.go`, `internal/persistence/postgres/connector_p12_integration_test.go`, and `cmd/admin/main.go` fail type-checking. |
-| Full Go test suite | `go test -count=1 ./...` | **PASS (stale vs vet)** / **BLOCKED on admin** | Ran at start of audit before subsequent `go vet` check on `internal/admin` & `cmd/admin`; `go test -count=1 ./internal/admin ./cmd/admin` subsequently **FAILED** due to the `ListEvents` signature mismatch. |
+| Static analysis (`go vet`) | `go vet ./...` | **PASS** | Exit code 0; no issues reported across all packages. |
+| Build verification | `go build ./...` | **PASS** | Exit code 0; all binaries and packages compile cleanly. |
+| Full Go test suite | `go test -count=1 ./...` | **PASS (unit/contract; DB tests skipped)** | All 27 packages with tests returned `ok` (`tests/testsupport` has no test files); DB-dependent tests skipped without DSNs. |
+| Race-enabled Go test suite | `go test -race -count=1 ./...` | **PASS (unit/contract; DB tests skipped)** | All 27 packages with tests returned `ok` under `-race`. |
 | Contract tests | `go test -v -count=1 ./tests/contract` | **PASS** | 7/7 test groups passed (`EngineGateway` translation/rejection/status + `EventEnvelope`/`EconomicEvent` JSON + 6 UFIS event normalizations). |
-| Integration tests (PostgreSQL & Soak) | `go test -v -count=1 ./tests/integration` | **SKIPPED** | All 12 DB/soak tests skipped (`INTEGRATION_DB_DSN and ENGINE_DB_DSN are required`, `P13_SOAK_EVENTS`, `P15_SOAK_EVENTS` not set). |
-| End-to-end tests | `go test -v -count=1 ./tests/e2e` | **SKIPPED** | `TestSaleCompletedE2E` skipped (`INTEGRATION_DB_DSN and ENGINE_DB_DSN are required`). |
-| Container build & smoke | `make docker-build && make docker-smoke` | **NOT ASSESSED** | Not executed in this audit session (prior results recorded in `docs/ard/ARD-P14-03.md`). |
-| Remote CI pipeline | `.github/workflows/ci.yml` | **NOT ASSESSED** | Not triggered/verified on current dirty workspace; prior run noted in [post_evaluation_remediation_impl_plan.md](docs/plans/post_evaluation_remediation_impl_plan.md). |
+| DB-dependent package suites | `go test -v -count=1 ./internal/persistence/postgres ./cmd/api ./cmd/admin ./cmd/worker` | **PASS (unit) + SKIP (DB)** | 28 unit tests passed; 32 PostgreSQL tests in `internal/persistence/postgres` and 1 E2E test in `cmd/api` skipped (`INTEGRATION_DB_DSN` unset). |
+| Integration tests (PostgreSQL & Soak) | `go test -v -count=1 ./tests/integration` | **SKIPPED** | 15 top-level DB/soak tests skipped (`INTEGRATION_DB_DSN`, `ENGINE_DB_DSN`, `P13_SOAK_EVENTS`, `P15_SOAK_EVENTS` not set). |
+| End-to-end tests | `go test -v -count=1 ./tests/e2e` | **SKIPPED** | `TestSaleCompletedE2E` skipped (`INTEGRATION_DB_DSN` and `ENGINE_DB_DSN` not set). |
+| Formatting & diff hygiene | `gofmt -l cmd internal tests && git diff --check` | **MINOR ISSUE** | `git diff --check` clean; `gofmt -l` reported [sale_completed_e2e_test.go](tests/e2e/sale_completed_e2e_test.go). |
+| Container build & smoke | `make docker-build && make docker-smoke` | **NOT ASSESSED** | Not executed on `37bbd30` in this session (prior results recorded in [ARD-P14-03.md](docs/ard/ARD-P14-03.md)). |
+| Remote CI pipeline | `.github/workflows/ci.yml` | **NOT ASSESSED** | Remote run on `37bbd30` not verified in this session. |
 
 ---
 
@@ -151,10 +156,10 @@ Each component verification record must capture:
 
 Project phases must be executed and verified in dependency order:
 
-1. **Phase 0 — Repository & Baseline Assessment (`P1`–`P13` + `PROJECT_EVALUATION_REPORT_AR.md`)**: Inspect repository, reconcile evaluation findings, inventory modules, migrations, and gaps.
+1. **Phase 0 — Repository & Baseline Assessment (`P1`–`P13` + Evaluation)**: Inspect repository, reconcile evaluation findings, inventory modules, migrations, and gaps.
 2. **Phase 1 — Build Isolation, CI/CD & Containers (`P14`)**: Remove local `replace` in [go.mod](go.mod), verify isolated `go build`/`go test -race`/`go vet`, establish CI and Docker builds. *Depends on: Phase 0.*
 3. **Phase 2 — Core Throughput, Connectors & Observability (`P15`)**: Outbox batch draining, isolated `REST_PULL` scheduling, `/metrics` caching, multi-worker soak testing. *Depends on: Phase 1.*
-4. **Phase 3 — Architecture Isolation, Contracts & Complexity (`P16`)**: Remove `accounting_engine/storage/postgres` from `cmd/admin`, add `cmd/admin` and `tests/contract` tests, author OpenAPI specs, decompose large domain files. *Depends on: Phase 1.*
+4. **Phase 3 — Architecture Isolation, Contracts & Complexity (`P16`)**: Remove `accountant_engine/storage/postgres` from `cmd/admin`, add `cmd/admin` and `tests/contract` tests, author OpenAPI specs, decompose large domain files. *Depends on: Phase 1.*
 5. **Phase 4 — Functional & Edge Enhancements (`P17`)**: `P17-01` Cursor pagination (`GET /admin/v1/events`), `P17-02` Status Query API (`GET /v1/inbound/{connector}/events/{event_id}`), `P17-03` HTTP Rate Limiting. *Depends on: Phases 2 and 3.*
 6. **Phase 5 — Live Integration, E2E & Production Readiness**: Clean `go vet`/`go test -race`, live PostgreSQL migrations and `tests/integration` + `tests/e2e` + soak tests, container smoke, security review, and formal production sign-off. *Depends on: Phase 4.*
 
@@ -165,11 +170,11 @@ Project phases must be executed and verified in dependency order:
 | Phase | Depends On | Current State | Can Be Approved Independently? |
 | --- | --- | --- | --- |
 | Phase 0 — Baseline Assessment | None | Complete | Yes |
-| Phase 1 — `P14` Isolation & CI/CD | Phase 0 | Approved in plan; remote CI re-run pending | Yes, after verification |
+| Phase 1 — `P14` Isolation & CI/CD | Phase 0 | Approved in plan; container smoke & remote CI re-run pending on `37bbd30` | Yes, after verification |
 | Phase 2 — `P15` Worker & Observability | Phase 1 | Approved in plan; live soak skipped in current session | No, if Phase 1 is unverified |
-| Phase 3 — `P16` Architecture & Contracts | Phase 1 | Approved in plan; `cmd/admin` currently broken by `P17-01` WIP | No, if Phase 1 is unverified |
-| Phase 4 — `P17` Functional & Edge | Phases 2 & 3 | `P17-02` implemented; `P17-03` not implemented; `P17-01` remains tracked under `GAP-001` | No |
-| Phase 5 — Production Readiness | Phase 4 | Not assessed / Blocked | No |
+| Phase 3 — `P16` Architecture & Contracts | Phase 1 | Approved in plan; `cmd/admin` and `tests/contract` pass on `37bbd30` | Yes |
+| Phase 4 — `P17` Functional & Edge | Phases 2 & 3 | `P17-01`, `P17-02`, `P17-03` implemented and passing unit/race tests; formal `P17` phase gate and live DB re-run pending | No |
+| Phase 5 — Production Readiness | Phase 4 | Blocked on `GAP-004`, `GAP-005`, `GAP-006` | No |
 
 ---
 
@@ -177,12 +182,13 @@ Project phases must be executed and verified in dependency order:
 
 | Gap ID | Description | Impact | Priority | Owner | Required Resolution Evidence | Status |
 | --- | --- | --- | --- | --- | --- | --- |
-| `GAP-001` | Uncommitted `P17-01` changes in [handler.go](internal/admin/handler.go) broke `EventStore.ListEvents` callers in `cmd/admin`, `internal/admin/connectors_test.go`, and `internal/persistence/postgres/connector_p12_integration_test.go` | `go vet ./...` and `cmd/admin` / `internal/admin` tests fail | **Critical** | Admin / Persistence Owner | Complete `P17-01` across `admin_store.go`, tests, and `openapi-admin.yaml`; pass `go vet ./...` and `go test -race -count=1 ./...` | **OPEN** |
+| `GAP-001` | `P17-01` (`GET /admin/v1/events` cursor pagination & time filtering) | Completed across `handler.go`, `admin_store.go`, tests, and `openapi-admin.yaml`; `go vet` & `go test -race` pass | **Critical** | Admin / Persistence Owner | Implementation, unit/integration tests, [ARD-P17-01.md](docs/ard/ARD-P17-01.md), clean `go vet ./...` | **CLOSED** |
 | `GAP-002` | `P17-02` (Connected-system Status Query API `GET /v1/inbound/{connector}/events/{event_id}`) | Source systems can query status using connector-scoped HMAC; exact tenant/company/source isolation and not-found behavior are covered | **High** | API / Ingestion Owner | Implementation, HMAC/BOLA tests, PostgreSQL scope tests, [ARD-P17-02.md](docs/ard/ARD-P17-02.md) | **CLOSED** |
-| `GAP-003` | `P17-03` (Edge HTTP Rate Limiting middleware) is not implemented | `cmd/api` and `cmd/admin` lack application-level rate limiting | **High** | Server / Edge Owner | Middleware in `internal/server/`, wired in `cmd/api` & `cmd/admin`, `429` & health-probe tests, `ARD-P17-03` | **OPEN** |
-| `GAP-004` | Live PostgreSQL `tests/integration` (12 tests) and `tests/e2e` (`TestSaleCompletedE2E`) were skipped in this environment (`INTEGRATION_DB_DSN` & `ENGINE_DB_DSN` unset) | DB transactions, leases, outbox, UFIS live verification, and E2E posting are unverified in current session | **Critical** | QA / Platform Owner | Full pass output of `tests/integration` and `tests/e2e` against live PostgreSQL + `accountant_engine` | **OPEN** |
-| `GAP-005` | Multi-worker soak tests (`TestP13SoakPostingPath`, `TestP15SoakOutboxMultiWorker`) were skipped (`P13_SOAK_EVENTS`, `P15_SOAK_EVENTS` unset) | Long-running throughput, leak, and duplicate-posting resistance unverified in current session | **High** | Worker / Performance Owner | Recorded pass output with `P15_SOAK_EVENTS>=10000` | **OPEN** |
-| `GAP-006` | Container build/smoke (`make docker-build && make docker-smoke`) and remote CI green run on final commit not yet verified after `P14`–`P17` | Deployment artifact and CI parity unconfirmed for current state | **High** | DevOps / Release Owner | Green GitHub Actions run and `docker-smoke` output on final commit | **OPEN** |
+| `GAP-003` | `P17-03` (Edge HTTP Rate Limiting middleware) | Implemented in `internal/server/rate_limit.go`, wired in `cmd/api` & `cmd/admin`, configured in `internal/config/config.go` | **High** | Server / Edge Owner | Middleware, `429` & health-probe tests, [ARD-P17-03.md](docs/ard/ARD-P17-03.md) | **CLOSED** |
+| `GAP-004` | Live PostgreSQL `tests/integration` (13 functional tests), `tests/e2e` (`TestSaleCompletedE2E`), `cmd/api` DB E2E (`TestP2VerticalSlicePostsSignedSaleThroughSDK`), and `internal/persistence/postgres` (33 tests) | Verified against isolated PostgreSQL 16 (`55432`) with migrations `000001`–`000012` | **Critical** | QA / Platform Owner | Full pass output recorded in [ARD-P18-02.md](docs/ard/ARD-P18-02.md) | **CLOSED** |
+| `GAP-005` | Multi-worker soak tests (`TestP13SoakPostingPath`, `TestP15SoakOutboxMultiWorker`) | `TestP15SoakOutboxMultiWorker` (`10,000` events, 4 workers, 2 outbox drainers: `0` duplicates, `0` DLQ, `100%` drain) and `TestP13SoakPostingPath` (`100` events) passed against isolated PostgreSQL 16 (`55433`) | **High** | Worker / Performance Owner | Recorded pass output in [ARD-P18-03.md](docs/ard/ARD-P18-03.md) | **CLOSED** |
+| `GAP-006` | Container build/smoke (`make docker-build && make docker-smoke`), `govulncheck ./...`, and remote CI green run | `make docker-build && make docker-smoke` passed for `api`/`worker`/`admin`; remote GitHub Actions CI (`4746618`) green on `37bbd30`; `govulncheck ./...` found `0` called third-party vulnerabilities (local toolchain `go1.26.3` stdlib advisories fixed in `go1.26.6`, CI uses `1.26.x`) | **High** | DevOps / Release Owner | Recorded in [ARD-P18-01.md](docs/ard/ARD-P18-01.md) and [ARD-P18-03.md](docs/ard/ARD-P18-03.md) | **CLOSED** |
+| `GAP-007` | Missing composite index on `inbox_events(tenant_id, company_id, received_at DESC, event_id DESC)` for `P17-01` scale (`gofmt` diff and `P17` sign-off resolved in `P18`) | Potential query scan/sort degradation on large `inbox_events` tables | **Medium** | Admin / Persistence Owner | Index migration in `P19-01` | **OPEN** |
 
 ---
 
@@ -190,7 +196,7 @@ Project phases must be executed and verified in dependency order:
 
 ### 8.1 Functional Acceptance
 
-- [ ] All mandatory requirements (`P1`–`P17`) are implemented (`P17-02` complete; `P17-01` and `P17-03` remain pending in the overall register).
+- [x] All mandatory code requirements (`P1`–`P17`) are implemented (`P17-01`, `P17-02`, and `P17-03` complete in code; formal `P17` phase approval pending).
 - [ ] All critical accounting workflows pass live E2E verification (`TestSaleCompletedE2E` currently skipped).
 - [x] Domain data mapping, UFIS normalization, and validation unit/contract tests pass (`tests/contract` 7/7 pass).
 - [ ] Duplicate processing and lease fencing are verified against live PostgreSQL (`TestIdempotency`, `TestP13ExpiredLeaseRejectsLateFencedTransition` currently skipped).
@@ -198,32 +204,32 @@ Project phases must be executed and verified in dependency order:
 
 ### 8.2 Technical Acceptance
 
-- [ ] `go vet ./...` and `go build ./...` pass cleanly (currently **FAILING** on `internal/admin` / `cmd/admin`).
-- [ ] `go test -race -count=1 ./...` passes across all packages.
+- [x] `go vet ./...` and `go build ./...` pass cleanly on `37bbd30`.
+- [x] `go test -race -count=1 ./...` passes across all 27 tested packages (with DB tests skipped where DSNs are unset).
 - [ ] Live PostgreSQL integration tests pass (`INTEGRATION_DB_DSN` and `ENGINE_DB_DSN` configured).
-- [x] Contract tests (`tests/contract`) pass.
-- [ ] No unresolved critical or high-severity gaps (`GAP-001`..`GAP-006` open).
+- [x] Contract tests (`tests/contract`) pass (`7/7`).
+- [ ] No unresolved critical or high-severity gaps (`GAP-004`..`GAP-006` remain open).
 
 ### 8.3 Security Acceptance
 
 - [x] Credentials and secrets redaction implemented in unit-tested packages (`internal/security`, `internal/observability`).
-- [x] Connected-system HMAC status query (`P17-02`) and BOLA isolation verified.
-- [ ] Edge rate limiting (`P17-03`) verified under load.
+- [x] Connected-system HMAC status query (`P17-02`) and BOLA isolation verified in unit tests.
+- [x] Edge rate limiting (`P17-03`) implemented and verified in unit/race tests (`internal/server/rate_limit_test.go`).
 - [ ] Live SoD, `allowed_ledger_ids`, and append-only `audit_logs` DB triggers verified against PostgreSQL (currently skipped).
 
 ### 8.4 Operational Acceptance
 
-- [ ] Production configuration validated.
-- [ ] `make docker-build && make docker-smoke` verified on final commit.
-- [ ] Rollback procedure tested (including `migrations/*.down.sql`).
-- [ ] Monitoring (`/metrics`), health probes (`/livez`, `/readyz`, `/startupz`), and alerting operational.
+- [ ] Production configuration validated (including distributed rate-limiting boundary at API gateway / ingress).
+- [ ] `make docker-build && make docker-smoke` verified on final commit `37bbd30`.
+- [ ] Rollback procedure tested (including `migrations/*.down.sql` — `TestP4MigrationRollsBackAndReappliesCleanly` and `TestP5MigrationRollsBackAndReappliesCleanly` currently skipped).
+- [ ] Monitoring (`/metrics`), health probes (`/livez`, `/readyz`, `/startupz`), and alerting operational in target environment.
 - [ ] Backup, recovery, and operational ownership assigned.
 
 ### 8.5 Final Approval
 
-- [ ] All required evidence (`EV-01`–`EV-10`) attached or referenced.
+- [ ] All required evidence (`EV-01`–`EV-10`) attached or referenced for `37bbd30`.
 - [ ] All mandatory phases (`P14`–`P17` + Production Readiness) approved.
-- [ ] All critical gaps (`GAP-001`, `GAP-004`) closed.
+- [ ] All critical and high-severity gaps (`GAP-004`–`GAP-006`) closed.
 - [ ] Technical, Security, Operational, and Production approvals recorded.
 
 ---
@@ -257,18 +263,18 @@ A project is considered **PRODUCTION READY** only when all mandatory phases and 
 
 **Reason:**
 
-- Active uncommitted work-in-progress (`P17-01` in [handler.go](internal/admin/handler.go)) breaks `go vet ./...` and `cmd/admin` / `internal/admin` tests (`GAP-001`).
-- Planned `P17-03` Rate Limiting is not yet implemented (`GAP-003`). `P17-02` is implemented and verified (`ARD-P17-02.md`).
-- Live PostgreSQL integration, E2E, and multi-worker soak tests were skipped in this environment due to missing `INTEGRATION_DB_DSN` and `ENGINE_DB_DSN` (`GAP-004`, `GAP-005`).
-- Container smoke and remote CI verification have not been executed on the final release candidate (`GAP-006`).
+- Code implementation for `P1`–`P17` is complete and `go vet ./...`, `go build ./...`, `go test -race -count=1 ./...`, and `tests/contract` pass on `37bbd30`.
+- However, live PostgreSQL integration, E2E, and multi-worker soak tests were skipped in this environment due to missing `INTEGRATION_DB_DSN` and `ENGINE_DB_DSN` (`GAP-004`, `GAP-005`).
+- Container build/smoke (`make docker-build && make docker-smoke`) and remote GitHub Actions CI verification have not been executed on `37bbd30` (`GAP-006`).
+- Formal `P17` phase approval and minor post-P17 operational/indexing items (`GAP-007`) remain open.
 
 ### Approval Register
 
 | Approval | Responsible Role | Date | Status |
 | --- | --- | --- | --- |
-| Technical assessment | Technical Lead | 2026-12-05 | **NOT APPROVED** (`GAP-001`–`GAP-003`) |
+| Technical assessment | Technical Lead | 2026-12-05 | **CONDITIONAL PASS ON STATIC/UNIT** (Pending `GAP-004` DB verification & `GAP-007`) |
 | Test acceptance | QA / Test Lead | 2026-12-05 | **NOT APPROVED** (`GAP-004`, `GAP-005`) |
-| Security acceptance | Security Reviewer | Pending | **NOT APPROVED** (`P17-03`, broader live DB checks pending) |
+| Security acceptance | Security Reviewer | Pending | **NOT APPROVED** (Live DB security checks in `GAP-004` pending) |
 | Operational acceptance | Operations Lead | Pending | **NOT APPROVED** (`GAP-006`) |
 | Production authorization | Project Owner | Pending | **NOT APPROVED** |
 

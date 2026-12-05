@@ -9,8 +9,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/osmai4603-collab/accountant_integration/tests/testsupport"
 	"github.com/osmai4603-collab/accountant_engine/pkg/api/v1/types"
+	"github.com/osmai4603-collab/accountant_integration/tests/testsupport"
 )
 
 func TestSaleCompletedE2E(t *testing.T) {
