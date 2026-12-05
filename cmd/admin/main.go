@@ -19,11 +19,11 @@ import (
 	"github.com/osmai4603-collab/accountant_integration/internal/reliability"
 	"github.com/osmai4603-collab/accountant_integration/internal/security"
 	"github.com/osmai4603-collab/accountant_integration/internal/server"
-	enginepostgres "github.com/osmai4603-collab/accountant_engine/storage/postgres"
 )
 
 // Control Plane entrypoint (§2.10): isolated from Data Plane (cmd/api) and
-// never imports accountant_engine/pkg/sdk directly.
+// never imports engine SDK packages directly; engine access goes through the
+// internal/engine/gateway anti-corruption layer.
 func main() {
 	if err := run(); err != nil {
 		observability.NewLogger("accountant-integration-admin", "error").
@@ -50,83 +50,76 @@ func run() error {
 	if err != nil {
 		return errors.New("admin could not initialize the integration database pool")
 	}
-	enginePool, err := pgxpool.New(startupCtx, cfg.EngineDSN)
+	engineStatus, err := gateway.OpenEngineStatusSource(startupCtx, cfg.EngineDSN)
 	if err != nil {
 		integrationPool.Close()
-		return errors.New("admin could not initialize the engine database pool")
+		return err
 	}
-	if err := errors.Join(integrationPool.Ping(startupCtx), enginePool.Ping(startupCtx),
+	if err := errors.Join(integrationPool.Ping(startupCtx), engineStatus.Ping(startupCtx),
 		postgresstore.CheckIntegrationSchema(startupCtx, integrationPool),
 		postgresstore.CheckUFISAdminSchema(startupCtx, integrationPool)); err != nil {
 		integrationPool.Close()
-		enginePool.Close()
+		engineStatus.Close()
 		return errors.New("admin database or integration schema is unavailable")
 	}
 	verifier, err := security.NewVerifier([]byte(cfg.AdminTokenHMACSecret))
 	if err != nil {
 		integrationPool.Close()
-		enginePool.Close()
+		engineStatus.Close()
 		return err
 	}
 	eventStore, err := postgresstore.NewAdminStore(integrationPool)
 	if err != nil {
 		integrationPool.Close()
-		enginePool.Close()
+		engineStatus.Close()
 		return err
 	}
 	ufisAdminStore, err := postgresstore.NewUFISAdminStore(integrationPool)
 	if err != nil {
 		integrationPool.Close()
-		enginePool.Close()
+		engineStatus.Close()
 		return err
 	}
 	replayStore, err := postgresstore.NewReplayStore(integrationPool)
 	if err != nil {
 		integrationPool.Close()
-		enginePool.Close()
+		engineStatus.Close()
 		return err
 	}
 	reconciliationStore, err := postgresstore.NewReconciliationStore(integrationPool)
 	if err != nil {
 		integrationPool.Close()
-		enginePool.Close()
+		engineStatus.Close()
 		return err
 	}
 	auditStore, err := postgresstore.NewAuditStore(integrationPool)
 	if err != nil {
 		integrationPool.Close()
-		enginePool.Close()
+		engineStatus.Close()
 		return err
 	}
 	connectorStore, err := postgresstore.NewConnectorAdminStore(integrationPool)
 	if err != nil {
 		integrationPool.Close()
-		enginePool.Close()
+		engineStatus.Close()
 		return err
 	}
 	connectorChecker, err := postgresstore.NewPostgresConnectorChecker(integrationPool, cfg.ConnectorTokenEncryptionKey)
 	if err != nil {
 		integrationPool.Close()
-		enginePool.Close()
+		engineStatus.Close()
 		return err
 	}
-	engineAdapter := enginepostgres.NewWithPool(enginePool)
-	statusReader, err := gateway.NewStatusReader(engineAdapter.Ports().Events.Idempotency)
+	replayService, err := reliability.NewReplayService(replayStore, engineStatus.StatusReader())
 	if err != nil {
 		integrationPool.Close()
-		enginePool.Close()
-		return err
-	}
-	replayService, err := reliability.NewReplayService(replayStore, statusReader)
-	if err != nil {
-		integrationPool.Close()
-		enginePool.Close()
+		engineStatus.Close()
 		return err
 	}
 	reconciliationEngine, err := reconciliation.NewEngine(reconciliationStore)
 	if err != nil {
 		integrationPool.Close()
-		enginePool.Close()
+		engineStatus.Close()
 		return err
 	}
 	adminHandler, err := admin.NewHandler(admin.Dependencies{
@@ -136,13 +129,13 @@ func run() error {
 	})
 	if err != nil {
 		integrationPool.Close()
-		enginePool.Close()
+		engineStatus.Close()
 		return err
 	}
 	readinessCheck := func(ctx context.Context) error {
 		checkCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
 		defer cancel()
-		return errors.Join(integrationPool.Ping(checkCtx), enginePool.Ping(checkCtx),
+		return errors.Join(integrationPool.Ping(checkCtx), engineStatus.Ping(checkCtx),
 			postgresstore.CheckIntegrationSchema(checkCtx, integrationPool),
 			postgresstore.CheckUFISAdminSchema(checkCtx, integrationPool))
 	}
@@ -160,7 +153,7 @@ func run() error {
 			logger.Info("Admin cleanup complete")
 			return nil
 		},
-		func(context.Context) error { enginePool.Close(); return nil },
+		func(context.Context) error { engineStatus.Close(); return nil },
 		func(context.Context) error { integrationPool.Close(); return nil },
 	}
 

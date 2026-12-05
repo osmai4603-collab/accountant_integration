@@ -1,0 +1,455 @@
+openapi: 3.0.3
+info:
+  title: Accountant Integration — Data Plane Inbound API
+  version: 1.0.0
+  description: |
+    OpenAPI specification for the **Data Plane** API implemented in `cmd/api/main.go`.
+
+    This API receives signed events from source systems, durably persists them in
+    the `inbox` before returning a response, and exposes standard health probes.
+
+    This specification matches the actual implementation in:
+    - `cmd/api/main.go` (routes, input handling, and responses)
+    - `internal/connectors/webhook.go` (signature headers and verification)
+    - `internal/ingestion/service.go` (required fields and idempotency rules)
+    - `internal/server/health.go` (health probes)
+
+    Operational notes:
+    - Maximum request body size is 1 MiB.
+    - Accepted timestamp window is ±5 minutes by default.
+    - `Bearer` authentication is not used on this API; authentication uses per-connector HMAC.
+servers:
+  - url: http://localhost:8080
+    description: Default value for `HTTP_ADDR=:8080` in development environments.
+tags:
+  - name: Inbound
+    description: Receive inbound events from source systems.
+  - name: Health
+    description: Health and operational probes (Liveness / Readiness / Startup).
+paths:
+  /v1/inbound/{connector}/events:
+    post:
+      tags:
+        - Inbound
+      operationId: acceptInboundEvent
+      summary: Receive and durably accept a signed inbound event
+      description: |
+        Verifies the HMAC-SHA256 signature over `X-Webhook-Timestamp + "." + raw_body`,
+        validates the event fields, and persists it to the inbox. On success, returns
+        `202 Accepted` even if the event is a duplicate (`status=duplicate`).
+
+        Actual validation order:
+        1. Read request body up to 1 MiB (otherwise `413`).
+        2. Verify signature and timestamp (otherwise `401`).
+        3. Validate timestamp as Unix seconds integer (otherwise `400`).
+        4. Validate event fields and idempotency (otherwise `400`).
+        5. Durably persist (otherwise `503`).
+      parameters:
+        - $ref: '#/components/parameters/Connector'
+        - $ref: '#/components/parameters/WebhookTimestamp'
+        - $ref: '#/components/parameters/WebhookSignature'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/Traceparent'
+      requestBody:
+        required: true
+        description: |
+          Unified inbound event validated by `internal/ingestion/service.go`.
+          An idempotency key must be provided either in the `Idempotency-Key` header
+          or in the `idempotency_key` body field. If both are present, they must match.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InboundEvent'
+            examples:
+              saleCompleted:
+                summary: Completed sale event
+                value:
+                  event_type: SALE_COMPLETED
+                  schema_version: "1.0"
+                  tenant_id: tenant-acme
+                  company_id: 4f6a1c2e-8b3d-4e5f-9a01-2b3c4d5e6f70
+                  ledger_id: primary
+                  source_event_id: POS-2026-000123
+                  idempotency_key: pos-2026-000123
+                  occurred_at: 2026-12-05T08:15:00Z
+                  effective_at: 2026-12-05T08:15:00Z
+                  ordering_key: pos-terminal-1
+                  payload:
+                    invoice_number: INV-123
+                    customer_id: CUST-9
+                    total_amount: "150.00"
+                    currency: SAR
+      responses:
+        '202':
+          description: |
+            Event durably persisted. Status is `accepted` for a new event and
+            `duplicate` when resending the same key with the same payload.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InboundAccepted'
+              examples:
+                accepted:
+                  summary: New event
+                  value:
+                    event_id: 9b2f4c6d-1e3a-4b5c-8d7e-6f5a4b3c2d1e
+                    correlation_id: 1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d
+                    status: accepted
+                duplicate:
+                  summary: Matching redelivery
+                  value:
+                    event_id: 9b2f4c6d-1e3a-4b5c-8d7e-6f5a4b3c2d1e
+                    correlation_id: 1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d
+                    status: duplicate
+        '400':
+          description: |
+            Invalid request: non-numeric timestamp, invalid event body/fields,
+            or mismatch between header and body idempotency key.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                invalidTimestamp:
+                  summary: X-Webhook-Timestamp is not Unix seconds
+                  value:
+                    error: webhook authentication failed
+                invalidInbound:
+                  summary: Invalid event body or fields
+                  value:
+                    error: invalid inbound event
+        '401':
+          description: |
+            Webhook authentication failed: missing or invalid signature, timestamp
+            outside the allowed window, or unknown connector. Exact reason is not disclosed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                authenticationFailed:
+                  value:
+                    error: webhook authentication failed
+        '409':
+          description: |
+            Idempotency key reused with a different payload.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                payloadMismatch:
+                  value:
+                    error: IDEMPOTENCY_PAYLOAD_MISMATCH
+        '413':
+          description: Request body exceeds 1 MiB or could not be read.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                tooLarge:
+                  value:
+                    error: request body is too large or unreadable
+        '503':
+          description: Unable to durably accept and persist the event (e.g., database unreachable).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                notDurable:
+                  value:
+                    error: inbound event could not be durably accepted
+  /livez:
+    get:
+      tags:
+        - Health
+      operationId: getLiveness
+      summary: Liveness probe
+      description: Always returns `200` while the process is running; does not check external dependencies.
+      responses:
+        '200':
+          $ref: '#/components/responses/LiveProbe'
+  /readyz:
+    get:
+      tags:
+        - Health
+      operationId: getReadiness
+      summary: Readiness probe
+      description: |
+        Returns `200` only when startup is complete, the process is not draining, and
+        the integration database and schema check succeeds. Otherwise returns `503`.
+      responses:
+        '200':
+          $ref: '#/components/responses/ReadyProbe'
+        '503':
+          $ref: '#/components/responses/NotReadyProbe'
+  /startupz:
+    get:
+      tags:
+        - Health
+      operationId: getStartup
+      summary: Startup probe
+      description: Returns `200` after initialization completes, and `503` before that.
+      responses:
+        '200':
+          $ref: '#/components/responses/StartedProbe'
+        '503':
+          $ref: '#/components/responses/StartingProbe'
+  /v1/health/live:
+    get:
+      tags:
+        - Health
+      operationId: getVersionedLiveness
+      summary: Compatible alias for liveness probe
+      responses:
+        '200':
+          $ref: '#/components/responses/LiveProbe'
+  /v1/health/ready:
+    get:
+      tags:
+        - Health
+      operationId: getVersionedReadiness
+      summary: Compatible alias for readiness probe
+      responses:
+        '200':
+          $ref: '#/components/responses/ReadyProbe'
+        '503':
+          $ref: '#/components/responses/NotReadyProbe'
+components:
+  parameters:
+    Connector:
+      name: connector
+      in: path
+      required: true
+      description: |
+        Source system name. Must match `^[A-Za-z0-9_-]{1,64}$`, and is used to select
+        the HMAC secret from `CONNECTOR_<SOURCE>_HMAC_SECRET` or the database secret store.
+      schema:
+        type: string
+        pattern: '^[A-Za-z0-9_-]{1,64}$'
+        example: pos
+    WebhookTimestamp:
+      name: X-Webhook-Timestamp
+      in: header
+      required: true
+      description: |
+        Timestamp in Unix seconds format. Must fall within a ±5 minute window.
+      schema:
+        type: string
+        pattern: '^[0-9]+$'
+        example: "1764922500"
+    WebhookSignature:
+      name: X-Webhook-Signature
+      in: header
+      required: true
+      description: |
+        Hex-encoded HMAC-SHA256 of `timestamp + "." + raw_body`, with an optional
+        `sha256=` prefix. Decoded digest length must be 32 bytes.
+      schema:
+        type: string
+        example: sha256=1f2e3d4c5b6a798807162534435261708f9e0d1c2b3a49586758473625142310
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      description: |
+        Idempotency key. May be passed in this header or in the `idempotency_key`
+        body field. When both are provided they must match, otherwise `400` is returned.
+      schema:
+        type: string
+        minLength: 1
+        example: pos-2026-000123
+    Traceparent:
+      name: traceparent
+      in: header
+      required: false
+      description: |
+        W3C trace context. Stored in `metadata.traceparent` only if valid; invalid
+        values are ignored and do not cause the request to be rejected.
+      schema:
+        type: string
+        example: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
+  responses:
+    LiveProbe:
+      description: Process is live.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ProbeResponse'
+          example:
+            status: live
+            service: accountant-integration-api
+    ReadyProbe:
+      description: Process is ready to receive traffic.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ProbeResponse'
+          example:
+            status: ready
+            service: accountant-integration-api
+    NotReadyProbe:
+      description: |
+        Not ready: either the process is still starting, is draining for graceful
+        shutdown, or the critical dependency check (database/schema) failed.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ProbeResponse'
+          examples:
+            starting:
+              value:
+                status: not_ready
+                service: accountant-integration-api
+                reason: starting
+            notReady:
+              value:
+                status: not_ready
+                service: accountant-integration-api
+                reason: not_ready
+            draining:
+              value:
+                status: not_ready
+                service: accountant-integration-api
+                reason: draining
+            dependencyUnavailable:
+              value:
+                status: not_ready
+                service: accountant-integration-api
+                reason: dependency_unavailable
+    StartedProbe:
+      description: Process startup is complete.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ProbeResponse'
+          example:
+            status: started
+            service: accountant-integration-api
+    StartingProbe:
+      description: Process initialization is not yet complete.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ProbeResponse'
+          example:
+            status: starting
+            service: accountant-integration-api
+            reason: starting
+  schemas:
+    ErrorResponse:
+      type: object
+      description: Standardized error response containing a stable error code.
+      required:
+        - error
+      additionalProperties: false
+      properties:
+        error:
+          type: string
+          example: invalid inbound event
+    InboundEvent:
+      type: object
+      description: |
+        Inbound event payload. Unknown fields in the body are ignored by `json.Unmarshal`.
+        The required fields below are validated by `ingestion.Service.Accept`.
+      required:
+        - event_type
+        - schema_version
+        - tenant_id
+        - company_id
+        - source_event_id
+        - occurred_at
+        - effective_at
+        - payload
+      properties:
+        event_type:
+          type: string
+          minLength: 1
+          example: SALE_COMPLETED
+        schema_version:
+          type: string
+          minLength: 1
+          example: "1.0"
+        tenant_id:
+          type: string
+          minLength: 1
+          example: tenant-acme
+        company_id:
+          type: string
+          format: uuid
+          example: 4f6a1c2e-8b3d-4e5f-9a01-2b3c4d5e6f70
+        ledger_id:
+          type: string
+          description: Ledger identifier; stored as provided and may be empty depending on the source.
+          example: primary
+        source_event_id:
+          type: string
+          minLength: 1
+          example: POS-2026-000123
+        idempotency_key:
+          type: string
+          description: |
+            Idempotency key. Required if the `Idempotency-Key` header is not provided.
+          minLength: 1
+          example: pos-2026-000123
+        occurred_at:
+          type: string
+          format: date-time
+          example: 2026-12-05T08:15:00Z
+        effective_at:
+          type: string
+          format: date-time
+          example: 2026-12-05T08:15:00Z
+        ordering_key:
+          type: string
+          description: Optional ordering key used for processing scheduling.
+          example: pos-terminal-1
+        payload:
+          type: object
+          description: Original event payload; must be a non-empty JSON object.
+          additionalProperties: true
+    InboundAccepted:
+      type: object
+      required:
+        - event_id
+        - correlation_id
+        - status
+      additionalProperties: false
+      properties:
+        event_id:
+          type: string
+          format: uuid
+        correlation_id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum:
+            - accepted
+            - duplicate
+    ProbeResponse:
+      type: object
+      required:
+        - status
+      additionalProperties: false
+      properties:
+        status:
+          type: string
+          enum:
+            - live
+            - ready
+            - started
+            - not_ready
+            - starting
+        service:
+          type: string
+          example: accountant-integration-api
+        reason:
+          type: string
+          enum:
+            - starting
+            - not_ready
+            - draining
+            - dependency_unavailable

@@ -18,9 +18,10 @@
   4. التحقق من عمل `Replay` وفحص الحالة عبر الاختبارات.
 - **الاعتماديات:** `P14` (اكتمال جميع مهامها واعتماد المرحلة).
 - **معايير القبول:**
-  - [ ] خلو `cmd/admin/` بالكامل من أي استيراد لحزم `accounting_engine/*`.
-  - [ ] استمرار عمل مسار `POST /admin/v1/events/{id}/replay` وفحص حالة المحرك بنجاح.
-  - [ ] نجاح `go build ./...` و`go test -race ./...`.
+  - [x] خلو `cmd/admin/` بالكامل من أي استيراد لحزم `accounting_engine/*`.
+  - [x] استمرار عمل مسار `POST /admin/v1/events/{id}/replay` وفحص حالة المحرك بنجاح.
+  - [x] نجاح `go build ./...` و`go test -race ./...`.
+- **ملاحظة التنفيذ:** نُقلت تهيئة قراءة حالة المحرك إلى `EngineStatusSource` في [status_source.go](../../internal/engine/gateway/status_source.go)، وأصبح `cmd/admin` يستخدم `gateway.OpenEngineStatusSource` فقط. الأدلة في [ARD-P16-01.md](../ard/ARD-P16-01.md).
 - **ملاحظة التوازي:** يمكن تنفيذها بالتوازي مع `P15-03` و`P16-03` و`P16-04`.
 
 ---
@@ -36,9 +37,10 @@
   3. تشغيل `go test -race -count=1 ./cmd/admin ./tests/contract`.
 - **الاعتماديات:** `P16-01`.
 - **معايير القبول:**
-  - [ ] عدم ظهور `[no test files]` لحزمتي `cmd/admin` و`tests/contract` عند تشغيل `go test ./...`.
-  - [ ] تغطية حالات SoD وBOLA وتهيئة `cmd/admin` في الاختبارات.
-  - [ ] تغطية عقود الأحداث الـ 6 المسجلة وعقد `EngineGateway` في `tests/contract`.
+  - [x] عدم ظهور `[no test files]` لحزمتي `cmd/admin` و`tests/contract` عند تشغيل `go test ./...`.
+  - [x] تغطية حالات SoD وBOLA وتهيئة `cmd/admin` في الاختبارات.
+  - [x] تغطية عقود الأحداث الـ 6 المسجلة وعقد `EngineGateway` في `tests/contract`.
+- **ملاحظة التنفيذ:** أُنشئ [main_test.go](../../cmd/admin/main_test.go) لاختبار رفض تهيئة `cmd/admin` عند نقص DSNs أو قصر سرّ HMAC أو فشل تهيئة محرك الحالة، ودورة حياة `/livez` و`/readyz` و`/startupz`، ورفض التوكنات المفقودة/غير الصالحة/المتعارضة (SoD)، وحظر شركة أخرى (BOLA). وأُنشئ في `tests/contract/` اختبار عقد `EventEnvelope` و`EconomicEvent` والأنواع الستة المسجلة عبر محول التطبيع، وعقد `EngineGateway` (`Submit` و`GetStatus` و`HealthCheck`). الأدلة في [ARD-P16-02.md](../ard/ARD-P16-02.md).
 
 ---
 
@@ -53,8 +55,9 @@
   3. التحقق من صحة الملفين باستخدام مدقق قياسي (مثل `openapi` validator أو أداة YAML/OpenAPI في CI).
 - **الاعتماديات:** `P14` (اكتمال جميع مهامها واعتماد المرحلة).
 - **معايير القبول:**
-  - [ ] وجود ملفات OpenAPI صالحة في `docs/api/` تغطي 100% من مسارات `cmd/api` و`cmd/admin`.
-  - [ ] مطابقة أمثلة الطلبات ورموز الحالة (`202`، `400`، `401`، `403`، `409`، `503`) للتنفيذ الفعلي في الكود.
+  - [x] وجود ملفات OpenAPI صالحة في `docs/api/` تغطي 100% من مسارات `cmd/api` و`cmd/admin`.
+  - [x] مطابقة أمثلة الطلبات ورموز الحالة (`202`، `400`، `401`، `403`، `409`، `503`) للتنفيذ الفعلي في الكود.
+- **ملاحظة التنفيذ:** أُنشئت [openapi-inbound.yaml](../api/openapi-inbound.yaml) (6 عمليات) و[openapi-admin.yaml](../api/openapi-admin.yaml) (25 عملية) بصيغة `OpenAPI 3.0.3`، ووُلّدت من جرد فعلي لمسارات `cmd/api/main.go` و`cmd/admin/main.go` و`internal/admin/*.go`. تحقق المدقق القياسي `openapi-spec-validator 0.9.0` من الملفين، وأكد فحص جرد آلي عدم وجود مسارات ناقصة أو زائدة. الأدلة في [ARD-P16-03.md](../ard/ARD-P16-03.md).
 - **ملاحظة التوازي:** يمكن تنفيذها بالتوازي مع `P15-03` و`P16-01` و`P16-04`.
 
 ---
@@ -70,7 +73,8 @@
   3. تشغيل كامل حزمة الاختبارات `go test -race -count=1 ./...` لضمان عدم حدوث أي انحدار.
 - **الاعتماديات:** `P14` (اكتمال جميع مهامها واعتماد المرحلة).
 - **معايير القبول:**
-  - [ ] انخفاض حجم كل ملف في الحزم المستهدفة إلى ما دون 300–350 سطراً مع وضوح تقسيم المسؤوليات.
-  - [ ] عدم تغيير أي توقيع دالة عامة أو ثابت محاسبي.
-  - [ ] نجاح `go test -race -count=1 ./...` دون تعديل أو إضعاف أي اختبار قائم.
+  - [x] انخفاض حجم كل ملف في الحزم المستهدفة إلى ما دون 300–350 سطراً مع وضوح تقسيم المسؤوليات.
+  - [x] عدم تغيير أي توقيع دالة عامة أو ثابت محاسبي.
+  - [x] نجاح `go test -race -count=1 ./...` دون تعديل أو إضعاف أي اختبار قائم.
 - **ملاحظة التوازي:** يمكن تنفيذها بالتوازي مع `P15-03` و`P16-01` و`P16-03`.
+- **ملاحظة التنفيذ:** قُسّمت الملفات الثلاثة المتضخمة إلى وحدات متماسكة: `ufis_processor.go` (+ `ufis_groups.go`، `ufis_posting.go`، `ufis_helpers.go`)، و`rules.go` (+ `rule.go`، `knowledge_release.go`، `evaluation.go`، `service.go`، `no_impact.go`)، و`reconciliation.go` (+ `types.go`، `reconcile.go`، `discrepancy.go`، `posting_lines.go`). كما قُسّم `processor.go` إلى `processor.go` + `processor_engine.go`. تحقق عدم تغيّر واجهات الحزم المصدرة بمقارنة `go doc -all` مع `HEAD`. التفاصيل في [ARD-P16-04.md](../ard/ARD-P16-04.md).

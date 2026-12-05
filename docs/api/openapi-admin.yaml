@@ -1,0 +1,2605 @@
+openapi: 3.0.3
+info:
+  title: Accountant Integration — Control Plane Admin API
+  version: 1.0.0
+  description: |
+    OpenAPI specification for the **Control Plane** API implemented in `cmd/admin/main.go`
+    and `internal/admin/*.go`.
+
+    This specification covers all actually registered routes:
+    - Health probes (`/livez`, `/readyz`, `/startupz` and compatible aliases under `/admin/v1/health/*`).
+    - Event querying and replay (`/admin/v1/events*`).
+    - Reconciliation runs and discrepancy resolution (`/admin/v1/reconciliation/*`).
+    - UFIS rules and accounting mappings version lifecycle (`/admin/v1/ufis/*`).
+    - Connected systems management (`/admin/v1/connectors/*`).
+
+    Authentication:
+    - All `/admin/v1/*` routes (except health probes) require `Authorization: Bearer <token>`.
+    - Tokens use HS256 signed with `ADMIN_TOKEN_HMAC_SECRET` (at least 32 bytes).
+    - Separation of Duties (`SoD`) is enforced between roles: `READ_ONLY_AUDIT` cannot be
+      combined with `REPLAY_OPERATOR` or `CONFIG_ADMIN`, and `REPLAY_OPERATOR` cannot be
+      combined with `CONFIG_ADMIN`.
+    - On token failure or role conflict, the middleware returns a `text/plain` response
+      with status `401` or `403`, whereas handlers return JSON errors such as `{"error":"FORBIDDEN"}`.
+    - All write and decision operations record a mandatory audit entry before execution;
+      audit failure causes the operation to be rejected with `503` (fail-closed).
+servers:
+  - url: http://localhost:8080
+    description: |
+      Default value for `HTTP_ADDR=:8080`. In production deployments, the Control Plane
+      is typically served on a separate port/network from the Data Plane.
+tags:
+  - name: Health
+    description: Health and operational probes (Liveness / Readiness / Startup).
+  - name: Events
+    description: Event querying and replay operations.
+  - name: Reconciliation
+    description: Reconciliation runs and discrepancy resolution.
+  - name: UFIS
+    description: UFIS rules and accounting mappings version lifecycle management.
+  - name: Connectors
+    description: Connected systems and integration secrets management.
+paths:
+  /livez:
+    get:
+      tags:
+        - Health
+      operationId: adminGetLiveness
+      summary: Control plane liveness probe
+      description: Always returns `200` while the process is running; does not check external dependencies.
+      responses:
+        '200':
+          $ref: '#/components/responses/LiveProbe'
+  /readyz:
+    get:
+      tags:
+        - Health
+      operationId: adminGetReadiness
+      summary: Control plane readiness probe
+      description: |
+        Returns `200` only when startup is complete, graceful shutdown has not started,
+        and checks for the integration database, engine database, and UFIS schema succeed.
+        Otherwise returns `503`.
+      responses:
+        '200':
+          $ref: '#/components/responses/ReadyProbe'
+        '503':
+          $ref: '#/components/responses/NotReadyProbe'
+  /startupz:
+    get:
+      tags:
+        - Health
+      operationId: adminGetStartup
+      summary: Control plane startup probe
+      responses:
+        '200':
+          $ref: '#/components/responses/StartedProbe'
+        '503':
+          $ref: '#/components/responses/StartingProbe'
+  /admin/v1/health/live:
+    get:
+      tags:
+        - Health
+      operationId: adminGetVersionedLiveness
+      summary: Compatible alias for liveness probe
+      responses:
+        '200':
+          $ref: '#/components/responses/LiveProbe'
+  /admin/v1/health/ready:
+    get:
+      tags:
+        - Health
+      operationId: adminGetVersionedReadiness
+      summary: Compatible alias for readiness probe
+      responses:
+        '200':
+          $ref: '#/components/responses/ReadyProbe'
+        '503':
+          $ref: '#/components/responses/NotReadyProbe'
+  /admin/v1/events:
+    get:
+      tags:
+        - Events
+      operationId: listAdminEvents
+      summary: Query company events within tenant scope
+      description: |
+        Returns event summaries for a specific company, ordered descending by
+        received timestamp and ID. Allowed for `READ_ONLY_AUDIT`, `REPLAY_OPERATOR`,
+        and `CONFIG_ADMIN`. The company must be within the token's `company_ids`.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CompanyIDQuery'
+        - $ref: '#/components/parameters/EventStatusFilter'
+        - $ref: '#/components/parameters/EventLimit'
+      responses:
+        '200':
+          description: List of matching events.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EventsResponse'
+              example:
+                events:
+                  - event_id: 9b2f4c6d-1e3a-4b5c-8d7e-6f5a4b3c2d1e
+                    event_type: SALE_COMPLETED
+                    status: POSTED
+                    correlation_id: 1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d
+                    received_at: 2026-12-05T08:15:12Z
+        '400':
+          description: |
+            `company_id` is missing or not a valid UUID (`COMPANY_SCOPE_REQUIRED`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                companyScopeRequired:
+                  value:
+                    error: COMPANY_SCOPE_REQUIRED
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          description: Database query failed (`ADMIN_QUERY_FAILED`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                queryFailed:
+                  value:
+                    error: ADMIN_QUERY_FAILED
+        '503':
+          $ref: '#/components/responses/AuditUnavailable'
+  /admin/v1/events/{id}/replay:
+    post:
+      tags:
+        - Events
+      operationId: replayAdminEvent
+      summary: Request event replay through the engine
+      description: |
+        Requires the `REPLAY_OPERATOR` role and a non-empty `reason`. Records an audit
+        entry before executing the replay. Returns `202` when accepted. `409` covers
+        cases where the current event status does not allow replay, a replay is already
+        in progress, or the idempotency status is unknown.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/EventIDPath'
+        - $ref: '#/components/parameters/CompanyIDQuery'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReplayRequest'
+            example:
+              reason: reviewed failed posting and fixed the mapping
+      responses:
+        '202':
+          description: Replay request accepted.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReplayAccepted'
+              example:
+                event_id: event-1
+                status: replay_accepted
+        '400':
+          description: |
+            Invalid body (`INVALID_JSON`), missing reason (`REASON_REQUIRED`), or
+            missing/invalid company scope (`COMPANY_SCOPE_REQUIRED`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                invalidJson:
+                  value:
+                    error: INVALID_JSON
+                reasonRequired:
+                  value:
+                    error: REASON_REQUIRED
+                companyScopeRequired:
+                  value:
+                    error: COMPANY_SCOPE_REQUIRED
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Event not found within tenant and company scope (`EVENT_NOT_FOUND`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                eventNotFound:
+                  value:
+                    error: EVENT_NOT_FOUND
+        '409':
+          description: |
+            Replay is currently unavailable (`REPLAY_NOT_AVAILABLE`): event status
+            does not permit replay, a replay is already in progress, or idempotency
+            status is unknown.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                replayNotAvailable:
+                  value:
+                    error: REPLAY_NOT_AVAILABLE
+        '503':
+          description: |
+            Replay execution failed (`REPLAY_FAILED`) or audit logging failed
+            (`AUDIT_UNAVAILABLE`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                replayFailed:
+                  value:
+                    error: REPLAY_FAILED
+                auditUnavailable:
+                  value:
+                    error: AUDIT_UNAVAILABLE
+  /admin/v1/reconciliation/runs:
+    post:
+      tags:
+        - Reconciliation
+      operationId: createReconciliationRun
+      summary: Execute three-way reconciliation for a company and period
+      description: |
+        Requires the `CONFIG_ADMIN` role and `company_id` within token scope.
+        Validates that the period is valid (`period_start < period_end`) and that
+        each source record has a reference, matching currency, and timestamp within
+        the period.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReconciliationRunRequest'
+            example:
+              company_id: 4f6a1c2e-8b3d-4e5f-9a01-2b3c4d5e6f70
+              source_system: pos
+              ledger_id: primary
+              period_start: 2026-06-01T00:00:00Z
+              period_end: 2026-07-01T00:00:00Z
+              currency: SAR
+              source:
+                - source_ref: src-1
+                  amount: "10.00"
+                  currency: SAR
+                  occurred_at: 2026-06-15T12:00:00Z
+      responses:
+        '201':
+          description: Reconciliation run created and persisted.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReconciliationRunResponse'
+              example:
+                run_id: 7c1d2e3f-4a5b-6c7d-8e9f-0a1b2c3d4e5f
+                source_count: 1
+                integration_count: 1
+                posted_count: 1
+                discrepancies: []
+        '400':
+          description: |
+            Invalid body (`INVALID_JSON`) or invalid reconciliation request
+            (`INVALID_RECONCILIATION_REQUEST`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                invalidJson:
+                  value:
+                    error: INVALID_JSON
+                invalidReconciliationRequest:
+                  value:
+                    error: INVALID_RECONCILIATION_REQUEST
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          description: |
+            Reconciliation run failed (`RECONCILIATION_FAILED`) or audit logging
+            failed (`AUDIT_UNAVAILABLE`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                reconciliationFailed:
+                  value:
+                    error: RECONCILIATION_FAILED
+                auditUnavailable:
+                  value:
+                    error: AUDIT_UNAVAILABLE
+  /admin/v1/reconciliation/items/{id}/resolve:
+    post:
+      tags:
+        - Reconciliation
+      operationId: resolveReconciliationItem
+      summary: Resolve a reconciliation discrepancy item
+      description: |
+        Requires the `CONFIG_ADMIN` role and valid company scope. Requires a
+        non-empty reason and evidence reference. Records an audit entry before
+        resolving.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/ReconciliationItemIDPath'
+        - $ref: '#/components/parameters/CompanyIDQuery'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ResolveDiscrepancyRequest'
+            example:
+              reason: source checked
+              evidence_reference: manifest-42
+      responses:
+        '200':
+          description: Discrepancy item resolved.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResolveDiscrepancyResponse'
+              example:
+                item_id: 2b3c4d5e-6f70-4a8b-9c0d-1e2f3a4b5c6d
+                status: resolved
+        '400':
+          description: |
+            Invalid item ID (`INVALID_ITEM_ID`), invalid body (`INVALID_JSON`),
+            missing reason/evidence (`RESOLUTION_EVIDENCE_REQUIRED`), or
+            missing/invalid company scope (`COMPANY_SCOPE_REQUIRED`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                invalidItemId:
+                  value:
+                    error: INVALID_ITEM_ID
+                invalidJson:
+                  value:
+                    error: INVALID_JSON
+                resolutionEvidenceRequired:
+                  value:
+                    error: RESOLUTION_EVIDENCE_REQUIRED
+                companyScopeRequired:
+                  value:
+                    error: COMPANY_SCOPE_REQUIRED
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Item not found or already resolved (`DISCREPANCY_NOT_FOUND`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                discrepancyNotFound:
+                  value:
+                    error: DISCREPANCY_NOT_FOUND
+        '503':
+          description: |
+            Resolution failed (`DISCREPANCY_RESOLUTION_FAILED`) or audit logging
+            failed (`AUDIT_UNAVAILABLE`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                resolutionFailed:
+                  value:
+                    error: DISCREPANCY_RESOLUTION_FAILED
+                auditUnavailable:
+                  value:
+                    error: AUDIT_UNAVAILABLE
+  /admin/v1/ufis/rules:
+    get:
+      tags:
+        - UFIS
+      operationId: listUFISRuleVersions
+      summary: List UFIS rule versions within token scope
+      description: |
+        Allowed for `READ_ONLY_AUDIT`, `REPLAY_OPERATOR`, and `CONFIG_ADMIN`.
+        Scoped to the tenant and companies included in the token.
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Available rule versions.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UFISVersionsResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          description: UFIS versions query failed (`UFIS_QUERY_FAILED`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                queryFailed:
+                  value:
+                    error: UFIS_QUERY_FAILED
+        '503':
+          $ref: '#/components/responses/AuditUnavailable'
+    post:
+      tags:
+        - UFIS
+      operationId: createUFISRuleDraft
+      summary: Create a UFIS rule draft
+      description: |
+        Requires the `CONFIG_ADMIN` role. Strictly validates the rule definition
+        (no unknown fields) and forbids ledger account identifiers inside
+        `eligibility_predicate`. Creates the version in `DRAFT` status.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UFISRuleDraftRequest'
+      responses:
+        '201':
+          description: Draft created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UFISVersion'
+        '400':
+          description: |
+            Invalid body (`INVALID_JSON`), missing reason (`REASON_REQUIRED`), or
+            invalid definition (`INVALID_UFIS_DEFINITION`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                invalidJson:
+                  value:
+                    error: INVALID_JSON
+                reasonRequired:
+                  value:
+                    error: REASON_REQUIRED
+                invalidDefinition:
+                  value:
+                    error: INVALID_UFIS_DEFINITION
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: UFIS version lifecycle state conflict (`UFIS_STATE_CONFLICT`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                stateConflict:
+                  value:
+                    error: UFIS_STATE_CONFLICT
+        '503':
+          description: |
+            UFIS operation failed (`UFIS_OPERATION_FAILED`) or audit logging
+            failed (`AUDIT_UNAVAILABLE`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                operationFailed:
+                  value:
+                    error: UFIS_OPERATION_FAILED
+                auditUnavailable:
+                  value:
+                    error: AUDIT_UNAVAILABLE
+  /admin/v1/ufis/mappings:
+    get:
+      tags:
+        - UFIS
+      operationId: listUFISMappingVersions
+      summary: List accounting mapping versions within token scope
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Available mapping versions.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UFISVersionsResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          description: UFIS versions query failed (`UFIS_QUERY_FAILED`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                queryFailed:
+                  value:
+                    error: UFIS_QUERY_FAILED
+        '503':
+          $ref: '#/components/responses/AuditUnavailable'
+    post:
+      tags:
+        - UFIS
+      operationId: createUFISMappingDraft
+      summary: Create an accounting mapping draft
+      description: |
+        Requires the `CONFIG_ADMIN` role. Strictly validates the mapping definition
+        and forbids including `eligibility_predicate` or `recognition_basis` inside
+        `journal_template`.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UFISMappingDraftRequest'
+      responses:
+        '201':
+          description: Draft created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UFISVersion'
+        '400':
+          description: |
+            Invalid body (`INVALID_JSON`), missing reason (`REASON_REQUIRED`), or
+            invalid definition (`INVALID_UFIS_DEFINITION`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                invalidJson:
+                  value:
+                    error: INVALID_JSON
+                reasonRequired:
+                  value:
+                    error: REASON_REQUIRED
+                invalidDefinition:
+                  value:
+                    error: INVALID_UFIS_DEFINITION
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: UFIS version lifecycle state conflict (`UFIS_STATE_CONFLICT`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                stateConflict:
+                  value:
+                    error: UFIS_STATE_CONFLICT
+        '503':
+          description: |
+            UFIS operation failed (`UFIS_OPERATION_FAILED`) or audit logging
+            failed (`AUDIT_UNAVAILABLE`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                operationFailed:
+                  value:
+                    error: UFIS_OPERATION_FAILED
+                auditUnavailable:
+                  value:
+                    error: AUDIT_UNAVAILABLE
+  /admin/v1/ufis/{kind}/{id}/publish:
+    post:
+      tags:
+        - UFIS
+      operationId: publishUFISVersion
+      summary: Publish a UFIS version (DRAFT to PUBLISHED)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/UFISKindPath'
+        - $ref: '#/components/parameters/UFISVersionIDPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UFISReasonRequest'
+            example:
+              reason: approved by finance controller
+      responses:
+        '200':
+          description: Version published.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UFISVersion'
+        '400':
+          description: |
+            Invalid version ID/kind (`INVALID_UFIS_VERSION_ID`), invalid body
+            (`INVALID_JSON`), or missing reason (`REASON_REQUIRED`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                invalidVersionId:
+                  value:
+                    error: INVALID_UFIS_VERSION_ID
+                invalidJson:
+                  value:
+                    error: INVALID_JSON
+                reasonRequired:
+                  value:
+                    error: REASON_REQUIRED
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Version not found (`UFIS_VERSION_NOT_FOUND`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                versionNotFound:
+                  value:
+                    error: UFIS_VERSION_NOT_FOUND
+        '409':
+          description: Disallowed state transition (`UFIS_STATE_CONFLICT`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                stateConflict:
+                  value:
+                    error: UFIS_STATE_CONFLICT
+        '503':
+          description: |
+            UFIS operation failed (`UFIS_OPERATION_FAILED`) or audit logging
+            failed (`AUDIT_UNAVAILABLE`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                operationFailed:
+                  value:
+                    error: UFIS_OPERATION_FAILED
+                auditUnavailable:
+                  value:
+                    error: AUDIT_UNAVAILABLE
+  /admin/v1/ufis/{kind}/{id}/suspend:
+    post:
+      tags:
+        - UFIS
+      operationId: suspendUFISVersion
+      summary: Suspend a published UFIS version
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/UFISKindPath'
+        - $ref: '#/components/parameters/UFISVersionIDPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UFISReasonRequest'
+      responses:
+        '200':
+          description: Version suspended.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UFISVersion'
+        '400':
+          description: Invalid ID/kind, body, or reason.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                invalidVersionId:
+                  value:
+                    error: INVALID_UFIS_VERSION_ID
+                invalidJson:
+                  value:
+                    error: INVALID_JSON
+                reasonRequired:
+                  value:
+                    error: REASON_REQUIRED
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Version not found (`UFIS_VERSION_NOT_FOUND`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                versionNotFound:
+                  value:
+                    error: UFIS_VERSION_NOT_FOUND
+        '409':
+          description: Disallowed state transition (`UFIS_STATE_CONFLICT`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                stateConflict:
+                  value:
+                    error: UFIS_STATE_CONFLICT
+        '503':
+          description: |
+            UFIS operation failed (`UFIS_OPERATION_FAILED`) or audit logging
+            failed (`AUDIT_UNAVAILABLE`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                operationFailed:
+                  value:
+                    error: UFIS_OPERATION_FAILED
+                auditUnavailable:
+                  value:
+                    error: AUDIT_UNAVAILABLE
+  /admin/v1/ufis/{kind}/{id}/resume:
+    post:
+      tags:
+        - UFIS
+      operationId: resumeUFISVersion
+      summary: Resume a suspended UFIS version
+      description: |
+        Requires the `CONFIG_ADMIN` role and enforces UFIS separation of duties:
+        the version cannot be resumed by its own creator (`created_by`).
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/UFISKindPath'
+        - $ref: '#/components/parameters/UFISVersionIDPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UFISReasonRequest'
+      responses:
+        '200':
+          description: Version resumed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UFISVersion'
+        '400':
+          description: Invalid ID/kind, body, or reason.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                invalidVersionId:
+                  value:
+                    error: INVALID_UFIS_VERSION_ID
+                invalidJson:
+                  value:
+                    error: INVALID_JSON
+                reasonRequired:
+                  value:
+                    error: REASON_REQUIRED
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Version not found (`UFIS_VERSION_NOT_FOUND`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                versionNotFound:
+                  value:
+                    error: UFIS_VERSION_NOT_FOUND
+        '409':
+          description: Disallowed state transition (`UFIS_STATE_CONFLICT`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                stateConflict:
+                  value:
+                    error: UFIS_STATE_CONFLICT
+        '503':
+          description: |
+            UFIS operation failed (`UFIS_OPERATION_FAILED`) or audit logging
+            failed (`AUDIT_UNAVAILABLE`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                operationFailed:
+                  value:
+                    error: UFIS_OPERATION_FAILED
+                auditUnavailable:
+                  value:
+                    error: AUDIT_UNAVAILABLE
+  /admin/v1/ufis/{kind}/{id}/retire:
+    post:
+      tags:
+        - UFIS
+      operationId: retireUFISVersion
+      summary: Retire a UFIS version
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/UFISKindPath'
+        - $ref: '#/components/parameters/UFISVersionIDPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UFISReasonRequest'
+      responses:
+        '200':
+          description: Version retired.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UFISVersion'
+        '400':
+          description: Invalid ID/kind, body, or reason.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                invalidVersionId:
+                  value:
+                    error: INVALID_UFIS_VERSION_ID
+                invalidJson:
+                  value:
+                    error: INVALID_JSON
+                reasonRequired:
+                  value:
+                    error: REASON_REQUIRED
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Version not found (`UFIS_VERSION_NOT_FOUND`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                versionNotFound:
+                  value:
+                    error: UFIS_VERSION_NOT_FOUND
+        '409':
+          description: Disallowed state transition (`UFIS_STATE_CONFLICT`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                stateConflict:
+                  value:
+                    error: UFIS_STATE_CONFLICT
+        '503':
+          description: |
+            UFIS operation failed (`UFIS_OPERATION_FAILED`) or audit logging
+            failed (`AUDIT_UNAVAILABLE`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                operationFailed:
+                  value:
+                    error: UFIS_OPERATION_FAILED
+                auditUnavailable:
+                  value:
+                    error: AUDIT_UNAVAILABLE
+  /admin/v1/ufis/{kind}/{id}/supersede:
+    post:
+      tags:
+        - UFIS
+      operationId: supersedeUFISVersion
+      summary: Create a new draft superseding a published/suspended version
+      description: |
+        Requires the original version to be `PUBLISHED` or `SUSPENDED`, and the new
+        definition's scope to match the original version's scope.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/UFISKindPath'
+        - $ref: '#/components/parameters/UFISVersionIDPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UFISSupersedeRequest'
+      responses:
+        '201':
+          description: Superseding draft created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UFISVersion'
+        '400':
+          description: |
+            Invalid version ID/kind (`INVALID_UFIS_VERSION_ID`), invalid body
+            (`INVALID_JSON`), invalid definition/reason (`INVALID_UFIS_DEFINITION_OR_REASON`),
+            or scope mismatch (`SUPERSEDE_SCOPE_MISMATCH`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                invalidVersionId:
+                  value:
+                    error: INVALID_UFIS_VERSION_ID
+                invalidJson:
+                  value:
+                    error: INVALID_JSON
+                invalidDefinitionOrReason:
+                  value:
+                    error: INVALID_UFIS_DEFINITION_OR_REASON
+                scopeMismatch:
+                  value:
+                    error: SUPERSEDE_SCOPE_MISMATCH
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Original version not found (`UFIS_VERSION_NOT_FOUND`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                versionNotFound:
+                  value:
+                    error: UFIS_VERSION_NOT_FOUND
+        '409':
+          description: |
+            Original version is not published/suspended (`UFIS_VERSION_NOT_PUBLISHED`)
+            or state conflict (`UFIS_STATE_CONFLICT`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                versionNotPublished:
+                  value:
+                    error: UFIS_VERSION_NOT_PUBLISHED
+                stateConflict:
+                  value:
+                    error: UFIS_STATE_CONFLICT
+        '503':
+          description: |
+            UFIS operation failed (`UFIS_OPERATION_FAILED`) or audit logging
+            failed (`AUDIT_UNAVAILABLE`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                operationFailed:
+                  value:
+                    error: UFIS_OPERATION_FAILED
+                auditUnavailable:
+                  value:
+                    error: AUDIT_UNAVAILABLE
+  /admin/v1/ufis/{kind}/{id}/republish:
+    post:
+      tags:
+        - UFIS
+      operationId: republishUFISVersion
+      summary: Republish an existing version with a new effective window
+      description: |
+        Accepts `PUBLISHED`, `SUSPENDED`, or `RETIRED` versions, and creates a new
+        draft from the old version's definition with a new `version` and effective
+        window. Definition scope is preserved as-is.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/UFISKindPath'
+        - $ref: '#/components/parameters/UFISVersionIDPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UFISRepublishRequest'
+            example:
+              version: "2026.2"
+              effective_from: 2026-07-01T00:00:00Z
+              effective_to: 2027-01-01T00:00:00Z
+              reason: extend effective window for next fiscal half
+      responses:
+        '201':
+          description: Republished draft created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UFISVersion'
+        '400':
+          description: |
+            Invalid version ID/kind (`INVALID_UFIS_VERSION_ID`), invalid body
+            (`INVALID_JSON`), or invalid request (`INVALID_REPUBLISH_REQUEST`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                invalidVersionId:
+                  value:
+                    error: INVALID_UFIS_VERSION_ID
+                invalidJson:
+                  value:
+                    error: INVALID_JSON
+                invalidRepublishRequest:
+                  value:
+                    error: INVALID_REPUBLISH_REQUEST
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Version not found (`UFIS_VERSION_NOT_FOUND`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                versionNotFound:
+                  value:
+                    error: UFIS_VERSION_NOT_FOUND
+        '409':
+          description: |
+            Version cannot be republished (`UFIS_VERSION_NOT_REPUBLISHABLE`) or
+            state conflict (`UFIS_STATE_CONFLICT`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                versionNotRepublishable:
+                  value:
+                    error: UFIS_VERSION_NOT_REPUBLISHABLE
+                stateConflict:
+                  value:
+                    error: UFIS_STATE_CONFLICT
+        '500':
+          description: Stored definition is invalid (`UFIS_VERSION_INVALID`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                versionInvalid:
+                  value:
+                    error: UFIS_VERSION_INVALID
+        '503':
+          description: |
+            UFIS operation failed (`UFIS_OPERATION_FAILED`) or audit logging
+            failed (`AUDIT_UNAVAILABLE`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                operationFailed:
+                  value:
+                    error: UFIS_OPERATION_FAILED
+                auditUnavailable:
+                  value:
+                    error: AUDIT_UNAVAILABLE
+  /admin/v1/connectors/systems:
+    get:
+      tags:
+        - Connectors
+      operationId: listConnectorSystems
+      summary: List connected systems for a company
+      description: Requires the `CONFIG_ADMIN` role and valid company scope.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CompanyIDQuery'
+      responses:
+        '200':
+          description: Connected systems for the company.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectorSystemsResponse'
+        '400':
+          description: Missing or invalid company scope (`COMPANY_SCOPE_REQUIRED`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                companyScopeRequired:
+                  value:
+                    error: COMPANY_SCOPE_REQUIRED
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          description: Connected systems query failed (`CONNECTOR_SYSTEM_QUERY_FAILED`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                queryFailed:
+                  value:
+                    error: CONNECTOR_SYSTEM_QUERY_FAILED
+        '503':
+          $ref: '#/components/responses/AuditUnavailable'
+    post:
+      tags:
+        - Connectors
+      operationId: createConnectorSystem
+      summary: Register a new connected system
+      description: |
+        Requires the `CONFIG_ADMIN` role. Does not accept the raw secret itself,
+        only a reference to an external secret store via `secret_ref`. Explicit
+        non-empty `allowed_ledger_ids` must be provided. Defaults to `connector_type=WEBHOOK`
+        and `settings={}` when omitted.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConnectorCreateRequest'
+            example:
+              company_id: 4f6a1c2e-8b3d-4e5f-9a01-2b3c4d5e6f70
+              source_system: pos
+              system_type: POS
+              allowed_ledger_ids:
+                - ledger-primary
+              secret_ref: secrets/pos/hmac
+              connector_type: WEBHOOK
+              settings: {}
+              reason: onboard POS terminal
+      responses:
+        '201':
+          description: Connected system registered.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectedSystem'
+        '400':
+          description: |
+            Invalid body (`INVALID_JSON`) or invalid connector system
+            (`INVALID_CONNECTOR_SYSTEM`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                invalidJson:
+                  value:
+                    error: INVALID_JSON
+                invalidConnectorSystem:
+                  value:
+                    error: INVALID_CONNECTOR_SYSTEM
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: System already exists (`CONNECTOR_SYSTEM_ALREADY_EXISTS`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                alreadyExists:
+                  value:
+                    error: CONNECTOR_SYSTEM_ALREADY_EXISTS
+        '503':
+          description: |
+            System creation failed (`CONNECTOR_SYSTEM_CREATE_FAILED`) or audit
+            logging failed (`AUDIT_UNAVAILABLE`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                createFailed:
+                  value:
+                    error: CONNECTOR_SYSTEM_CREATE_FAILED
+                auditUnavailable:
+                  value:
+                    error: AUDIT_UNAVAILABLE
+  /admin/v1/connectors/systems/{id}/rotate-secret:
+    post:
+      tags:
+        - Connectors
+      operationId: rotateConnectorSecret
+      summary: Rotate a connected system secret with a grace window
+      description: |
+        Requires the `CONFIG_ADMIN` role. Replaces the secret reference and grants
+        the previous secret a default 15-minute grace window (or `ConnectorSecretGrace`
+        if configured).
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/ConnectorSystemIDPath'
+        - $ref: '#/components/parameters/CompanyIDQuery'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConnectorSecretRotationRequest'
+            example:
+              new_secret_ref: secrets/pos/hmac-2026-12
+              reason: scheduled quarterly rotation
+      responses:
+        '200':
+          description: Secret rotated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectedSystem'
+        '400':
+          description: |
+            Invalid system ID (`INVALID_CONNECTOR_SYSTEM_ID`), missing company scope
+            (`COMPANY_SCOPE_REQUIRED`), invalid body (`INVALID_JSON`), or invalid
+            rotation request (`INVALID_SECRET_ROTATION`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                invalidSystemId:
+                  value:
+                    error: INVALID_CONNECTOR_SYSTEM_ID
+                companyScopeRequired:
+                  value:
+                    error: COMPANY_SCOPE_REQUIRED
+                invalidJson:
+                  value:
+                    error: INVALID_JSON
+                invalidSecretRotation:
+                  value:
+                    error: INVALID_SECRET_ROTATION
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: System not found (`CONNECTOR_SYSTEM_NOT_FOUND`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                notFound:
+                  value:
+                    error: CONNECTOR_SYSTEM_NOT_FOUND
+        '409':
+          description: System state conflict (`CONNECTOR_STATE_CONFLICT`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                stateConflict:
+                  value:
+                    error: CONNECTOR_STATE_CONFLICT
+        '503':
+          description: |
+            System operation failed (`CONNECTOR_OPERATION_FAILED`) or audit logging
+            failed (`AUDIT_UNAVAILABLE`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                operationFailed:
+                  value:
+                    error: CONNECTOR_OPERATION_FAILED
+                auditUnavailable:
+                  value:
+                    error: AUDIT_UNAVAILABLE
+  /admin/v1/connectors/systems/{id}/suspend:
+    post:
+      tags:
+        - Connectors
+      operationId: suspendConnectorSystem
+      summary: Suspend a connected system
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/ConnectorSystemIDPath'
+        - $ref: '#/components/parameters/CompanyIDQuery'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConnectorReasonRequest'
+      responses:
+        '200':
+          description: System suspended.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectedSystem'
+        '400':
+          description: Invalid ID, company scope, body, or reason.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                invalidSystemId:
+                  value:
+                    error: INVALID_CONNECTOR_SYSTEM_ID
+                companyScopeRequired:
+                  value:
+                    error: COMPANY_SCOPE_REQUIRED
+                invalidJson:
+                  value:
+                    error: INVALID_JSON
+                reasonRequired:
+                  value:
+                    error: REASON_REQUIRED
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: System not found (`CONNECTOR_SYSTEM_NOT_FOUND`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                notFound:
+                  value:
+                    error: CONNECTOR_SYSTEM_NOT_FOUND
+        '409':
+          description: System state conflict (`CONNECTOR_STATE_CONFLICT`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                stateConflict:
+                  value:
+                    error: CONNECTOR_STATE_CONFLICT
+        '503':
+          description: |
+            System operation failed (`CONNECTOR_OPERATION_FAILED`) or audit logging
+            failed (`AUDIT_UNAVAILABLE`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                operationFailed:
+                  value:
+                    error: CONNECTOR_OPERATION_FAILED
+                auditUnavailable:
+                  value:
+                    error: AUDIT_UNAVAILABLE
+  /admin/v1/connectors/systems/{id}/activate:
+    post:
+      tags:
+        - Connectors
+      operationId: activateConnectorSystem
+      summary: Reactivate a connected system
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/ConnectorSystemIDPath'
+        - $ref: '#/components/parameters/CompanyIDQuery'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConnectorReasonRequest'
+      responses:
+        '200':
+          description: System activated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectedSystem'
+        '400':
+          description: Invalid ID, company scope, body, or reason.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                invalidSystemId:
+                  value:
+                    error: INVALID_CONNECTOR_SYSTEM_ID
+                companyScopeRequired:
+                  value:
+                    error: COMPANY_SCOPE_REQUIRED
+                invalidJson:
+                  value:
+                    error: INVALID_JSON
+                reasonRequired:
+                  value:
+                    error: REASON_REQUIRED
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: System not found (`CONNECTOR_SYSTEM_NOT_FOUND`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                notFound:
+                  value:
+                    error: CONNECTOR_SYSTEM_NOT_FOUND
+        '409':
+          description: System state conflict (`CONNECTOR_STATE_CONFLICT`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                stateConflict:
+                  value:
+                    error: CONNECTOR_STATE_CONFLICT
+        '503':
+          description: |
+            System operation failed (`CONNECTOR_OPERATION_FAILED`) or audit logging
+            failed (`AUDIT_UNAVAILABLE`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                operationFailed:
+                  value:
+                    error: CONNECTOR_OPERATION_FAILED
+                auditUnavailable:
+                  value:
+                    error: AUDIT_UNAVAILABLE
+  /admin/v1/connectors/systems/{id}/check:
+    post:
+      tags:
+        - Connectors
+      operationId: checkConnectorSystem
+      summary: Check readiness of a connected system
+      description: |
+        Runs the system check via `ConnectorSystemChecker`. Returns `503 CONNECTOR_CHECK_UNAVAILABLE`
+        if the checker is not configured, or `503 CONNECTOR_CHECK_FAILED` if the check fails.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/ConnectorSystemIDPath'
+        - $ref: '#/components/parameters/CompanyIDQuery'
+      responses:
+        '200':
+          description: System is ready.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectorCheckResponse'
+              example:
+                system_id: 8c7d6e5f-4a3b-2c1d-0e9f-8a7b6c5d4e3f
+                status: ready
+        '400':
+          description: Invalid ID or company scope.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                invalidSystemId:
+                  value:
+                    error: INVALID_CONNECTOR_SYSTEM_ID
+                companyScopeRequired:
+                  value:
+                    error: COMPANY_SCOPE_REQUIRED
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: System not found (`CONNECTOR_SYSTEM_NOT_FOUND`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                notFound:
+                  value:
+                    error: CONNECTOR_SYSTEM_NOT_FOUND
+        '503':
+          description: |
+            Checker unavailable (`CONNECTOR_CHECK_UNAVAILABLE`), check failed
+            (`CONNECTOR_CHECK_FAILED`), or audit logging failed (`AUDIT_UNAVAILABLE`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                checkUnavailable:
+                  value:
+                    error: CONNECTOR_CHECK_UNAVAILABLE
+                checkFailed:
+                  value:
+                    error: CONNECTOR_CHECK_FAILED
+                auditUnavailable:
+                  value:
+                    error: AUDIT_UNAVAILABLE
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT (HS256)
+      description: |
+        HS256 token signed with `ADMIN_TOKEN_HMAC_SECRET` (at least 32 bytes).
+        Expected claims:
+        - `sub`: actor identifier (required).
+        - `tenant_id`: tenant identifier (required).
+        - `company_ids`: array of authorized company UUIDs (required, non-empty).
+        - `roles`: array of roles from `READ_ONLY_AUDIT`, `REPLAY_OPERATOR`, `CONFIG_ADMIN`.
+        - `exp`: expiration timestamp in Unix seconds.
+
+        Conflicting roles (SoD) are rejected with `403`, whereas unknown/duplicate
+        roles or incomplete claims are rejected with `401`. Unknown extra fields
+        in the claims payload are ignored and do not cause rejection by themselves.
+  parameters:
+    CompanyIDQuery:
+      name: company_id
+      in: query
+      required: true
+      description: Company UUID within the token's `company_ids` scope.
+      schema:
+        type: string
+        format: uuid
+    EventStatusFilter:
+      name: status
+      in: query
+      required: false
+      description: |-
+        Optional filter by event status. Empty value means no filtering. Valid
+        database constraint values are listed in `EventStatus`. The handler does
+        not validate the value, so any unknown value returns an empty result.
+      schema:
+        $ref: '#/components/schemas/EventStatus'
+    EventLimit:
+      name: limit
+      in: query
+      required: false
+      description: |
+        Maximum number of results. Values outside 1..100 or non-numeric values
+        fall back to the default of 50.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 50
+    EventIDPath:
+      name: id
+      in: path
+      required: true
+      description: Stored event identifier (free-form string, typically UUID).
+      schema:
+        type: string
+        minLength: 1
+        example: event-1
+    ReconciliationItemIDPath:
+      name: id
+      in: path
+      required: true
+      description: Discrepancy item identifier (UUID).
+      schema:
+        type: string
+        format: uuid
+    UFISKindPath:
+      name: kind
+      in: path
+      required: true
+      description: UFIS version kind.
+      schema:
+        type: string
+        enum:
+          - rules
+          - mappings
+    UFISVersionIDPath:
+      name: id
+      in: path
+      required: true
+      description: UFIS version identifier (UUID).
+      schema:
+        type: string
+        format: uuid
+    ConnectorSystemIDPath:
+      name: id
+      in: path
+      required: true
+      description: Connected system identifier (UUID).
+      schema:
+        type: string
+        format: uuid
+  responses:
+    Unauthorized:
+      description: |
+        Missing, invalid, or expired token. Middleware returns a plain-text body `unauthorized`.
+      content:
+        text/plain:
+          schema:
+            type: string
+          example: unauthorized
+    Forbidden:
+      description: |
+        Insufficient role, company out of scope, or SoD role conflict. Middleware
+        SoD rejection returns `text/plain`, whereas handler rejection returns JSON
+        with error code `FORBIDDEN`.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          examples:
+            forbidden:
+              value:
+                error: FORBIDDEN
+        text/plain:
+          schema:
+            type: string
+          example: unauthorized
+    AuditUnavailable:
+      description: |
+        Mandatory audit record could not be persisted; operation rejected (fail-closed).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          examples:
+            auditUnavailable:
+              value:
+                error: AUDIT_UNAVAILABLE
+    LiveProbe:
+      description: Process is live.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ProbeResponse'
+          example:
+            status: live
+            service: accountant-integration-admin
+    ReadyProbe:
+      description: Process is ready to receive traffic.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ProbeResponse'
+          example:
+            status: ready
+            service: accountant-integration-admin
+    NotReadyProbe:
+      description: |
+        Not ready: starting up, draining for graceful shutdown, or integration DB /
+        engine DB / UFIS schema check failed.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ProbeResponse'
+          examples:
+            starting:
+              value:
+                status: not_ready
+                service: accountant-integration-admin
+                reason: starting
+            notReady:
+              value:
+                status: not_ready
+                service: accountant-integration-admin
+                reason: not_ready
+            draining:
+              value:
+                status: not_ready
+                service: accountant-integration-admin
+                reason: draining
+            dependencyUnavailable:
+              value:
+                status: not_ready
+                service: accountant-integration-admin
+                reason: dependency_unavailable
+    StartedProbe:
+      description: Process startup is complete.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ProbeResponse'
+          example:
+            status: started
+            service: accountant-integration-admin
+    StartingProbe:
+      description: Process initialization is not yet complete.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ProbeResponse'
+          example:
+            status: starting
+            service: accountant-integration-admin
+            reason: starting
+  schemas:
+    ErrorResponse:
+      type: object
+      description: Standardized error response containing a stable error code.
+      required:
+        - error
+      additionalProperties: false
+      properties:
+        error:
+          type: string
+          example: FORBIDDEN
+    ProbeResponse:
+      type: object
+      required:
+        - status
+      additionalProperties: false
+      properties:
+        status:
+          type: string
+          enum:
+            - live
+            - ready
+            - started
+            - not_ready
+            - starting
+        service:
+          type: string
+          example: accountant-integration-admin
+        reason:
+          type: string
+          enum:
+            - starting
+            - not_ready
+            - draining
+            - dependency_unavailable
+    EventStatus:
+      type: string
+      description: Inbox event lifecycle statuses matching `contracts.EventStatus`.
+      enum:
+        - RECEIVED
+        - ACCEPTED
+        - REJECTED
+        - QUEUED
+        - PROCESSING
+        - SUBMITTED
+        - POSTED
+        - RETRY_WAIT
+        - TERMINAL_FAILED
+        - ENGINE_REJECTED
+        - RECONCILIATION_REQUIRED
+        - NO_FINANCIAL_IMPACT
+        - PARTIALLY_POSTED
+    EventSummary:
+      type: object
+      required:
+        - event_id
+        - event_type
+        - status
+        - correlation_id
+        - received_at
+      additionalProperties: false
+      properties:
+        event_id:
+          type: string
+        event_type:
+          type: string
+        status:
+          $ref: '#/components/schemas/EventStatus'
+        correlation_id:
+          type: string
+        received_at:
+          type: string
+          format: date-time
+    EventsResponse:
+      type: object
+      required:
+        - events
+      additionalProperties: false
+      properties:
+        events:
+          type: array
+          nullable: true
+          description: >-
+            May be `null` when no matching events exist, because the store returns
+            an uninitialized `nil` Go slice.
+          items:
+            $ref: '#/components/schemas/EventSummary'
+    ReplayRequest:
+      type: object
+      required:
+        - reason
+      additionalProperties: false
+      properties:
+        reason:
+          type: string
+          minLength: 1
+          description: Replay reason; sanitized and truncated to 500 characters in the audit log.
+          example: reviewed failed posting and fixed the mapping
+    ReplayAccepted:
+      type: object
+      required:
+        - event_id
+        - status
+      additionalProperties: false
+      properties:
+        event_id:
+          type: string
+        status:
+          type: string
+          enum:
+            - replay_accepted
+    DecimalAmount:
+      description: |
+        Decimal amount. The parser accepts either a string or a number, while responses
+        return amounts as strings to preserve decimal precision.
+      oneOf:
+        - type: string
+          pattern: '^-?[0-9]+(\.[0-9]+)?$'
+        - type: number
+      example: "10.00"
+    NullableDecimalAmount:
+      type: string
+      nullable: true
+      pattern: '^-?[0-9]+(\.[0-9]+)?$'
+      description: Decimal amount as a string, or `null` when absent.
+    SourceRecord:
+      type: object
+      required:
+        - source_ref
+        - amount
+        - currency
+        - occurred_at
+      additionalProperties: false
+      properties:
+        source_ref:
+          type: string
+          minLength: 1
+        amount:
+          $ref: '#/components/schemas/DecimalAmount'
+        currency:
+          type: string
+          minLength: 1
+        occurred_at:
+          type: string
+          format: date-time
+    ReconciliationRunRequest:
+      type: object
+      required:
+        - company_id
+        - source_system
+        - ledger_id
+        - period_start
+        - period_end
+        - currency
+      additionalProperties: false
+      properties:
+        company_id:
+          type: string
+          format: uuid
+        source_system:
+          type: string
+          minLength: 1
+        ledger_id:
+          type: string
+          minLength: 1
+        period_start:
+          type: string
+          format: date-time
+        period_end:
+          type: string
+          format: date-time
+          description: Must be strictly after `period_start`.
+        currency:
+          type: string
+          minLength: 1
+        source:
+          type: array
+          description: >-
+            Source records to reconcile. May be empty. Each record must have a
+            non-empty `source_ref`, a `currency` matching the run currency, and
+            `occurred_at` within `[period_start, period_end)`.
+          items:
+            $ref: '#/components/schemas/SourceRecord'
+    Discrepancy:
+      type: object
+      description: |
+        Discrepancy item as returned by `internal/reconciliation` (no JSON struct tags,
+        so Go field names are used as-is).
+      required:
+        - ID
+        - EventID
+        - SourceRef
+        - Type
+        - ExpectedAmount
+        - IntegrationAmount
+        - EngineAmount
+        - Currency
+        - IntegrationStatus
+        - EngineEntryID
+        - KnowledgeReleaseID
+        - RuleVersion
+        - MappingVersion
+        - ExpectedChildCount
+        - PostedChildCount
+        - PostingPolicy
+        - PostingSetStatus
+        - PostingDisposition
+      additionalProperties: false
+      properties:
+        ID:
+          type: string
+          format: uuid
+        EventID:
+          type: string
+        SourceRef:
+          type: string
+        Type:
+          type: string
+          enum:
+            - MISSING
+            - DUPLICATE
+            - DELAYED
+            - REJECTED
+            - VALUE_MISMATCH
+            - DEFERRED
+            - PENDING
+            - UNSUBSTANTIATED_NO_IMPACT
+            - PARTIAL_N_EVENT_MISMATCH
+        ExpectedAmount:
+          $ref: '#/components/schemas/NullableDecimalAmount'
+        IntegrationAmount:
+          $ref: '#/components/schemas/NullableDecimalAmount'
+        EngineAmount:
+          $ref: '#/components/schemas/NullableDecimalAmount'
+        Currency:
+          type: string
+        IntegrationStatus:
+          type: string
+        EngineEntryID:
+          type: string
+        KnowledgeReleaseID:
+          type: string
+        RuleVersion:
+          type: string
+        MappingVersion:
+          type: string
+        ExpectedChildCount:
+          type: integer
+        PostedChildCount:
+          type: integer
+        PostingPolicy:
+          type: string
+        PostingSetStatus:
+          type: string
+        PostingDisposition:
+          type: string
+    ReconciliationRunResponse:
+      type: object
+      required:
+        - run_id
+        - source_count
+        - integration_count
+        - posted_count
+        - discrepancies
+      additionalProperties: false
+      properties:
+        run_id:
+          type: string
+          format: uuid
+        source_count:
+          type: integer
+        integration_count:
+          type: integer
+        posted_count:
+          type: integer
+        discrepancies:
+          type: array
+          nullable: true
+          description: >-
+            May be `null` when no discrepancies exist, because `Run.Discrepancies`
+            remains a `nil` slice when no items are appended.
+          items:
+            $ref: '#/components/schemas/Discrepancy'
+    ResolveDiscrepancyRequest:
+      type: object
+      required:
+        - reason
+        - evidence_reference
+      additionalProperties: false
+      properties:
+        reason:
+          type: string
+          minLength: 1
+        evidence_reference:
+          type: string
+          minLength: 1
+    ResolveDiscrepancyResponse:
+      type: object
+      required:
+        - item_id
+        - status
+      additionalProperties: false
+      properties:
+        item_id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum:
+            - resolved
+    UFISScope:
+      type: object
+      required:
+        - scope_type
+      additionalProperties: false
+      description: |
+        Effective scope of a UFIS version:
+        - `GLOBAL`: without `tenant_id` and without `company_id`.
+        - `TENANT`: non-empty `tenant_id` and without `company_id`.
+        - `COMPANY`: non-empty `tenant_id` and non-empty `company_id`.
+      properties:
+        scope_type:
+          type: string
+          enum:
+            - GLOBAL
+            - TENANT
+            - COMPANY
+        tenant_id:
+          type: string
+        company_id:
+          type: string
+          format: uuid
+    FinancialRuleDefinition:
+      type: object
+      description: Financial UFIS rule definition. Strictly decoded (`DisallowUnknownFields`).
+      required:
+        - rule_id
+        - version
+        - name_ar
+        - description
+        - event_code
+        - eligibility_predicate
+        - recognition_basis
+        - measurement_basis
+        - reason_code
+        - outcome
+        - reversal_policy
+        - scope
+        - effective_from
+      additionalProperties: false
+      properties:
+        rule_id:
+          type: string
+          minLength: 1
+        version:
+          type: string
+          minLength: 1
+        name_ar:
+          type: string
+          minLength: 1
+        description:
+          type: string
+          minLength: 1
+        event_code:
+          type: string
+          minLength: 1
+        eligibility_predicate:
+          type: object
+          description: |
+            Eligibility predicate as a JSON object. The validator forbids including
+            `account_id`, `gl_account`, or `ledger_account` keys/tokens inside it.
+          additionalProperties: true
+        recognition_basis:
+          type: string
+          minLength: 1
+        measurement_basis:
+          type: string
+          minLength: 1
+        reason_code:
+          type: string
+          minLength: 1
+        outcome:
+          type: string
+          enum:
+            - NO_FINANCIAL_IMPACT
+            - SINGLE_DERIVATION
+            - MULTIPLE_DERIVATIONS
+        reversal_policy:
+          type: string
+          enum:
+            - COMPENSATE
+            - REVERSE
+            - NONE
+        scope:
+          $ref: '#/components/schemas/UFISScope'
+        knowledge_release_id:
+          type: string
+          format: uuid
+        effective_from:
+          type: string
+          format: date-time
+        effective_to:
+          type: string
+          format: date-time
+          description: Optional; if present, must be after `effective_from`.
+    AccountingMappingDefinition:
+      type: object
+      description: Accounting mapping definition. Strictly decoded (`DisallowUnknownFields`).
+      required:
+        - mapping_id
+        - version
+        - financial_event_code
+        - name_ar
+        - description
+        - journal_template
+        - functional_currency
+        - scope
+        - effective_from
+      additionalProperties: false
+      properties:
+        mapping_id:
+          type: string
+          minLength: 1
+        version:
+          type: string
+          minLength: 1
+        financial_event_code:
+          type: string
+          minLength: 1
+        name_ar:
+          type: string
+          minLength: 1
+        description:
+          type: string
+          minLength: 1
+        journal_template:
+          type: object
+          description: |
+            Journal template as a JSON object. The validator forbids including
+            `eligibility_predicate` or `recognition_basis` inside it.
+          additionalProperties: true
+        functional_currency:
+          type: string
+          pattern: '^[A-Z]{3}$'
+          description: Functional currency code as 3 uppercase Latin letters.
+        exchange_rate_source:
+          type: string
+        scope:
+          $ref: '#/components/schemas/UFISScope'
+        knowledge_release_id:
+          type: string
+          format: uuid
+        effective_from:
+          type: string
+          format: date-time
+        effective_to:
+          type: string
+          format: date-time
+          description: Optional; if present, must be after `effective_from`.
+    UFISRuleDraftRequest:
+      type: object
+      required:
+        - reason
+        - definition
+      additionalProperties: false
+      properties:
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 500
+        definition:
+          $ref: '#/components/schemas/FinancialRuleDefinition'
+    UFISMappingDraftRequest:
+      type: object
+      required:
+        - reason
+        - definition
+      additionalProperties: false
+      properties:
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 500
+        definition:
+          $ref: '#/components/schemas/AccountingMappingDefinition'
+    UFISSupersedeRequest:
+      type: object
+      required:
+        - reason
+        - definition
+      additionalProperties: false
+      properties:
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 500
+        definition:
+          description: |
+            New definition matching the path kind (`rules` or `mappings`) and
+            the original version's scope.
+          oneOf:
+            - $ref: '#/components/schemas/FinancialRuleDefinition'
+            - $ref: '#/components/schemas/AccountingMappingDefinition'
+    UFISReasonRequest:
+      type: object
+      required:
+        - reason
+      additionalProperties: false
+      properties:
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 500
+    UFISRepublishRequest:
+      type: object
+      required:
+        - version
+        - effective_from
+        - reason
+      additionalProperties: false
+      properties:
+        version:
+          type: string
+          minLength: 1
+        effective_from:
+          type: string
+          format: date-time
+        effective_to:
+          type: string
+          format: date-time
+          description: Optional; if present, must be after `effective_from`.
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 500
+    UFISVersion:
+      type: object
+      required:
+        - kind
+        - id
+        - status
+        - created_by
+        - created_role
+        - reason
+        - created_at
+        - definition
+      additionalProperties: false
+      properties:
+        kind:
+          type: string
+          enum:
+            - RULE
+            - MAPPING
+        id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum:
+            - DRAFT
+            - PUBLISHED
+            - SUSPENDED
+            - RETIRED
+        created_by:
+          type: string
+        created_role:
+          type: string
+        approved_by:
+          type: string
+        approved_role:
+          type: string
+        reason:
+          type: string
+        supersedes_id:
+          type: string
+          format: uuid
+        retired_at:
+          type: string
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+        definition:
+          type: object
+          description: Rule or mapping definition depending on `kind`.
+          additionalProperties: true
+    UFISVersionsResponse:
+      type: object
+      required:
+        - versions
+      additionalProperties: false
+      properties:
+        versions:
+          type: array
+          items:
+            $ref: '#/components/schemas/UFISVersion'
+    ConnectedSystem:
+      type: object
+      required:
+        - id
+        - tenant_id
+        - company_id
+        - source_system
+        - system_type
+        - status
+        - allowed_ledger_ids
+        - secret_configured
+        - created_at
+        - updated_at
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        tenant_id:
+          type: string
+        company_id:
+          type: string
+          format: uuid
+        source_system:
+          type: string
+          pattern: '^[A-Za-z0-9_-]{1,64}$'
+        system_type:
+          type: string
+        status:
+          type: string
+          enum:
+            - ACTIVE
+            - SUSPENDED
+        allowed_ledger_ids:
+          type: array
+          items:
+            type: string
+        secret_configured:
+          type: boolean
+        secret_grace_until:
+          type: string
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    ConnectorSystemsResponse:
+      type: object
+      required:
+        - systems
+      additionalProperties: false
+      properties:
+        systems:
+          type: array
+          items:
+            $ref: '#/components/schemas/ConnectedSystem'
+    EmptyConnectorSettings:
+      type: object
+      description: Empty settings object required for WEBHOOK and BATCH_FILE connector types.
+      maxProperties: 0
+      additionalProperties: false
+    OAuthSettings:
+      type: object
+      required:
+        - token_url
+        - allowed_hosts
+        - client_id
+        - client_secret_ref
+        - grant
+      additionalProperties: false
+      properties:
+        token_url:
+          type: string
+          format: uri
+          description: HTTPS only, without userinfo or fragment.
+        allowed_hosts:
+          type: array
+          minItems: 1
+          items:
+            type: string
+        client_id:
+          type: string
+          minLength: 1
+        client_secret_ref:
+          type: string
+          pattern: '^[A-Za-z0-9._:/-]{1,200}$'
+        initial_refresh_token_ref:
+          type: string
+          pattern: '^[A-Za-z0-9._:/-]{1,200}$'
+          description: Required when `grant=refresh_token`.
+        scope:
+          type: string
+        grant:
+          type: string
+          enum:
+            - client_credentials
+            - refresh_token
+    RestPullSettings:
+      type: object
+      description: Required settings for a REST_PULL connector.
+      required:
+        - base_url
+        - allowed_hosts
+        - require_https
+      additionalProperties: false
+      properties:
+        base_url:
+          type: string
+          format: uri
+          description: HTTPS only, without userinfo or fragment, with host in `allowed_hosts`.
+        check_url:
+          type: string
+          format: uri
+          description: HTTPS only with host in `allowed_hosts`.
+        allowed_hosts:
+          type: array
+          minItems: 1
+          items:
+            type: string
+            pattern: '^[^/\\:@?#\[\]*]+$'
+        require_https:
+          type: boolean
+          description: Must be `true`.
+        page_limit:
+          type: integer
+          minimum: 1
+          maximum: 10000
+        retries:
+          type: integer
+          minimum: 0
+          maximum: 10
+        cursor_param:
+          type: string
+          maxLength: 100
+        oauth:
+          $ref: '#/components/schemas/OAuthSettings'
+    ConnectorCreateRequest:
+      type: object
+      required:
+        - company_id
+        - source_system
+        - system_type
+        - allowed_ledger_ids
+        - secret_ref
+        - reason
+      additionalProperties: false
+      properties:
+        company_id:
+          type: string
+          format: uuid
+        source_system:
+          type: string
+          pattern: '^[A-Za-z0-9_-]{1,64}$'
+        system_type:
+          type: string
+          minLength: 1
+        allowed_ledger_ids:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items:
+            type: string
+            minLength: 1
+            description: Values must be trimmed of whitespace.
+        secret_ref:
+          type: string
+          pattern: '^[A-Za-z0-9._:/-]{1,200}$'
+        connector_type:
+          type: string
+          enum:
+            - WEBHOOK
+            - REST_PULL
+            - BATCH_FILE
+          default: WEBHOOK
+        settings:
+          description: |
+            `{}` for WEBHOOK/BATCH_FILE types, or full REST_PULL settings object
+            for REST_PULL type.
+          default: {}
+          oneOf:
+            - $ref: '#/components/schemas/EmptyConnectorSettings'
+            - $ref: '#/components/schemas/RestPullSettings'
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 500
+    ConnectorSecretRotationRequest:
+      type: object
+      required:
+        - new_secret_ref
+        - reason
+      additionalProperties: false
+      properties:
+        new_secret_ref:
+          type: string
+          pattern: '^[A-Za-z0-9._:/-]{1,200}$'
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 500
+    ConnectorReasonRequest:
+      type: object
+      required:
+        - reason
+      additionalProperties: false
+      properties:
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 500
+    ConnectorCheckResponse:
+      type: object
+      required:
+        - system_id
+        - status
+      additionalProperties: false
+      properties:
+        system_id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum:
+            - ready
