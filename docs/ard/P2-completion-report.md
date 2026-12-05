@@ -2,7 +2,7 @@
 
 - **الحالة:** معتمدة.
 - **تاريخ الإكمال:** 2026-12-02.
-- **المرجع:** [الخطة الرئيسية](../plans/vertical_slice_impl_plan.md) و[خطة تفاصيل P2](../plans/P2-vertical-slice-mvp.md).
+- **المرجع:** [الخطة الرئيسية](../archive/plans/vertical_slice_impl_plan.md) و[خطة تفاصيل P2](../archive/plans/P2-vertical-slice-mvp.md).
 - **المهام:** `P2-01` و`P2-02` و`P2-03` و`P2-04` — جميعها منفذة، ولكل منها سجل [ARD-P2-01](./ARD-P2-01.md) إلى [ARD-P2-04](./ARD-P2-04.md).
 
 ## النتيجة

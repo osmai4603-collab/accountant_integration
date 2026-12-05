@@ -120,7 +120,7 @@
 
 ### الخطوة 2: مطابقة الخطط وتقارير الإنجاز مع الشيفرة
 
-1. مراجعة خطط التنفيذ المركزية (مثل [post_evaluation_remediation_impl_plan.md](../plans/post_evaluation_remediation_impl_plan.md)) وتقارير التقييم (مثل [PROJECT_EVALUATION_REPORT_AR.md](../analysis/evaluation/PROJECT_EVALUATION_REPORT_AR.md)).
+1. مراجعة خطط التنفيذ المركزية (مثل [post_evaluation_remediation_impl_plan.md](../archive/plans/post_evaluation_remediation_impl_plan.md)) وتقارير التقييم (مثل [PROJECT_EVALUATION_REPORT_AR.md](../archive/analysis/PROJECT_EVALUATION_REPORT_AR.md)).
 2. التحقق من تقارير الإغلاق (`ARD-*` و`P*-completion-report.md` داخل مجلد `docs/ard/`) دون التسليم بها قبل فحص الحالة الراهنة للشيفرة.
 
 ### الخطوة 3: تشغيل فحوصات البناء والاختبار المباشرة

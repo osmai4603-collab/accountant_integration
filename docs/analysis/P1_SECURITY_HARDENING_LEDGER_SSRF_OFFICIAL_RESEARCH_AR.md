@@ -1,7 +1,7 @@
 # بحث مرجعي من المصادر الرسمية الموثوقة — الأولوية (1): إغلاق الثغرات الأمنية المباشرة (`LedgerID` BOLA و`Outbox SSRF`)
 
 - **تاريخ الإعداد:** 2026-12-03
-- **الأولوية المستهدفة:** الأولوية رقم (1) في [POST_P8_EVALUATION_REVIEW_AR.md](./POST_P8_EVALUATION_REVIEW_AR.md)
+- **الأولوية المستهدفة:** الأولوية رقم (1) في [POST_P8_EVALUATION_REVIEW_AR.md](../archive/analysis/POST_P8_EVALUATION_REVIEW_AR.md)
 - **الملفات المعنية في المشروع:**
   - [internal/identity/resolver.go](../../internal/identity/resolver.go)
   - [internal/persistence/postgres/mapping_store.go](../../internal/persistence/postgres/mapping_store.go)

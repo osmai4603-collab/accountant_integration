@@ -1,7 +1,7 @@
 # بحث مرجعي من المصادر الرسمية الموثوقة — الأولوية (3): دعم العملات المتعددة وأسعار الصرف (`Multi-Currency & FX`)
 
 - **تاريخ الإعداد:** 2026-12-03
-- **الأولوية المستهدفة:** الأولوية رقم (3) في [POST_P8_EVALUATION_REVIEW_AR.md](./POST_P8_EVALUATION_REVIEW_AR.md)
+- **الأولوية المستهدفة:** الأولوية رقم (3) في [POST_P8_EVALUATION_REVIEW_AR.md](../archive/analysis/POST_P8_EVALUATION_REVIEW_AR.md)
 - **الملفات المعنية في المشروع:**
   - [internal/mapping/derived.go](../../internal/mapping/derived.go) (الأسطر 178–190)
   - [internal/mapping/mapper.go](../../internal/mapping/mapper.go) (الأسطر 110–125)

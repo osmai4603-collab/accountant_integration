@@ -4,7 +4,7 @@
 - **المرجع البرمجي المفحوص:** الالتزام `3c39011` (`3.3 P21 deployment`) على فرع `main` (شجرة عمل نظيفة)
 - **تاريخ التقييم:** 2026-12-05
 - **النطاق:** تحليل وتقييم شامل للمشروع بعد إتمام المراحل `P1`–`P21` على المستويات الثلاثة: **الوظيفي**، **المعماري والهندسي والتقني**، و**الإنتاجي والتشغيلي**، مع تحديد نقاط القوة والضعف والتوصيات العملية.
-- **مراجع سابقة:** [PROJECT_EVALUATION_REPORT_AR.md](PROJECT_EVALUATION_REPORT_AR.md) (تقييم ما قبل `P18` عند الالتزام `37bbd30`) · [CURRENT_PROJECT_STATUS.md](../../../CURRENT_PROJECT_STATUS.md)
+- **مراجع سابقة:** [../../archive/analysis/PROJECT_EVALUATION_REPORT_AR.md](../../archive/analysis/PROJECT_EVALUATION_REPORT_AR.md) (تقييم ما قبل `P18` عند الالتزام `37bbd30`) · [CURRENT_PROJECT_STATUS.md](../../../CURRENT_PROJECT_STATUS.md)
 
 ---
 
@@ -17,7 +17,9 @@
 - **`P18`:** إغلاق بوابات التحقق الحي (`PostgreSQL 16`، اختبارات `E2E`، اختبار التحمل `10,000` حدث، `docker-build`/`docker-smoke`، و`CI`).
 - **`P19`:** إضافة الفهرس المركب لترقيم `inbox_events` (هجرة `000013`)، وتوقيع مؤشر الترقيم `Cursor` بـ `HMAC-SHA256`، وتقييد ترويسات البروكسي عبر `HTTP_TRUSTED_PROXY_CIDRS`.
 - **`P20`:** تفكيك الملفات الضخمة في `cmd/worker` و`internal/admin` و`internal/persistence/postgres` و`internal/engine/gateway`.
-- **`P21`:** توفير قوالب النشر السحابي (`deploy/k8s/`، `deploy/compose/`)، وقواعد التنبيه ولوحة المراقبة (`deploy/monitoring/`)، ودليل التشغيل والاسترداد الإنتاجي ([production-runbook-ar.md](../../references/production-runbook-ar.md)).
+- **`P21`:** توفير قوالب النشر السحابي (`deploy/k8s/`، `deploy/compose/`)، وقواعد التنبيه ولوحة المراقبة (`deploy/monitoring/`)، ودليل التشغيل والاسترداد الإنتاجي ([production-runbook-ar.md](../../operations/production-runbook-ar.md)).
+
+> **ملاحظة نطاق زمنية (2026-12-05):** هذا التقرير يقيّم لقطة الالتزام `3c39011` كما هو موضح أعلاه. بعض العناصر المذكورة كفرص تحسين ضمن تلك اللقطة (مثل وجود `NetworkPolicy`/`HPA`/`PDB` في `deploy/k8s/`) أُضيفت في التزامات لاحقة على `main` (حتى `HEAD 4b4ae49`). ارجع إلى [CURRENT_PROJECT_STATUS.md](../../../CURRENT_PROJECT_STATUS.md) للحالة الحالية الموثقة.
 
 ### بطاقة التقييم المختصرة
 
@@ -119,7 +121,7 @@
 3. **قابلية المراقبة والتنبيه ودليل التشغيل (`P21-02`, `P21-03`):**
    - مجسات `/livez` و`/readyz` و`/startupz`، وإغلاق رشيق (`Drain` -> `Shutdown` -> `Cleanup`).
    - مقاييس Prometheus في [metrics.go](../../../internal/observability/metrics.go) متوافقة مع قواعد التنبيه ([alerts.yaml](../../../deploy/monitoring/alerts.yaml)) ولوحة Grafana ([dashboard.json](../../../deploy/monitoring/dashboard.json)).
-   - دليل تشغيل واسترداد شامل في [production-runbook-ar.md](../../references/production-runbook-ar.md).
+   - دليل تشغيل واسترداد شامل في [production-runbook-ar.md](../../operations/production-runbook-ar.md).
 4. **بوابات تحقق حية وتحمل موثقة:**
    - إثبات تحمل `10,000` حدث على `4` عمال و`2` مصرفي `Outbox` (`0` تكرار، `0` `DLQ`، تصريف `100%`) في [ARD-P18-03.md](../../ard/ARD-P18-03.md)، واجتياز اختبارات PostgreSQL 16 الحية (`000001`–`000013`) و`docker-smoke` في [ARD-P21-03.md](../../ard/ARD-P21-03.md).
 

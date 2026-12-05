@@ -5,7 +5,7 @@
 - [ENGINE_GATEWAY_OFFICIAL_RESEARCH_AR.md](../ENGINE_GATEWAY_OFFICIAL_RESEARCH_AR.md)
 - [RELIABILITY_AND_RECOVERY_OFFICIAL_RESEARCH_AR.md](../RELIABILITY_AND_RECOVERY_OFFICIAL_RESEARCH_AR.md)
 - [RECONCILIATION_SECURITY_AND_CONTROL_OFFICIAL_RESEARCH_AR.md](../RECONCILIATION_SECURITY_AND_CONTROL_OFFICIAL_RESEARCH_AR.md)
-- [INTEGRATION_AND_ENGINE_ANALYSIS_AR.md](../INTEGRATION_AND_ENGINE_ANALYSIS_AR.md)
+- [INTEGRATION_AND_ENGINE_ANALYSIS_AR.md](../../archive/analysis/INTEGRATION_AND_ENGINE_ANALYSIS_AR.md)
 
 ---
 
@@ -21,7 +21,7 @@
 | المعرف | قاعدة العمل | المصدر المرجعي |
 | :--- | :--- | :--- |
 | **`BR-GW-01`** | **الحصرية التامة في استيراد المحرك (`Single ACL Boundary`):** حزمة `internal/engine/gateway` هي الحزمة **الوحيدة** في `accountant_integration` المسموح لها باستيراد `accounting_engine/pkg/sdk` و`pkg/api/v1/*` و`pkg/spi/*`، مع حظر استيراد `internal/*` من المحرك مطلقاً. | DDD ACL / `RULE-ENG-002` |
-| **`BR-GW-02`** | **اعتماد مسار `JournalDraft` مع حفظ الأبعاد والعملات:** تترجم البوابة `EngineCommand` إلى `events.AccountingEvent` يحمل `JournalDraft` جاهزاً (مع `Lines` والأبعاد وأسعار الصرف)، مع ترك `event.Dimensions` و`event.Payload` فارغين لتفادي قيود مسار القواعد (`ErrEventDimensionsUnsupported`). | [INTEGRATION_AND_ENGINE_ANALYSIS_AR.md](../INTEGRATION_AND_ENGINE_ANALYSIS_AR.md) |
+| **`BR-GW-02`** | **اعتماد مسار `JournalDraft` مع حفظ الأبعاد والعملات:** تترجم البوابة `EngineCommand` إلى `events.AccountingEvent` يحمل `JournalDraft` جاهزاً (مع `Lines` والأبعاد وأسعار الصرف)، مع ترك `event.Dimensions` و`event.Payload` فارغين لتفادي قيود مسار القواعد (`ErrEventDimensionsUnsupported`). | [INTEGRATION_AND_ENGINE_ANALYSIS_AR.md](../../archive/analysis/INTEGRATION_AND_ENGINE_ANALYSIS_AR.md) |
 | **`BR-GW-03`** | **إلزامية ثلاثي السياق (`Idempotency + Principal + Trace`):** يُمنع إرسال أي طلب دون `IdempotencyKey` ثابت غير فارغ، و`SourceSystem` صريح، وحقن `application.Principal` (`ActorID`, `TenantID`, `CompanyIDs`) في `context.Context`، وتمرير `W3C Trace Context`. | IETF `Idempotency-Key` / NIST SP 800-207 / W3C |
 | **`BR-GW-04`** | **التصنيف الرباعي/الثلاثي الحصري للنتائج:** يُترجم كل رد أو خطأ من المحرك حصراً إلى: `POSTED` (نجاح مؤكد بـ `EntryID`)، `ENGINE_REJECTED` (رفض محاسبي/تحققي نهائي)، `RETRYABLE_FAILURE` (عطل مؤقت)، أو `IN_PROGRESS / UNKNOWN_OUTCOME` (مهلة أو انقطاع يستوجب الاستعلام). | RFC 9457 / Google AIP-193 / AWS Builders' Library |
 | **`BR-GW-05`** | **حظر جدولة إعادة المحاولة داخل البوابة:** تنفذ البوابة محاولة إرسال أو استعلام واحدة بمهلة محددة (`Bounded Timeout`)، ويُحظر احتواؤها على حلقات `Retry` أو `Backoff` لمنع تضخم الحمل (`Retry Amplification`). | AWS Builders' Library / SPEC §3 |

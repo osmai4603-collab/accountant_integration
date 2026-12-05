@@ -4,7 +4,7 @@
 - **الحالة:** **غير مكتملة — متوقفة على اعتماد خارجي وsoak إنتاجي أطول.**
 - **الفرع:** `main`
 - **Commit:** `738963d` (`2.5 P13 workspace`)؛ شجرة العمل نظيفة.
-- **الخطة:** [P13-production-operations-and-modular-deploy](../plans/P13-production-operations-and-modular-deploy.md)
+- **الخطة:** [P13-production-operations-and-modular-deploy](../archive/plans/P13-production-operations-and-modular-deploy.md)
 - **البحث المرجعي:** [P5 production operations](../analysis/P5_PRODUCTION_OPERATIONS_AND_MODULAR_DEPLOY_OFFICIAL_RESEARCH_AR.md)
 
 ## حالة المهام

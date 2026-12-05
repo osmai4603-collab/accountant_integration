@@ -24,8 +24,8 @@
 | `internal/contracts/money.go` | أُنشئ | كائن القيمة والحقول الخاصة والتحقق والعمليات والتسلسل JSON. | داخل النطاق |
 | `internal/contracts/money_test.go` | أُنشئ | اختبارات الدقة والعملات والعمليات وJSON المتداخل مع `EconomicEvent`. | داخل النطاق |
 | `internal/contracts/economic_event.go` | عُدّل | نقل تعريف `Money` فقط؛ بقية الحقول دون تغيير. | مصرح في `CHG-002` |
-| `docs/plans/P1-contracts-and-schema.md` | عُدّل | تحديث النطاق ومعايير القبول وملاحظة التوازي. | توثيق التنفيذ |
-| `docs/plans/vertical_slice_impl_plan.md` | عُدّل | تسجيل حالة المهمة ومرجع ARD. | توثيق التنفيذ |
+| `docs/archive/plans/P1-contracts-and-schema.md` | عُدّل | تحديث النطاق ومعايير القبول وملاحظة التوازي. | توثيق التنفيذ |
+| `docs/archive/plans/vertical_slice_impl_plan.md` | عُدّل | تسجيل حالة المهمة ومرجع ARD. | توثيق التنفيذ |
 
 ## 3. إثبات معايير القبول
 

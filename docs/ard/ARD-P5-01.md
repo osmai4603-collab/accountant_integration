@@ -34,14 +34,14 @@
 | :--- | :--- | :--- |
 | وجود بحث يغطي المراجع الأربعة | [UFIS_STANDARDS_COMPLEMENT_AR.md](../analysis/UFIS_STANDARDS_COMPLEMENT_AR.md) — الأقسام 2–5 | مكتمل |
 | ربط المراجع بـ`accountant_integration` | مصفوفة الإسقاط في الأقسام 2.2، 3.2، 4.2، 5.2، ومصفوفة المواءمة في القسم 6 | مكتمل |
-| حسم جميع `ADQ-01`..`ADQ-07` | جدول القرارات في القسم 7، وعمود «القرار المعتمد» في [ufis_impl_plan.md](../plans/ufis_impl_plan.md) | مكتمل |
-| توثيق موافقة المستخدم | ملاحظة الاعتماد أسفل جدول `ADQ` في [ufis_impl_plan.md](../plans/ufis_impl_plan.md) | مكتمل |
+| حسم جميع `ADQ-01`..`ADQ-07` | جدول القرارات في القسم 7، وعمود «القرار المعتمد» في [ufis_impl_plan.md](../archive/plans/ufis_impl_plan.md) | مكتمل |
+| توثيق موافقة المستخدم | ملاحظة الاعتماد أسفل جدول `ADQ` في [ufis_impl_plan.md](../archive/plans/ufis_impl_plan.md) | مكتمل |
 | توثيق سياسة `ADQ-07` كقرار ملزم | القسم 8 من البحث، والقسم 11 من [UFIS_DICTIONARIES_SPEC_AR.md](../architecture/UFIS_DICTIONARIES_SPEC_AR.md) | مكتمل |
 
 ## 4. الملفات
 
 - `docs/analysis/UFIS_STANDARDS_COMPLEMENT_AR.md` (جديد).
-- `docs/plans/ufis_impl_plan.md` (تحديث جدول `ADQ`، سجل الاعتماد، وسجل التغييرات).
+- `docs/archive/plans/ufis_impl_plan.md` (تحديث جدول `ADQ`، سجل الاعتماد، وسجل التغييرات).
 
 ## 5. ملاحظات التحقق
 

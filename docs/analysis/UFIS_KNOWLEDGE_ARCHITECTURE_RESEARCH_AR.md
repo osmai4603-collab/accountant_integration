@@ -52,7 +52,7 @@
 
 ### 3.3 واقع التكامل مع `accountant_engine` والحدود الحالية
 
-توثّق دراسة التكامل في [INTEGRATION_AND_ENGINE_ANALYSIS_AR.md (§3.2, §4.1)](./INTEGRATION_AND_ENGINE_ANALYSIS_AR.md#L97-L115) حقائق كودية مهمة عند ربط UFIS بالمحرك الحالي:
+توثّق دراسة التكامل في [INTEGRATION_AND_ENGINE_ANALYSIS_AR.md (§3.2, §4.1)](../archive/analysis/INTEGRATION_AND_ENGINE_ANALYSIS_AR.md#L97-L115) حقائق كودية مهمة عند ربط UFIS بالمحرك الحالي:
 
 - مسار `ProcessEvent` القائم على القواعد/الخرائط داخل `accountant_engine` يرفض حالياً `Dimensions` والعملات غير الوظيفية (`ErrEventDimensionsUnsupported`)، ولذلك اعتمدت `accountant_integration` مسار **`JournalDraft`** لإرسال القيود مكتملة الأبعاد والعملات.
 - وحدات المعايير المتقدمة داخل `accountant_engine` (`IFRS 9/15/16` و`IAS 12`) مصنّفة حالياً كـ **`Limited`**، مما يعني أن منطق الاعتراف المعقد (`Financial Rules`) غير مفعل بالكامل في المحرك بعد.

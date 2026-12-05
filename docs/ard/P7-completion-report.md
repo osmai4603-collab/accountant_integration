@@ -46,6 +46,6 @@
 
 ## حالة المستودع
 
-- تم تحديث [الخطة الرئيسية](../plans/ufis_impl_plan.md) وخطة [P7](../plans/P7-ufis-governance-and-admin.md) إلى حالتي التنفيذ والاعتماد المطابقتين للأدلة.
+- تم تحديث [الخطة الرئيسية](../archive/plans/ufis_impl_plan.md) وخطة [P7](../archive/plans/P7-ufis-governance-and-admin.md) إلى حالتي التنفيذ والاعتماد المطابقتين للأدلة.
 - `P7-01` و`P7-02` معلمتان كمنفذتين، والمرحلة `P7` معتمدة؛ `P8` لم تبدأ.
 - التغييرات غير ملتزمة (unstaged/uncommitted) على `main`. لم تُجرَ أي عملية commit.

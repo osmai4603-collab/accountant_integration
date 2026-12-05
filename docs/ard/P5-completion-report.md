@@ -4,8 +4,8 @@
 - **العنوان:** التأسيس المرجعي وحسم القرارات والمستودعات المعرفية
 - **تاريخ الإتمام:** 2026-12-03
 - **الحالة:** معتمدة
-- **الخطة:** [P5-ufis-foundations-and-dictionaries.md](../plans/P5-ufis-foundations-and-dictionaries.md)
-- **الخطة الرئيسية:** [ufis_impl_plan.md](../plans/ufis_impl_plan.md)
+- **الخطة:** [P5-ufis-foundations-and-dictionaries.md](../archive/plans/P5-ufis-foundations-and-dictionaries.md)
+- **الخطة الرئيسية:** [ufis_impl_plan.md](../archive/plans/ufis_impl_plan.md)
 - **المرحلة السابقة:** `P4` معتمدة بتاريخ 2026-12-02.
 
 ---
@@ -56,7 +56,7 @@
 
 - `docs/analysis/UFIS_STANDARDS_COMPLEMENT_AR.md` — `ISO 20022`, `IFRS`, `XBRL`, `SBVR`.
 - `docs/architecture/UFIS_DICTIONARIES_SPEC_AR.md` — المواصفة الملزمة للمستودعات الأربعة.
-- تحديث [ufis_impl_plan.md](../plans/ufis_impl_plan.md): جدول `ADQ`، حالات المهام، سجل اعتماد المرحلة، وسجل التغييرات.
+- تحديث [ufis_impl_plan.md](../archive/plans/ufis_impl_plan.md): جدول `ADQ`، حالات المهام، سجل اعتماد المرحلة، وسجل التغييرات.
 
 ### 4.2 العقود
 
@@ -99,8 +99,8 @@
 - **الملفات المعدّلة (10):**
   - `README.md`
   - `cmd/api/p2_e2e_integration_test.go`
-  - `docs/plans/P5-ufis-foundations-and-dictionaries.md`
-  - `docs/plans/ufis_impl_plan.md`
+  - `docs/archive/plans/P5-ufis-foundations-and-dictionaries.md`
+  - `docs/archive/plans/ufis_impl_plan.md`
   - `internal/contracts/envelope.go`
   - `internal/contracts/lifecycle_fsm.go`
   - `internal/contracts/lifecycle_fsm_test.go`
@@ -151,4 +151,4 @@
 
 ## 9. إقرار الاعتماد
 
-أُغلقت المرحلة `P5` بعد استيفاء معايير القبول وإنشاء تقارير `ARD-P5-01..04`، وتحديث حالة المهام وسجل اعتماد المراحل في [ufis_impl_plan.md](../plans/ufis_impl_plan.md). المراجعة ذاتية وموثقة؛ لا أدعي مراجعة مستقلة من منفذ آخر.
+أُغلقت المرحلة `P5` بعد استيفاء معايير القبول وإنشاء تقارير `ARD-P5-01..04`، وتحديث حالة المهام وسجل اعتماد المراحل في [ufis_impl_plan.md](../archive/plans/ufis_impl_plan.md). المراجعة ذاتية وموثقة؛ لا أدعي مراجعة مستقلة من منفذ آخر.

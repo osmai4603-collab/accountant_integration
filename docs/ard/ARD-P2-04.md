@@ -9,7 +9,7 @@
 - `Processor` ينسق التطبيع والتحقق والهوية والتوجيه والربط، ويسجل نتيجة المحرك. النتيجة الملتبسة تتحول إلى `RECONCILIATION_REQUIRED`، ولا يعاد إرسال حدث `SUBMITTED` عميانياً عند استعادته.
 - `cmd/worker` يهيئ قاعدة التكامل وPostgreSQL الخاص بالمحرك وSDK و`SDKGateway`، وينفذ دفعات محدودة مع جاهزية وتنظيف عكسي للموارد.
 - دُمج تعديل العامل المتزامن الذي أكده المستخدم مع `P2-04`: خانة batch واحدة تمنع تراكم goroutines، وتعالج إشارة الإيقاف بأولوية، وتنتظر الأعمال القائمة ضمن مهلة الإغلاق.
-- كشف اختبار التشغيل أن محرك `accountant_engine` كان يمرر `NULL` بدلاً من JSON snapshot غير فارغ إلى عمود `entry_snapshot NOT NULL`. أُصلح موقع تمرير القيمة واختبار الانحدار في الاعتماد المحلي الشقيق: [events.go](../../accountant_engine/storage/postgres/events.go) و[coverage_p2_postgres_test.go](../../accountant_engine/storage/postgres/coverage_p2_postgres_test.go). هذا التعديل موجود في مستودع `accountant_engine` المنفصل عن مستودع التكامل.
+- كشف اختبار التشغيل أن محرك `accountant_engine` كان يمرر `NULL` بدلاً من JSON snapshot غير فارغ إلى عمود `entry_snapshot NOT NULL`. أُصلح موقع تمرير القيمة واختبار الانحدار في الاعتماد المحلي الشقيق (في مستودع `accountant_engine` المنفصل، خارج هذا المستودع): `storage/postgres/events.go` و`storage/postgres/coverage_p2_postgres_test.go`.
 
 ## دليل القبول
 

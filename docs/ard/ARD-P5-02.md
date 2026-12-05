@@ -46,8 +46,8 @@
 ## 4. الملفات
 
 - `docs/architecture/UFIS_DICTIONARIES_SPEC_AR.md` (جديد).
-- `docs/plans/P5-ufis-foundations-and-dictionaries.md` (تحديث الحالة).
-- `docs/plans/ufis_impl_plan.md` (ربط دليل المرحلة).
+- `docs/archive/plans/P5-ufis-foundations-and-dictionaries.md` (تحديث الحالة).
+- `docs/archive/plans/ufis_impl_plan.md` (ربط دليل المرحلة).
 
 ## 5. ملاحظات
 

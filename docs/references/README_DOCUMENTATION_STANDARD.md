@@ -539,7 +539,7 @@ go test ./...
 
 ### 12.5 الروابط
 
-- يجب أن يكون نص الرابط وصفيًا، مثل `[Installation Guide](docs/installation.md)`.
+- يجب أن يكون نص الرابط وصفيًا، مثل `Installation Guide -> docs/installation.md` (مثال توضيحي، ليس رابطًا حياً في هذا المستودع).
 - ينبغي استخدام الروابط النسبية للملفات الداخلية في المستودع.
 - يجب التحقق من أن المسار وحالة الأحرف صحيحان.
 - يجب تجنب عبارات عامة مثل «اضغط هنا» عندما يمكن تسمية الوجهة.
@@ -975,11 +975,11 @@ Explain where users can ask questions or report issues.
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md).
+See `CONTRIBUTING.md`.
 
 ## License
 
-See [LICENSE](LICENSE).
+See `LICENSE`.
 ````
 
 ## 24. إرشادات خاصة بالمكتبات والمحركات البرمجية القابلة للدمج

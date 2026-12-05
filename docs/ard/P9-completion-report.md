@@ -4,7 +4,7 @@
 - **الحالة:** معتمدة؛ اكتملت `P9-01` و`P9-02`.
 - **الفرع:** `main`
 - **Commit:** لم يُنشأ commit؛ التغييرات باقية في شجرة العمل.
-- **الخطة:** [P9-security-hardening-ledger-and-ssrf](../plans/P9-security-hardening-ledger-and-ssrf.md)
+- **الخطة:** [P9-security-hardening-ledger-and-ssrf](../archive/plans/P9-security-hardening-ledger-and-ssrf.md)
 
 ## نتيجة المرحلة
 

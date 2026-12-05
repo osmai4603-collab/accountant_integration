@@ -23,8 +23,8 @@
 | --- | --- | --- | --- |
 | `internal/contracts/lifecycle_fsm.go` | أُنشئ | جدول الانتقالات، التحقق من الحالات، وأخطاء الانتقال والحالة المجهولة. | داخل النطاق |
 | `internal/contracts/lifecycle_fsm_test.go` | أُنشئ | مصفوفة جميع أزواج الحالات المعروفة، الحالات المجهولة، والحالات النهائية. | داخل النطاق |
-| `docs/plans/P1-contracts-and-schema.md` | عُدّل | توثيق إدراج `REJECTED` وفق §7.2 وتحديد معيار FSM كمتحقق. | توثيق التنفيذ |
-| `docs/plans/vertical_slice_impl_plan.md` | عُدّل | تحديث حالة `P1-02` ومرجع ARD وملكية ملفات التنفيذ المتوازي. | توثيق التنفيذ |
+| `docs/archive/plans/P1-contracts-and-schema.md` | عُدّل | توثيق إدراج `REJECTED` وفق §7.2 وتحديد معيار FSM كمتحقق. | توثيق التنفيذ |
+| `docs/archive/plans/vertical_slice_impl_plan.md` | عُدّل | تحديث حالة `P1-02` ومرجع ARD وملكية ملفات التنفيذ المتوازي. | توثيق التنفيذ |
 
 ## 3. إثبات معايير القبول
 

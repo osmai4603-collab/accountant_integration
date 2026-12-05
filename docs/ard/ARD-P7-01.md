@@ -18,7 +18,7 @@ The P7 migration registers every admin-managed record and adds database triggers
 
 No update route exists for definitions. To correct or republish a record, create a new version. Historical derived events keep their originally pinned rule/mapping versions.
 
-Operational semantics and API examples are documented in [ufis_admin_guide.md](../plans/ufis_admin_guide.md).
+Operational semantics and API examples are documented in [ufis_admin_guide.md](../operations/ufis_admin_guide.md).
 
 ## Validation evidence
 

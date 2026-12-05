@@ -4,7 +4,7 @@
 - **الحالة:** مكتملة ومتحقق منها؛ اكتملت `P12-01` و`P12-02`.
 - **الفرع:** `main`
 - **Commit:** لم يُنشأ؛ تغييرات المرحلة باقية في شجرة العمل.
-- **الخطة:** [P12-connector-framework-and-system-admin](../plans/P12-connector-framework-and-system-admin.md)
+- **الخطة:** [P12-connector-framework-and-system-admin](../archive/plans/P12-connector-framework-and-system-admin.md)
 - **السياق البحثي:** [بحث الموصلات وإدارة connected_systems](../analysis/P4_CONNECTOR_FRAMEWORK_AND_SYSTEM_ADMIN_OFFICIAL_RESEARCH_AR.md)
 
 ## نتيجة المرحلة

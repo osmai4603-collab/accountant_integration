@@ -4,7 +4,7 @@
 - **الحالة:** مكتملة ومتحقق منها؛ اكتملت P11-01 وP11-02.
 - **الفرع:** main
 - **Commit:** لم يُنشأ commit؛ التغييرات باقية في شجرة العمل.
-- **الخطة:** [P11-multi-currency-and-fx-accounting](../plans/P11-multi-currency-and-fx-accounting.md)
+- **الخطة:** [P11-multi-currency-and-fx-accounting](../archive/plans/P11-multi-currency-and-fx-accounting.md)
 - **السياق:** اعتمدت التنفيذ على P8/P10 وعلى البحث الرسمي [P3_MULTI_CURRENCY_FX_ACCOUNTING_OFFICIAL_RESEARCH_AR](../analysis/P3_MULTI_CURRENCY_FX_ACCOUNTING_OFFICIAL_RESEARCH_AR.md).
 
 ## نتيجة المرحلة

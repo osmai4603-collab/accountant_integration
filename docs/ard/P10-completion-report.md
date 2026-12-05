@@ -4,7 +4,7 @@
 - **الحالة:** مكتملة ومتحقق منها؛ اكتملت `P10-01` و`P10-02` و`P10-03`.
 - **الفرع:** `main`
 - **Commit:** لم يُنشأ commit؛ التغييرات باقية في شجرة العمل.
-- **الخطة:** [P10-multi-sector-normalization-validation-routing](../plans/P10-multi-sector-normalization-validation-routing.md)
+- **الخطة:** [P10-multi-sector-normalization-validation-routing](../archive/plans/P10-multi-sector-normalization-validation-routing.md)
 - **السياق:** بُني التنفيذ على اعتماد `P9` الموثق في [تقرير P9](./P9-completion-report.md) وعلى البحث المرجعي متعدد القطاعات [P2 research](../analysis/P2_MULTI_SECTOR_NORMALIZATION_VALIDATION_ROUTING_OFFICIAL_RESEARCH_AR.md).
 
 ## نتيجة المرحلة
@@ -49,7 +49,7 @@
 
 - لم تتغير قواعد الاعتراف المحاسبي في `internal/rules`، ولم تتغير عقود `contracts.EconomicEvent` أو واجهات `accountant_engine`.
 - لا يحتوي `internal/orchestration/` على شروط قطاعية جديدة؛ اختيار المسار محصور في سجل `routing.Selector`.
-- تم تحديث [الخطة](../plans/P10-multi-sector-normalization-validation-routing.md) بعلامات الإنجاز والاعتماديات والتوازي، وتحديث [README](../../README.md) بحالة P10 وحدود دعم P2/P10.
+- تم تحديث [الخطة](../archive/plans/P10-multi-sector-normalization-validation-routing.md) بعلامات الإنجاز والاعتماديات والتوازي، وتحديث [README](../../README.md) بحالة P10 وحدود دعم P2/P10.
 - شجرة العمل على `main` غير ملتزمة؛ لا يوجد commit لهذه المرحلة.
 
 ## ملاحظات تشغيلية

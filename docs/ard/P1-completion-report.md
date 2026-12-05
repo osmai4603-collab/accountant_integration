@@ -2,7 +2,7 @@
 
 - **تاريخ التحقق:** 2026-12-02
 - **حالة المرحلة:** معتمدة
-- **الخطة:** [الخطة الرئيسية](../plans/vertical_slice_impl_plan.md) و[تفاصيل P1](../plans/P1-contracts-and-schema.md)
+- **الخطة:** [الخطة الرئيسية](../archive/plans/vertical_slice_impl_plan.md) و[تفاصيل P1](../archive/plans/P1-contracts-and-schema.md)
 - **المستودع/الفرع:** `accountant_integration` / `main`
 - **Commit:** لم يُنشأ؛ التغييرات موجودة في working tree.
 
@@ -40,7 +40,7 @@
 
 - حالة البداية كانت `main...origin/main` دون تغييرات محلية. الحالة الحالية تتضمن ملفات P1 المعدلة/الجديدة، ولم يُنشأ commit أو push.
 - حُدث [README.md](../../README.md) ليعرض أن P1 معتمدة وأن P2 لم تبدأ بعد.
-- بقي مجلدا `docs/spcecifications/` و`.agent/skills/markdown-portability/` كعناصر غير متتبعة وخارج ملفات P1؛ قُرئا للسياق/إرشادات التوثيق وحُفظا دون تعديل أو حذف.
+- بقي مجلدا `docs/specifications/` و`.agent/skills/markdown-portability/` كعناصر غير متتبعة وخارج ملفات P1؛ قُرئا للسياق/إرشادات التوثيق وحُفظا دون تعديل أو حذف.
 - فُحصت قابلية نقل Markdown في 7 ملفات (README والخطتان وتقارير ARD الأربعة) و30 رابطاً؛ جميع الأهداف المحلية موجودة ولا توجد مسارات جهازية في النص.
 - جميع تعديلات P1 مترابطة بالخطة وتقارير ARD؛ لا توجد قاعدة PostgreSQL مؤقتة أو بيانات اختبار باقية.
 

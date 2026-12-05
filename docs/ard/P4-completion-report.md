@@ -2,8 +2,8 @@
 
 - **تاريخ الإتمام:** 2026-12-02
 - **الحالة:** معتمدة
-- **الخطة المرجعية:** [vertical_slice_impl_plan.md](../plans/vertical_slice_impl_plan.md)
-- **الخطة التفصيلية:** [P4-reliability-and-governance.md](../plans/P4-reliability-and-governance.md)
+- **الخطة المرجعية:** [vertical_slice_impl_plan.md](../archive/plans/vertical_slice_impl_plan.md)
+- **الخطة التفصيلية:** [P4-reliability-and-governance.md](../archive/plans/P4-reliability-and-governance.md)
 - **الحالة عند الإغلاق:** المهام `P4-01` إلى `P4-04` منفذة، وجميع معايير قبول المرحلة متحققة.
 
 ## الملخص

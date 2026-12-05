@@ -47,4 +47,4 @@
 - `migrations/000005_p6_orchestration.up.sql` و`.down.sql`.
 - `cmd/worker/main.go` و`internal/config/config.go` و`tests/testsupport/fixture.go`.
 
-أُغلقت `P6-04` بعد تحقق بوابات التنفيذ والاختبارات الحية. سجل اعتماد المرحلة موجود في [الخطة الرئيسية](../plans/ufis_impl_plan.md) و[تقرير إغلاق P6](./P6-completion-report.md).
+أُغلقت `P6-04` بعد تحقق بوابات التنفيذ والاختبارات الحية. سجل اعتماد المرحلة موجود في [الخطة الرئيسية](../archive/plans/ufis_impl_plan.md) و[تقرير إغلاق P6](./P6-completion-report.md).

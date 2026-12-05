@@ -1,7 +1,7 @@
 # بحث مرجعي من المصادر الرسمية الموثوقة — الأولوية (2): فتح بوابة الدخول للأحداث المتعددة والقطاعات (`Normalization`, `Validation`, `Routing`)
 
 - **تاريخ الإعداد:** 2026-12-03
-- **الأولوية المستهدفة:** الأولوية رقم (2) في [POST_P8_EVALUATION_REVIEW_AR.md](./POST_P8_EVALUATION_REVIEW_AR.md)
+- **الأولوية المستهدفة:** الأولوية رقم (2) في [POST_P8_EVALUATION_REVIEW_AR.md](../archive/analysis/POST_P8_EVALUATION_REVIEW_AR.md)
 - **الملفات المعنية في المشروع:**
   - [internal/normalization/normalizer.go](../../internal/normalization/normalizer.go)
   - [internal/validation/validator.go](../../internal/validation/validator.go)

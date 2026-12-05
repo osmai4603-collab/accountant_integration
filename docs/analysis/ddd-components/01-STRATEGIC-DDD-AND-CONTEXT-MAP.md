@@ -2,7 +2,7 @@
 
 - **المرجع النظري:** [ddd-study-ar.md — القسم 3 (التصميم الاستراتيجي)](../../references/ddd-study-ar.md#3-التصميم-الاستراتيجي-strategic-design)
 - **المواصفة المرجعية:** [INTEGRATION_COMPONENTS_AND_BOUNDARIES_SPEC_AR.md](../../architecture/INTEGRATION_COMPONENTS_AND_BOUNDARIES_SPEC_AR.md)
-- **التحليل التكاملي:** [INTEGRATION_AND_ENGINE_ANALYSIS_AR.md](../INTEGRATION_AND_ENGINE_ANALYSIS_AR.md)
+- **التحليل التكاملي:** [INTEGRATION_AND_ENGINE_ANALYSIS_AR.md](../../archive/analysis/INTEGRATION_AND_ENGINE_ANALYSIS_AR.md)
 
 ---
 

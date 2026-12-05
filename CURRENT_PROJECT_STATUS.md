@@ -57,7 +57,7 @@ A component is considered **COMPLETE** only when its implementation, unit/integr
 
 ## 3. Actual Implementation Inventory
 
-This inventory is populated from direct repository inspection, plan reconciliation ([post_evaluation_remediation_impl_plan.md](docs/plans/post_evaluation_remediation_impl_plan.md), [production_hardening_and_scale_impl_plan.md](docs/plans/production_hardening_and_scale_impl_plan.md), [PROJECT_EVALUATION_P21_AR.md](docs/analysis/evaluation/PROJECT_EVALUATION_P21_AR.md)), and verification runs through `2026-12-05` at commit `3c39011`.
+This inventory is populated from direct repository inspection, plan reconciliation ([post_evaluation_remediation_impl_plan.md](docs/archive/plans/post_evaluation_remediation_impl_plan.md), [production_hardening_and_scale_impl_plan.md](docs/archive/plans/production_hardening_and_scale_impl_plan.md), [PROJECT_EVALUATION_P21_AR.md](docs/analysis/evaluation/PROJECT_EVALUATION_P21_AR.md)), and verification runs through `2026-12-05` at commit `3c39011`.
 
 ### 3.1 Fully Implemented Components
 
@@ -85,7 +85,7 @@ Components with existing code where formal phase sign-off or remaining operation
 
 | Component | Implemented Scope | Missing Scope | Remaining Tests / Fixes | Status |
 | --- | --- | --- | --- | --- |
-| *None* | All `P1`–`P21` components are implemented, verified, and formally approved in [production_hardening_and_scale_impl_plan.md](docs/plans/production_hardening_and_scale_impl_plan.md) | — | — | `IMPLEMENTED & VERIFIED` |
+| *None* | All `P1`–`P21` components are implemented, verified, and formally approved in [production_hardening_and_scale_impl_plan.md](docs/archive/plans/production_hardening_and_scale_impl_plan.md) | — | — | `IMPLEMENTED & VERIFIED` |
 
 ### 3.3 Not Implemented Components
 
@@ -245,9 +245,9 @@ Project phases must be executed and verified in dependency order:
 
 - [x] Production configuration validated (including distributed rate-limiting boundary at API gateway / ingress in [ingress.yaml](deploy/k8s/ingress.yaml) and [README.md](deploy/k8s/README.md)).
 - [x] `make docker-build && make docker-smoke` verified on `6c684a4` (exit code 0).
-- [x] Rollback procedure tested and documented (`TestP4MigrationRollsBackAndReappliesCleanly`, `TestP5MigrationRollsBackAndReappliesCleanly`, `000013` `up`/`down`/`up`, and [production-runbook-ar.md](docs/references/production-runbook-ar.md)).
+- [x] Rollback procedure tested and documented (`TestP4MigrationRollsBackAndReappliesCleanly`, `TestP5MigrationRollsBackAndReappliesCleanly`, `000013` `up`/`down`/`up`, and [production-runbook-ar.md](docs/operations/production-runbook-ar.md)).
 - [x] Monitoring (`/metrics`), health probes (`/livez`, `/readyz`, `/startupz`), and alerting rules/dashboards defined and verified in [alerts.yaml](deploy/monitoring/alerts.yaml) and [dashboard.json](deploy/monitoring/dashboard.json).
-- [x] Backup, recovery, and operational ownership assigned in [production-runbook-ar.md](docs/references/production-runbook-ar.md).
+- [x] Backup, recovery, and operational ownership assigned in [production-runbook-ar.md](docs/operations/production-runbook-ar.md).
 
 ### 8.5 Final Approval
 
@@ -287,9 +287,9 @@ A project is considered **PRODUCTION READY** only when all mandatory phases and 
 
 **Reason:**
 
-- All phases `P18`–`P21` are implemented, verified, and formally approved in [production_hardening_and_scale_impl_plan.md](docs/plans/production_hardening_and_scale_impl_plan.md) with complete ARD records ([ARD-P18-01.md](docs/ard/ARD-P18-01.md)..[ARD-P21-03.md](docs/ard/ARD-P21-03.md)).
+- All phases `P18`–`P21` are implemented, verified, and formally approved in [production_hardening_and_scale_impl_plan.md](docs/archive/plans/production_hardening_and_scale_impl_plan.md) with complete ARD records ([ARD-P18-01.md](docs/ard/ARD-P18-01.md)..[ARD-P21-03.md](docs/ard/ARD-P21-03.md)).
 - Final verification on `6c684a4` (live PostgreSQL 16 + `docker-smoke`) and `3c39011` (`gofmt`, `git diff --check`, `go vet ./...`, `go build ./...`, `go test -race -count=1 ./...` across all 29 tested packages) passed cleanly.
-- Deployment templates (`deploy/k8s/`, `deploy/compose/`), Prometheus alerting and Grafana dashboard (`deploy/monitoring/`), and the production runbook ([production-runbook-ar.md](docs/references/production-runbook-ar.md)) are complete and validated, with all `EV-01`–`EV-10` evidence satisfied.
+- Deployment templates (`deploy/k8s/`, `deploy/compose/`), Prometheus alerting and Grafana dashboard (`deploy/monitoring/`), and the production runbook ([production-runbook-ar.md](docs/operations/production-runbook-ar.md)) are complete and validated, with all `EV-01`–`EV-10` evidence satisfied.
 
 ### Approval Register
 
@@ -298,7 +298,7 @@ A project is considered **PRODUCTION READY** only when all mandatory phases and 
 | Technical assessment | Technical Lead | 2026-12-05 | **APPROVED** (`P18`–`P21` complete; `go vet`/`build`/`-race` pass) |
 | Test acceptance | QA / Test Lead | 2026-12-05 | **APPROVED** (live PostgreSQL 16, `tests/integration`, `tests/e2e`, `tests/contract` pass) |
 | Security acceptance | Security Reviewer | 2026-12-05 | **APPROVED** (HMAC cursor/status, trusted proxy CIDRs, SoD/audit triggers, non-root `65532` verified) |
-| Operational acceptance | Operations Lead | 2026-12-05 | **APPROVED** (`deploy/`, `deploy/monitoring/`, [production-runbook-ar.md](docs/references/production-runbook-ar.md), `docker-smoke` pass) |
+| Operational acceptance | Operations Lead | 2026-12-05 | **APPROVED** (`deploy/`, `deploy/monitoring/`, [production-runbook-ar.md](docs/operations/production-runbook-ar.md), `docker-smoke` pass) |
 | Production authorization | Project Owner | 2026-12-05 | **APPROVED FOR PRODUCTION** |
 
 ---

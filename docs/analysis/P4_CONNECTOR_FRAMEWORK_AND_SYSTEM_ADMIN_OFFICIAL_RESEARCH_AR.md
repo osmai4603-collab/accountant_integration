@@ -1,7 +1,7 @@
 # بحث مرجعي من المصادر الرسمية الموثوقة — الأولوية (4): منظومة الموصلات وإدارة `connected_systems` (`Connector Framework & System Lifecycle`)
 
 - **تاريخ الإعداد:** 2026-12-03
-- **الأولوية المستهدفة:** الأولوية رقم (4) في [POST_P8_EVALUATION_REVIEW_AR.md](./POST_P8_EVALUATION_REVIEW_AR.md)
+- **الأولوية المستهدفة:** الأولوية رقم (4) في [POST_P8_EVALUATION_REVIEW_AR.md](../archive/analysis/POST_P8_EVALUATION_REVIEW_AR.md)
 - **الملفات المعنية في المشروع:**
   - [internal/connectors/webhook.go](../../internal/connectors/webhook.go)
   - [internal/admin/](../../internal/admin/) و[cmd/admin/main.go](../../cmd/admin/main.go)

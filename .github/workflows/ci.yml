@@ -53,6 +53,9 @@ jobs:
       - name: Check for unintended whitespace
         run: git diff --check
 
+      - name: Check docs links and portability
+        run: python3 scripts/check_docs_links.py
+
       - name: Check Go formatting
         run: |
           unformatted="$(gofmt -l cmd internal tests)"

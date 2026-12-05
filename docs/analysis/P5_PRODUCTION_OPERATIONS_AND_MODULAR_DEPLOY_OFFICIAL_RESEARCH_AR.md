@@ -1,7 +1,7 @@
 # بحث مرجعي من المصادر الرسمية الموثوقة — الأولوية (5): تهيئة النشر والتشغيل واسع النطاق (`Go Modules / Workspaces`, `Distributed Reliability`, `Load Testing`)
 
 - **تاريخ الإعداد:** 2026-12-03
-- **الأولوية المستهدفة:** الأولوية رقم (5) في [POST_P8_EVALUATION_REVIEW_AR.md](./POST_P8_EVALUATION_REVIEW_AR.md)
+- **الأولوية المستهدفة:** الأولوية رقم (5) في [POST_P8_EVALUATION_REVIEW_AR.md](../archive/analysis/POST_P8_EVALUATION_REVIEW_AR.md)
 - **الملفات المعنية في المشروع:**
   - [go.mod](../../go.mod)
   - [internal/reliability/retry.go](../../internal/reliability/retry.go)
