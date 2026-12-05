@@ -3,6 +3,8 @@ package postgres
 import (
 	"context"
 	"fmt"
+	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"testing"
@@ -196,5 +198,146 @@ func TestAdminStoreEnforcesTenantAndCompanyScopeWithCursor(t *testing.T) {
 		if _, err := store.ListEvents(ctx, invalid); err == nil {
 			t.Fatalf("ListEvents(%#v) succeeded; want scope error", invalid)
 		}
+	}
+}
+
+func applyP19PaginationIndexMigration(t *testing.T, pool *pgxpool.Pool) {
+	t.Helper()
+	upSQL, err := os.ReadFile(filepath.Join("../../../migrations", "000013_p19_inbox_events_pagination_index.up.sql"))
+	if err != nil {
+		t.Fatalf("read 000013 up migration: %v", err)
+	}
+	if _, err := pool.Exec(context.Background(), string(upSQL)); err != nil {
+		t.Fatalf("apply 000013 up migration: %v", err)
+	}
+}
+
+func TestP19InboxEventsPaginationIndexMigrationRollsBackAndReappliesCleanly(t *testing.T) {
+	pool := newIsolatedIntegrationDB(t)
+	ctx := context.Background()
+
+	upSQL, err := os.ReadFile(filepath.Join("../../../migrations", "000013_p19_inbox_events_pagination_index.up.sql"))
+	if err != nil {
+		t.Fatalf("read 000013 up migration: %v", err)
+	}
+	downSQL, err := os.ReadFile(filepath.Join("../../../migrations", "000013_p19_inbox_events_pagination_index.down.sql"))
+	if err != nil {
+		t.Fatalf("read 000013 down migration: %v", err)
+	}
+
+	indexExists := func() bool {
+		var exists bool
+		err := pool.QueryRow(ctx, `
+			SELECT EXISTS (
+				SELECT 1
+				FROM pg_indexes
+				WHERE schemaname = current_schema()
+				  AND tablename = 'inbox_events'
+				  AND indexname = 'idx_inbox_events_tenant_company_received_event'
+			)`).Scan(&exists)
+		if err != nil {
+			t.Fatalf("check index existence: %v", err)
+		}
+		return exists
+	}
+
+	if _, err := pool.Exec(ctx, string(upSQL)); err != nil {
+		t.Fatalf("apply 000013 up migration: %v", err)
+	}
+	if !indexExists() {
+		t.Fatalf("expected idx_inbox_events_tenant_company_received_event to exist after up migration")
+	}
+	// Verify idempotency (IF NOT EXISTS).
+	if _, err := pool.Exec(ctx, string(upSQL)); err != nil {
+		t.Fatalf("re-apply 000013 up migration: %v", err)
+	}
+
+	if _, err := pool.Exec(ctx, string(downSQL)); err != nil {
+		t.Fatalf("rollback 000013 down migration: %v", err)
+	}
+	if indexExists() {
+		t.Fatalf("expected idx_inbox_events_tenant_company_received_event to be dropped after down migration")
+	}
+	// Verify idempotency (IF EXISTS).
+	if _, err := pool.Exec(ctx, string(downSQL)); err != nil {
+		t.Fatalf("re-run 000013 down migration: %v", err)
+	}
+
+	if _, err := pool.Exec(ctx, string(upSQL)); err != nil {
+		t.Fatalf("reapply 000013 up migration: %v", err)
+	}
+	if !indexExists() {
+		t.Fatalf("expected idx_inbox_events_tenant_company_received_event to exist after reapplying up migration")
+	}
+}
+
+func TestAdminStoreListEventsUsesPaginationIndex(t *testing.T) {
+	pool := newIsolatedIntegrationDB(t)
+	applyP19PaginationIndexMigration(t, pool)
+	ctx := context.Background()
+
+	const tenantA, tenantB = "tenant-p19-a", "tenant-p19-b"
+	companyA, companyB := uuid.New(), uuid.New()
+	base := time.Date(2026, 12, 1, 8, 0, 0, 0, time.UTC)
+
+	for i := 0; i < 50; i++ {
+		insertAdminEvent(t, pool, tenantA, companyA, fmt.Sprintf("evt-a-%03d", i), "POSTED", base.Add(time.Duration(i)*time.Minute))
+	}
+	for i := 0; i < 10; i++ {
+		insertAdminEvent(t, pool, tenantB, companyB, fmt.Sprintf("evt-b-%03d", i), "POSTED", base.Add(time.Duration(i)*time.Minute))
+	}
+	if _, err := pool.Exec(ctx, `ANALYZE inbox_events`); err != nil {
+		t.Fatalf("analyze inbox_events: %v", err)
+	}
+
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatalf("begin tx: %v", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	if _, err := tx.Exec(ctx, `SET LOCAL enable_seqscan = off`); err != nil {
+		t.Fatalf("disable seqscan: %v", err)
+	}
+
+	cursorAt := base.Add(40 * time.Minute)
+	cursorID := "evt-a-040"
+	rows, err := tx.Query(ctx, `
+		EXPLAIN
+		SELECT event_id, event_type, status, correlation_id, received_at
+		FROM inbox_events
+		WHERE tenant_id=$1 AND company_id=$2
+		  AND ($3='' OR status=$3)
+		  AND ($4::timestamptz IS NULL OR received_at >= $4)
+		  AND ($5::timestamptz IS NULL OR received_at < $5)
+		  AND ($6::timestamptz IS NULL OR (received_at, event_id) < ($6::timestamptz, $7::text))
+		ORDER BY received_at DESC, event_id DESC
+		LIMIT $8`,
+		tenantA, companyA, "", nil, nil, cursorAt, cursorID, 11)
+	if err != nil {
+		t.Fatalf("explain ListEvents query: %v", err)
+	}
+	defer rows.Close()
+
+	var planLines []string
+	for rows.Next() {
+		var line string
+		if err := rows.Scan(&line); err != nil {
+			t.Fatalf("scan explain line: %v", err)
+		}
+		planLines = append(planLines, line)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("iterate explain lines: %v", err)
+	}
+
+	plan := strings.Join(planLines, "\n")
+	t.Logf("EXPLAIN plan:\n%s", plan)
+
+	if !strings.Contains(plan, "idx_inbox_events_tenant_company_received_event") {
+		t.Fatalf("expected EXPLAIN plan to use idx_inbox_events_tenant_company_received_event, got:\n%s", plan)
+	}
+	if !strings.Contains(plan, "Index Scan") && !strings.Contains(plan, "Index Only Scan") {
+		t.Fatalf("expected EXPLAIN plan to use Index Scan or Index Only Scan, got:\n%s", plan)
 	}
 }

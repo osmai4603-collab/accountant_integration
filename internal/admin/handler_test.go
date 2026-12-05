@@ -242,7 +242,7 @@ func TestEventListingSupportsCursorAndTimeFilters(t *testing.T) {
 		"status":     {"POSTED"},
 		"from":       {from.Format(time.RFC3339)},
 		"to":         {to.Format(time.RFC3339)},
-		"cursor":     {EncodeEventCursor(EventCursor{ReceivedAt: cursorAt.Add(time.Hour), EventID: "event-9"})},
+		"cursor":     {handler.encodeSignedEventCursor("tenant-a", company, EventCursor{ReceivedAt: cursorAt.Add(time.Hour), EventID: "event-9"})},
 	}
 	request := httptest.NewRequest(http.MethodGet, "/admin/v1/events?"+values.Encode(), nil)
 	request.Header.Set("Authorization", "Bearer "+signedToken(t, secret, company, security.RoleReadOnlyAudit))
@@ -268,7 +268,7 @@ func TestEventListingSupportsCursorAndTimeFilters(t *testing.T) {
 	if len(body.Events) != 1 || body.Events[0].EventID != "event-2" {
 		t.Fatalf("events = %#v", body.Events)
 	}
-	if want := EncodeEventCursor(next); body.NextCursor != want {
+	if want := handler.encodeSignedEventCursor("tenant-a", company, next); body.NextCursor != want {
 		t.Fatalf("next_cursor = %q; want %q", body.NextCursor, want)
 	}
 	if len(audit.records) != 1 || audit.records[0].Action != "EVENTS_LISTED" {
@@ -380,11 +380,172 @@ func TestEventCursorRoundTripAndRejectsMalformedValues(t *testing.T) {
 }
 
 func signedToken(t *testing.T, secret []byte, company uuid.UUID, role security.Role) string {
+	return signedTokenForTenant(t, secret, "tenant-a", company, role)
+}
+
+func signedTokenForTenant(t *testing.T, secret []byte, tenantID string, company uuid.UUID, role security.Role) string {
 	t.Helper()
 	header, _ := json.Marshal(map[string]string{"alg": "HS256", "typ": "JWT"})
-	claims, _ := json.Marshal(map[string]any{"sub": "actor-1", "tenant_id": "tenant-a", "company_ids": []string{company.String()}, "roles": []security.Role{role}, "exp": time.Now().Add(time.Hour).Unix()})
+	claims, _ := json.Marshal(map[string]any{"sub": "actor-1", "tenant_id": tenantID, "company_ids": []string{company.String()}, "roles": []security.Role{role}, "exp": time.Now().Add(time.Hour).Unix()})
 	unsigned := base64.RawURLEncoding.EncodeToString(header) + "." + base64.RawURLEncoding.EncodeToString(claims)
 	mac := hmac.New(sha256.New, secret)
 	_, _ = mac.Write([]byte(unsigned))
 	return unsigned + "." + base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+}
+
+func TestEventListingRejectsTamperedAndCrossScopeCursors(t *testing.T) {
+	companyA := uuid.New()
+	companyB := uuid.New()
+	jwtSecret := []byte("01234567890123456789012345678901")
+	cursorSecret := []byte("cursor-hmac-secret-32-bytes-long")
+	verifier, err := security.NewVerifier(jwtSecret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	events := &fakeEventStore{event: EventSummary{EventID: "event-1", EventType: "commerce.sale.completed", Status: "POSTED", CorrelationID: "corr-1"}}
+	audit := &fakeAuditStore{}
+	handler, err := NewHandler(Dependencies{
+		Events:           events,
+		Replay:           &fakeReplayRunner{},
+		Reconciliation:   fakeReconciliationRunner{},
+		Discrepancies:    &fakeDiscrepancyResolver{},
+		Audit:            audit,
+		Verifier:         verifier,
+		CursorHMACSecret: cursorSecret,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	handler.Register(mux)
+
+	validCursorAt := time.Date(2026, 12, 3, 9, 30, 0, 0, time.UTC)
+	validCursor := EncodeSignedEventCursor(cursorSecret, "tenant-a", companyA, EventCursor{ReceivedAt: validCursorAt, EventID: "event-1"})
+	payloadPart, sigPart, ok := strings.Cut(validCursor, ".")
+	if !ok {
+		t.Fatalf("unexpected signed cursor format: %q", validCursor)
+	}
+	tamperedPayload := EncodeEventCursor(EventCursor{ReceivedAt: validCursorAt.Add(time.Minute), EventID: "event-999"}) + "." + sigPart
+	tamperedSig := payloadPart + "." + strings.Repeat("A", len(sigPart))
+	unsignedCursor := payloadPart
+	forgedSecretCursor := EncodeSignedEventCursor([]byte("wrong-secret-0123456789012345678"), "tenant-a", companyA, EventCursor{ReceivedAt: validCursorAt, EventID: "event-1"})
+
+	tests := []struct {
+		name      string
+		tenantID  string
+		companyID uuid.UUID
+		cursor    string
+	}{
+		{name: "unsigned cursor", tenantID: "tenant-a", companyID: companyA, cursor: unsignedCursor},
+		{name: "tampered payload", tenantID: "tenant-a", companyID: companyA, cursor: tamperedPayload},
+		{name: "tampered signature", tenantID: "tenant-a", companyID: companyA, cursor: tamperedSig},
+		{name: "forged with wrong secret", tenantID: "tenant-a", companyID: companyA, cursor: forgedSecretCursor},
+		{name: "cross-company cursor", tenantID: "tenant-a", companyID: companyB, cursor: validCursor},
+		{name: "cross-tenant cursor", tenantID: "tenant-b", companyID: companyA, cursor: validCursor},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			events.listCalls = 0
+			audit.records = nil
+			values := url.Values{
+				"company_id": {tt.companyID.String()},
+				"cursor":     {tt.cursor},
+			}
+			req := httptest.NewRequest(http.MethodGet, "/admin/v1/events?"+values.Encode(), nil)
+			req.Header.Set("Authorization", "Bearer "+signedTokenForTenant(t, jwtSecret, tt.tenantID, tt.companyID, security.RoleReadOnlyAudit))
+			rec := httptest.NewRecorder()
+			mux.ServeHTTP(rec, req)
+			if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "INVALID_CURSOR") {
+				t.Fatalf("status=%d body=%s; want 400 INVALID_CURSOR", rec.Code, rec.Body.String())
+			}
+			if events.listCalls != 0 || len(audit.records) != 0 {
+				t.Fatalf("list calls=%d audit records=%d; want 0 before DB/audit access", events.listCalls, len(audit.records))
+			}
+		})
+	}
+}
+
+func TestEventListingEndToEndSignedCursorRoundTrip(t *testing.T) {
+	company := uuid.New()
+	jwtSecret := []byte("01234567890123456789012345678901")
+	cursorSecret := []byte("cursor-hmac-secret-32-bytes-long")
+	verifier, err := security.NewVerifier(jwtSecret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nextAt := time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC)
+	events := &fakeEventStore{
+		page: EventPage{
+			Events:     []EventSummary{{EventID: "event-10", EventType: "commerce.sale.completed", Status: "POSTED", CorrelationID: "corr-10", ReceivedAt: nextAt}},
+			NextCursor: &EventCursor{ReceivedAt: nextAt, EventID: "event-10"},
+		},
+	}
+	audit := &fakeAuditStore{}
+	handler, err := NewHandler(Dependencies{
+		Events:           events,
+		Replay:           &fakeReplayRunner{},
+		Reconciliation:   fakeReconciliationRunner{},
+		Discrepancies:    &fakeDiscrepancyResolver{},
+		Audit:            audit,
+		Verifier:         verifier,
+		CursorHMACSecret: cursorSecret,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	handler.Register(mux)
+
+	req1 := httptest.NewRequest(http.MethodGet, "/admin/v1/events?company_id="+company.String(), nil)
+	req1.Header.Set("Authorization", "Bearer "+signedToken(t, jwtSecret, company, security.RoleReadOnlyAudit))
+	rec1 := httptest.NewRecorder()
+	mux.ServeHTTP(rec1, req1)
+	if rec1.Code != http.StatusOK {
+		t.Fatalf("page 1 status=%d body=%s", rec1.Code, rec1.Body.String())
+	}
+	var page1 struct {
+		NextCursor string `json:"next_cursor"`
+	}
+	if err := json.Unmarshal(rec1.Body.Bytes(), &page1); err != nil {
+		t.Fatalf("decode page 1: %v", err)
+	}
+	if page1.NextCursor == "" {
+		t.Fatal("expected non-empty next_cursor")
+	}
+
+	req2 := httptest.NewRequest(http.MethodGet, "/admin/v1/events?company_id="+company.String()+"&cursor="+url.QueryEscape(page1.NextCursor), nil)
+	req2.Header.Set("Authorization", "Bearer "+signedToken(t, jwtSecret, company, security.RoleReadOnlyAudit))
+	rec2 := httptest.NewRecorder()
+	mux.ServeHTTP(rec2, req2)
+	if rec2.Code != http.StatusOK {
+		t.Fatalf("page 2 status=%d body=%s", rec2.Code, rec2.Body.String())
+	}
+	if events.query.Cursor == nil || !events.query.Cursor.ReceivedAt.Equal(nextAt) || events.query.Cursor.EventID != "event-10" {
+		t.Fatalf("page 2 query cursor = %#v; want (%v, event-10)", events.query.Cursor, nextAt)
+	}
+}
+
+func TestSignedEventCursorHelpers(t *testing.T) {
+	secret := []byte("cursor-hmac-secret-32-bytes-long")
+	companyA := uuid.New()
+	companyB := uuid.New()
+	receivedAt := time.Date(2026, 12, 3, 9, 30, 0, 123000000, time.UTC)
+	cursor := EventCursor{ReceivedAt: receivedAt, EventID: "event-1"}
+
+	signed := EncodeSignedEventCursor(secret, "tenant-a", companyA, cursor)
+	decoded, err := DecodeSignedEventCursor(secret, "tenant-a", companyA, signed)
+	if err != nil || !decoded.ReceivedAt.Equal(receivedAt) || decoded.EventID != "event-1" {
+		t.Fatalf("DecodeSignedEventCursor = %#v, %v", decoded, err)
+	}
+
+	if _, err := DecodeSignedEventCursor(secret, "tenant-b", companyA, signed); !errors.Is(err, ErrInvalidEventCursor) {
+		t.Fatalf("cross-tenant error = %v; want ErrInvalidEventCursor", err)
+	}
+	if _, err := DecodeSignedEventCursor(secret, "tenant-a", companyB, signed); !errors.Is(err, ErrInvalidEventCursor) {
+		t.Fatalf("cross-company error = %v; want ErrInvalidEventCursor", err)
+	}
+	if _, err := DecodeSignedEventCursor(nil, "tenant-a", companyA, signed); !errors.Is(err, ErrInvalidEventCursor) {
+		t.Fatalf("empty secret error = %v; want ErrInvalidEventCursor", err)
+	}
 }

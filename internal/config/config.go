@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"net/netip"
 	"os"
 	"strconv"
 	"strings"
@@ -32,6 +33,7 @@ type Config struct {
 	HTTPIdleTimeout       time.Duration
 	HTTPRateLimitRPS      float64
 	HTTPRateLimitBurst    int
+	HTTPTrustedProxyCIDRs []netip.Prefix
 
 	// DrainDelay is the pause between marking the process as not-ready and
 	// calling http.Server.Shutdown, giving load balancers time to stop routing.
@@ -98,6 +100,9 @@ func Load(serviceName string) (Config, error) {
 	if cfg.HTTPRateLimitBurst, err = strictIntOrDefault("HTTP_RATE_LIMIT_BURST", cfg.HTTPRateLimitBurst); err != nil {
 		return Config{}, err
 	}
+	if cfg.HTTPTrustedProxyCIDRs, err = parseTrustedProxyCIDRs("HTTP_TRUSTED_PROXY_CIDRS"); err != nil {
+		return Config{}, err
+	}
 	if cfg.RetryBudgetLimit, err = strictIntOrDefault("RETRY_BUDGET_LIMIT", cfg.RetryBudgetLimit); err != nil {
 		return Config{}, err
 	}
@@ -128,6 +133,36 @@ func Load(serviceName string) (Config, error) {
 		return Config{}, err
 	}
 	return cfg, nil
+}
+
+func parseTrustedProxyCIDRs(key string) ([]netip.Prefix, error) {
+	raw := strings.TrimSpace(os.Getenv(key))
+	if raw == "" {
+		return nil, nil
+	}
+	parts := strings.Split(raw, ",")
+	prefixes := make([]netip.Prefix, 0, len(parts))
+	for _, part := range parts {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+		if strings.Contains(part, "/") {
+			prefix, err := netip.ParsePrefix(part)
+			if err != nil {
+				return nil, fmt.Errorf("config: invalid %s entry %q: %w", key, part, err)
+			}
+			prefixes = append(prefixes, prefix.Masked())
+			continue
+		}
+		addr, err := netip.ParseAddr(part)
+		if err != nil {
+			return nil, fmt.Errorf("config: invalid %s entry %q: %w", key, part, err)
+		}
+		addr = addr.Unmap()
+		prefixes = append(prefixes, netip.PrefixFrom(addr, addr.BitLen()))
+	}
+	return prefixes, nil
 }
 
 func csvOrEmpty(key string) []string {

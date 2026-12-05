@@ -24,6 +24,7 @@ func clearLifecycleEnv(t *testing.T) {
 		"HTTP_IDLE_TIMEOUT",
 		"HTTP_RATE_LIMIT_RPS",
 		"HTTP_RATE_LIMIT_BURST",
+		"HTTP_TRUSTED_PROXY_CIDRS",
 		"DRAIN_DELAY",
 		"WORKER_HEALTH_ADDR",
 		"WORKER_POLL_INTERVAL",
@@ -313,5 +314,47 @@ func TestLoadRejectsInvalidWorkerBatch(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "WORKER_BATCH_SIZE") {
 		t.Errorf("Load() error = %q, want it to mention WORKER_BATCH_SIZE", err)
+	}
+}
+
+func TestLoadTrustedProxyCIDRs(t *testing.T) {
+	clearLifecycleEnv(t)
+	t.Setenv("HTTP_TRUSTED_PROXY_CIDRS", " 10.0.0.0/8 , 127.0.0.1 , ::1/128 ")
+
+	cfg, err := Load("test-service")
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+	if len(cfg.HTTPTrustedProxyCIDRs) != 3 {
+		t.Fatalf("HTTPTrustedProxyCIDRs len = %d, want 3 (%v)", len(cfg.HTTPTrustedProxyCIDRs), cfg.HTTPTrustedProxyCIDRs)
+	}
+	want := []string{"10.0.0.0/8", "127.0.0.1/32", "::1/128"}
+	for i, prefix := range cfg.HTTPTrustedProxyCIDRs {
+		if prefix.String() != want[i] {
+			t.Errorf("HTTPTrustedProxyCIDRs[%d] = %q, want %q", i, prefix.String(), want[i])
+		}
+	}
+}
+
+func TestLoadRejectsInvalidTrustedProxyCIDRs(t *testing.T) {
+	for _, test := range []struct {
+		name  string
+		value string
+	}{
+		{name: "invalid cidr", value: "10.0.0.0/99"},
+		{name: "invalid ip", value: "not-an-ip"},
+		{name: "mixed valid and invalid", value: "127.0.0.1/32,invalid-cidr"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			clearLifecycleEnv(t)
+			t.Setenv("HTTP_TRUSTED_PROXY_CIDRS", test.value)
+			_, err := Load("test-service")
+			if err == nil {
+				t.Fatal("Load() error = nil, want error for invalid HTTP_TRUSTED_PROXY_CIDRS")
+			}
+			if !strings.Contains(err.Error(), "HTTP_TRUSTED_PROXY_CIDRS") {
+				t.Errorf("Load() error = %q, want it to mention HTTP_TRUSTED_PROXY_CIDRS", err)
+			}
+		})
 	}
 }

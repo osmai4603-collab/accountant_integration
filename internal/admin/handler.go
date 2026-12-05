@@ -1,8 +1,13 @@
 package admin
 
 import (
+	"bytes"
 	"context"
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"io"
@@ -25,6 +30,7 @@ const (
 	MaxEventPageLimit = 100
 
 	eventCursorVersion   = 1
+	eventCursorMACDomain = "admin.event_cursor.v1"
 	maxEventCursorLength = 512
 )
 
@@ -94,19 +100,30 @@ type Dependencies struct {
 	ConnectorSecretGrace time.Duration
 	Audit                security.AuditLogStore
 	Verifier             *security.Verifier
+	// CursorHMACSecret signs and verifies ListEvents pagination cursors.
+	// When empty, NewHandler generates an isolated process-local random key.
+	CursorHMACSecret []byte
 }
 
 type Handler struct {
-	deps       Dependencies
-	authorizer security.Authorizer
-	tenant     security.TenantGuard
+	deps         Dependencies
+	authorizer   security.Authorizer
+	tenant       security.TenantGuard
+	cursorSecret []byte
 }
 
 func NewHandler(deps Dependencies) (*Handler, error) {
 	if deps.Events == nil || deps.Replay == nil || deps.Reconciliation == nil || deps.Discrepancies == nil || deps.Audit == nil || deps.Verifier == nil {
 		return nil, errors.New("admin: event, replay, reconciliation, discrepancy, audit, and token services are required")
 	}
-	return &Handler{deps: deps}, nil
+	cursorSecret := bytes.Clone(deps.CursorHMACSecret)
+	if len(cursorSecret) == 0 {
+		cursorSecret = make([]byte, sha256.Size)
+		if _, err := rand.Read(cursorSecret); err != nil {
+			return nil, err
+		}
+	}
+	return &Handler{deps: deps, cursorSecret: cursorSecret}, nil
 }
 
 func (h *Handler) Register(mux *http.ServeMux) {
@@ -157,7 +174,7 @@ func (h *Handler) listEvents(w http.ResponseWriter, r *http.Request) {
 	}
 	query.From, query.To = from, to
 	if rawCursor := strings.TrimSpace(r.URL.Query().Get("cursor")); rawCursor != "" {
-		cursor, err := DecodeEventCursor(rawCursor)
+		cursor, err := h.decodeSignedEventCursor(principal.TenantID, companyID, rawCursor)
 		if err != nil {
 			writeError(w, http.StatusBadRequest, "INVALID_CURSOR")
 			return
@@ -174,7 +191,7 @@ func (h *Handler) listEvents(w http.ResponseWriter, r *http.Request) {
 	}
 	response := eventListResponse{Events: page.Events}
 	if page.NextCursor != nil {
-		response.NextCursor = EncodeEventCursor(*page.NextCursor)
+		response.NextCursor = h.encodeSignedEventCursor(principal.TenantID, companyID, *page.NextCursor)
 	}
 	writeJSON(w, http.StatusOK, response)
 }
@@ -239,6 +256,63 @@ func DecodeEventCursor(value string) (EventCursor, error) {
 		return EventCursor{}, ErrInvalidEventCursor
 	}
 	return EventCursor{ReceivedAt: receivedAt.UTC(), EventID: payload.EventID}, nil
+}
+
+// EncodeSignedEventCursor encodes cursor and appends an HMAC-SHA256 signature
+// bound to tenantID and companyID.
+func EncodeSignedEventCursor(secret []byte, tenantID string, companyID uuid.UUID, cursor EventCursor) string {
+	encodedPayload := EncodeEventCursor(cursor)
+	if encodedPayload == "" || len(secret) == 0 {
+		return ""
+	}
+	mac := computeEventCursorMAC(secret, tenantID, companyID, encodedPayload)
+	return encodedPayload + "." + base64.RawURLEncoding.EncodeToString(mac)
+}
+
+// DecodeSignedEventCursor verifies the HMAC-SHA256 signature bound to tenantID
+// and companyID in constant time before decoding the cursor payload.
+func DecodeSignedEventCursor(secret []byte, tenantID string, companyID uuid.UUID, value string) (EventCursor, error) {
+	value = strings.TrimSpace(value)
+	if value == "" || len(value) > maxEventCursorLength || len(secret) == 0 {
+		return EventCursor{}, ErrInvalidEventCursor
+	}
+	encodedPayload, encodedMAC, ok := strings.Cut(value, ".")
+	if !ok || encodedPayload == "" || encodedMAC == "" {
+		return EventCursor{}, ErrInvalidEventCursor
+	}
+	providedMAC, err := base64.RawURLEncoding.DecodeString(encodedMAC)
+	if err != nil || len(providedMAC) != sha256.Size {
+		return EventCursor{}, ErrInvalidEventCursor
+	}
+	expectedMAC := computeEventCursorMAC(secret, tenantID, companyID, encodedPayload)
+	if !hmac.Equal(providedMAC, expectedMAC) {
+		return EventCursor{}, ErrInvalidEventCursor
+	}
+	return DecodeEventCursor(encodedPayload)
+}
+
+func (h *Handler) encodeSignedEventCursor(tenantID string, companyID uuid.UUID, cursor EventCursor) string {
+	return EncodeSignedEventCursor(h.cursorSecret, tenantID, companyID, cursor)
+}
+
+func (h *Handler) decodeSignedEventCursor(tenantID string, companyID uuid.UUID, value string) (EventCursor, error) {
+	return DecodeSignedEventCursor(h.cursorSecret, tenantID, companyID, value)
+}
+
+func computeEventCursorMAC(secret []byte, tenantID string, companyID uuid.UUID, encodedPayload string) []byte {
+	mac := hmac.New(sha256.New, secret)
+	writeCursorMACField(mac, []byte(eventCursorMACDomain))
+	writeCursorMACField(mac, []byte(tenantID))
+	writeCursorMACField(mac, companyID[:])
+	writeCursorMACField(mac, []byte(encodedPayload))
+	return mac.Sum(nil)
+}
+
+func writeCursorMACField(w io.Writer, field []byte) {
+	var lenBuf [4]byte
+	binary.BigEndian.PutUint32(lenBuf[:], uint32(len(field)))
+	_, _ = w.Write(lenBuf[:])
+	_, _ = w.Write(field)
 }
 
 func parseEventTime(value string) (time.Time, error) {

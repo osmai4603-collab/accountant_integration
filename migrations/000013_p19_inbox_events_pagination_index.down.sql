@@ -1,0 +1,1 @@
+DROP INDEX IF EXISTS idx_inbox_events_tenant_company_received_event;

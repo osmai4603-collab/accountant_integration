@@ -7,6 +7,7 @@ import (
 	"math"
 	"net"
 	"net/http"
+	"net/netip"
 	"strconv"
 	"strings"
 	"sync"
@@ -21,15 +22,22 @@ type bucket struct {
 
 // RateLimiter applies a per-client token bucket to HTTP requests.
 type RateLimiter struct {
-	rps       float64
-	burst     float64
-	mu        sync.Mutex
-	buckets   map[string]*bucket
-	stop      chan struct{}
-	closeOnce sync.Once
+	rps            float64
+	burst          float64
+	trustedProxies []netip.Prefix
+	mu             sync.Mutex
+	buckets        map[string]*bucket
+	stop           chan struct{}
+	closeOnce      sync.Once
 }
 
 func NewRateLimiter(rps float64, burst int) *RateLimiter {
+	return NewRateLimiterWithTrustedProxies(rps, burst, nil)
+}
+
+// NewRateLimiterWithTrustedProxies creates a RateLimiter that honors
+// X-Forwarded-For and X-Real-IP only when r.RemoteAddr is within trustedProxies.
+func NewRateLimiterWithTrustedProxies(rps float64, burst int, trustedProxies []netip.Prefix) *RateLimiter {
 	if rps <= 0 {
 		rps = 20
 	}
@@ -37,13 +45,27 @@ func NewRateLimiter(rps float64, burst int) *RateLimiter {
 		burst = 40
 	}
 	l := &RateLimiter{
-		rps:     rps,
-		burst:   float64(burst),
-		buckets: make(map[string]*bucket),
-		stop:    make(chan struct{}),
+		rps:            rps,
+		burst:          float64(burst),
+		trustedProxies: normalizePrefixes(trustedProxies),
+		buckets:        make(map[string]*bucket),
+		stop:           make(chan struct{}),
 	}
 	go l.cleanExpired(time.Minute)
 	return l
+}
+
+func normalizePrefixes(prefixes []netip.Prefix) []netip.Prefix {
+	if len(prefixes) == 0 {
+		return nil
+	}
+	out := make([]netip.Prefix, 0, len(prefixes))
+	for _, p := range prefixes {
+		if p.IsValid() {
+			out = append(out, p.Masked())
+		}
+	}
+	return out
 }
 
 func (l *RateLimiter) Close() {
@@ -81,7 +103,7 @@ func (l *RateLimiter) Middleware(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		key := rateLimitKey(r)
+		key := l.rateLimitKey(r)
 		retryAfter, allowed := l.allow(key, time.Now())
 		if !allowed {
 			w.Header().Set("Retry-After", retryAfter)
@@ -132,11 +154,8 @@ func formatSeconds(seconds float64) string {
 	return strconv.Itoa(int(math.Ceil(seconds)))
 }
 
-func rateLimitKey(r *http.Request) string {
-	host := r.RemoteAddr
-	if parsedHost, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
-		host = parsedHost
-	}
+func (l *RateLimiter) rateLimitKey(r *http.Request) string {
+	host := clientIP(r, l.trustedProxies)
 
 	identity := strings.TrimSpace(r.Header.Get("Authorization"))
 	if identity != "" {
@@ -153,6 +172,68 @@ func rateLimitKey(r *http.Request) string {
 	}
 
 	return strings.Join([]string{host, identity, connector}, "|")
+}
+
+func clientIP(r *http.Request, trustedProxies []netip.Prefix) string {
+	rawHost := strings.TrimSpace(r.RemoteAddr)
+	if parsedHost, _, err := net.SplitHostPort(rawHost); err == nil {
+		rawHost = parsedHost
+	}
+	remoteAddr, err := netip.ParseAddr(rawHost)
+	if err != nil {
+		return rawHost
+	}
+	remoteAddr = remoteAddr.Unmap()
+	if !isTrustedProxy(remoteAddr, trustedProxies) {
+		return remoteAddr.String()
+	}
+
+	if xff := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); xff != "" {
+		if ip, ok := extractClientFromXFF(xff, trustedProxies); ok {
+			return ip.String()
+		}
+	}
+	if xri := strings.TrimSpace(r.Header.Get("X-Real-IP")); xri != "" {
+		if addr, err := netip.ParseAddr(xri); err == nil {
+			return addr.Unmap().String()
+		}
+	}
+	return remoteAddr.String()
+}
+
+func extractClientFromXFF(xff string, trustedProxies []netip.Prefix) (netip.Addr, bool) {
+	parts := strings.Split(xff, ",")
+	var lastValid netip.Addr
+	var hasValid bool
+	for i := len(parts) - 1; i >= 0; i-- {
+		part := strings.TrimSpace(parts[i])
+		if part == "" {
+			continue
+		}
+		addr, err := netip.ParseAddr(part)
+		if err != nil {
+			break
+		}
+		addr = addr.Unmap()
+		lastValid = addr
+		hasValid = true
+		if !isTrustedProxy(addr, trustedProxies) {
+			return addr, true
+		}
+	}
+	return lastValid, hasValid
+}
+
+func isTrustedProxy(addr netip.Addr, trustedProxies []netip.Prefix) bool {
+	if !addr.IsValid() || len(trustedProxies) == 0 {
+		return false
+	}
+	for _, prefix := range trustedProxies {
+		if prefix.Contains(addr) {
+			return true
+		}
+	}
+	return false
 }
 
 func isHealthProbe(path string) bool {

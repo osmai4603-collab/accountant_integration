@@ -94,7 +94,7 @@ func run() error {
 	health.Register(mux, "/v1/health/live", "/v1/health/ready", "")
 	mux.Handle("POST /v1/inbound/{connector}/events", inboundHandler(inbound, verifier))
 	mux.Handle("GET /v1/inbound/{connector}/events/{event_id}", statusHandler(statusLookup, secretProvider))
-	rateLimiter := server.NewRateLimiter(cfg.HTTPRateLimitRPS, cfg.HTTPRateLimitBurst)
+	rateLimiter := server.NewRateLimiterWithTrustedProxies(cfg.HTTPRateLimitRPS, cfg.HTTPRateLimitBurst, cfg.HTTPTrustedProxyCIDRs)
 	limitedMux := rateLimiter.Middleware(mux)
 
 	// Cleanup hooks are registered in creation order and executed in reverse.

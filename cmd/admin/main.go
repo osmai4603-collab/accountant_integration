@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -122,10 +124,13 @@ func run() error {
 		engineStatus.Close()
 		return err
 	}
+	cursorMAC := hmac.New(sha256.New, []byte(cfg.AdminTokenHMACSecret))
+	cursorMAC.Write([]byte("admin.event_cursor.subkey.v1"))
 	adminHandler, err := admin.NewHandler(admin.Dependencies{
 		Events: eventStore, Replay: replayService, Reconciliation: reconciliationEngine,
 		Discrepancies: reconciliationStore, UFIS: ufisAdminStore, Connectors: connectorStore,
 		ConnectorChecker: connectorChecker, Audit: auditStore, Verifier: verifier,
+		CursorHMACSecret: cursorMAC.Sum(nil),
 	})
 	if err != nil {
 		integrationPool.Close()
@@ -146,7 +151,7 @@ func run() error {
 	health.Register(mux, "/admin/v1/health/live", "/admin/v1/health/ready", "")
 
 	adminHandler.Register(mux)
-	rateLimiter := server.NewRateLimiter(cfg.HTTPRateLimitRPS, cfg.HTTPRateLimitBurst)
+	rateLimiter := server.NewRateLimiterWithTrustedProxies(cfg.HTTPRateLimitRPS, cfg.HTTPRateLimitBurst, cfg.HTTPTrustedProxyCIDRs)
 	limitedMux := rateLimiter.Middleware(mux)
 
 	// Cleanup hooks are registered in creation order and executed in reverse.
