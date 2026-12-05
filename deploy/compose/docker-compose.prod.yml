@@ -1,0 +1,164 @@
+services:
+  # Data Plane: Public webhook ingestion & event status API (cmd/api)
+  api:
+    image: ${IMAGE_PREFIX:-accountant-integration}/api:${IMAGE_TAG:-latest}
+    build:
+      context: ../..
+      dockerfile: Dockerfile
+      target: api
+      args:
+        SERVICE: api
+    user: "65532:65532"
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    restart: unless-stopped
+    stop_grace_period: 30s
+    ports:
+      - "${API_BIND_PORT:-8080}:8080"
+    networks:
+      - data_plane
+    environment:
+      APP_ENV: ${APP_ENV:-production}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      HTTP_ADDR: ":8080"
+      SHUTDOWN_GRACE_PERIOD: ${SHUTDOWN_GRACE_PERIOD:-15s}
+      DRAIN_DELAY: ${DRAIN_DELAY:-5s}
+      HTTP_READ_TIMEOUT: ${HTTP_READ_TIMEOUT:-5s}
+      HTTP_READ_HEADER_TIMEOUT: ${HTTP_READ_HEADER_TIMEOUT:-2s}
+      HTTP_WRITE_TIMEOUT: ${HTTP_WRITE_TIMEOUT:-10s}
+      HTTP_IDLE_TIMEOUT: ${HTTP_IDLE_TIMEOUT:-120s}
+      HTTP_RATE_LIMIT_RPS: ${HTTP_RATE_LIMIT_RPS:-20}
+      HTTP_RATE_LIMIT_BURST: ${HTTP_RATE_LIMIT_BURST:-40}
+      HTTP_TRUSTED_PROXY_CIDRS: ${HTTP_TRUSTED_PROXY_CIDRS:-10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}
+      INTEGRATION_DB_DSN: ${INTEGRATION_DB_DSN:-postgres://integration_user:REPLACE_WITH_DB_PASSWORD@postgres.internal:5432/accountant_integration?sslmode=require}
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/readyz >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 15s
+    deploy:
+      resources:
+        limits:
+          cpus: "0.50"
+          memory: 512M
+        reservations:
+          cpus: "0.10"
+          memory: 128M
+
+  # Worker Plane: Async inbox processing, outbox relay, and pull scheduler (cmd/worker)
+  worker:
+    image: ${IMAGE_PREFIX:-accountant-integration}/worker:${IMAGE_TAG:-latest}
+    build:
+      context: ../..
+      dockerfile: Dockerfile
+      target: worker
+      args:
+        SERVICE: worker
+    user: "65532:65532"
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    restart: unless-stopped
+    stop_grace_period: 30s
+    ports:
+      - "127.0.0.1:${WORKER_HEALTH_BIND_PORT:-8081}:8081"
+    networks:
+      - worker_plane
+    environment:
+      APP_ENV: ${APP_ENV:-production}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      WORKER_HEALTH_ADDR: ":8081"
+      SHUTDOWN_GRACE_PERIOD: ${SHUTDOWN_GRACE_PERIOD:-15s}
+      DRAIN_DELAY: ${DRAIN_DELAY:-5s}
+      WORKER_POLL_INTERVAL: ${WORKER_POLL_INTERVAL:-2s}
+      WORKER_BATCH_SIZE: ${WORKER_BATCH_SIZE:-50}
+      RETRY_BUDGET_LIMIT: ${RETRY_BUDGET_LIMIT:-100}
+      RETRY_BUDGET_WINDOW: ${RETRY_BUDGET_WINDOW:-1m}
+      CIRCUIT_BREAKER_THRESHOLD: ${CIRCUIT_BREAKER_THRESHOLD:-5}
+      CIRCUIT_BREAKER_COOLDOWN: ${CIRCUIT_BREAKER_COOLDOWN:-30s}
+      OUTBOX_ALLOWED_HOSTS: ${OUTBOX_ALLOWED_HOSTS:-hooks.example.invalid}
+      INTEGRATION_DB_DSN: ${INTEGRATION_DB_DSN:-postgres://integration_user:REPLACE_WITH_DB_PASSWORD@postgres.internal:5432/accountant_integration?sslmode=require}
+      ENGINE_DB_DSN: ${ENGINE_DB_DSN:-postgres://engine_user:REPLACE_WITH_ENGINE_DB_PASSWORD@postgres.internal:5432/accountant_engine?sslmode=require}
+      OUTBOX_HMAC_SECRET: ${OUTBOX_HMAC_SECRET:-REPLACE_WITH_OUTBOX_HMAC_SECRET}
+      CONNECTOR_TOKEN_ENCRYPTION_KEY: ${CONNECTOR_TOKEN_ENCRYPTION_KEY:-REPLACE_WITH_BASE64_32_BYTE_KEY}
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8081/readyz >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 15s
+    deploy:
+      resources:
+        limits:
+          cpus: "1.00"
+          memory: 1024M
+        reservations:
+          cpus: "0.20"
+          memory: 256M
+
+  # Control Plane: Isolated operator/admin API (cmd/admin), bound to loopback only
+  admin:
+    image: ${IMAGE_PREFIX:-accountant-integration}/admin:${IMAGE_TAG:-latest}
+    build:
+      context: ../..
+      dockerfile: Dockerfile
+      target: admin
+      args:
+        SERVICE: admin
+    user: "65532:65532"
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    restart: unless-stopped
+    stop_grace_period: 30s
+    ports:
+      - "127.0.0.1:${ADMIN_BIND_PORT:-8082}:8080"
+    networks:
+      - control_plane
+    environment:
+      APP_ENV: ${APP_ENV:-production}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      HTTP_ADDR: ":8080"
+      SHUTDOWN_GRACE_PERIOD: ${SHUTDOWN_GRACE_PERIOD:-15s}
+      DRAIN_DELAY: ${DRAIN_DELAY:-5s}
+      HTTP_READ_TIMEOUT: ${HTTP_READ_TIMEOUT:-5s}
+      HTTP_READ_HEADER_TIMEOUT: ${HTTP_READ_HEADER_TIMEOUT:-2s}
+      HTTP_WRITE_TIMEOUT: ${HTTP_WRITE_TIMEOUT:-10s}
+      HTTP_IDLE_TIMEOUT: ${HTTP_IDLE_TIMEOUT:-120s}
+      HTTP_RATE_LIMIT_RPS: ${HTTP_RATE_LIMIT_RPS:-20}
+      HTTP_RATE_LIMIT_BURST: ${HTTP_RATE_LIMIT_BURST:-40}
+      HTTP_TRUSTED_PROXY_CIDRS: ${HTTP_TRUSTED_PROXY_CIDRS:-127.0.0.1/32}
+      INTEGRATION_DB_DSN: ${INTEGRATION_DB_DSN:-postgres://integration_user:REPLACE_WITH_DB_PASSWORD@postgres.internal:5432/accountant_integration?sslmode=require}
+      ENGINE_DB_DSN: ${ENGINE_DB_DSN:-postgres://engine_user:REPLACE_WITH_ENGINE_DB_PASSWORD@postgres.internal:5432/accountant_engine?sslmode=require}
+      ADMIN_TOKEN_HMAC_SECRET: ${ADMIN_TOKEN_HMAC_SECRET:-REPLACE_WITH_MIN_32_BYTE_ADMIN_HMAC_SECRET}
+      CONNECTOR_TOKEN_ENCRYPTION_KEY: ${CONNECTOR_TOKEN_ENCRYPTION_KEY:-REPLACE_WITH_BASE64_32_BYTE_KEY}
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/readyz >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 15s
+    deploy:
+      resources:
+        limits:
+          cpus: "0.50"
+          memory: 512M
+        reservations:
+          cpus: "0.10"
+          memory: 128M
+
+networks:
+  data_plane:
+    driver: bridge
+  worker_plane:
+    driver: bridge
+  control_plane:
+    driver: bridge

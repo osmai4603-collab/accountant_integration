@@ -1,0 +1,36 @@
+# Data Plane Ingress ONLY.
+# Control Plane (accountant-integration-admin) is intentionally NOT exposed here;
+# expose admin only on an internal/VPN/bastion network or dedicated internal Ingress.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: accountant-integration-api
+  namespace: accountant-integration
+  labels:
+    app.kubernetes.io/name: accountant-integration-api
+    app.kubernetes.io/component: data-plane
+    app.kubernetes.io/part-of: accountant-integration
+  annotations:
+    # Distributed rate limiting at the Ingress/API Gateway layer across all api replicas.
+    # Tune limits per connector/tenant SLA; in-process HTTP_RATE_LIMIT_* acts as per-pod backstop.
+    nginx.ingress.kubernetes.io/limit-rps: "100"
+    nginx.ingress.kubernetes.io/limit-burst-multiplier: "2"
+    nginx.ingress.kubernetes.io/proxy-body-size: "1m"
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts:
+        - integration.example.invalid
+      secretName: accountant-integration-tls
+  rules:
+    - host: integration.example.invalid
+      http:
+        paths:
+          - path: /v1/inbound
+            pathType: Prefix
+            backend:
+              service:
+                name: accountant-integration-api
+                port:
+                  name: http

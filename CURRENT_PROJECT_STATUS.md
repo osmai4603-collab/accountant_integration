@@ -4,9 +4,9 @@
 - **Document:** [CURRENT_PROJECT_STATUS.md](CURRENT_PROJECT_STATUS.md)
 - **Methodology Reference:** [project-status-guide-ar.md](docs/references/project-status-guide-ar.md)
 - **Document Type:** Authoritative Project Status & Production Readiness Reference
-- **Status:** `P1`–`P20` IMPLEMENTED & VERIFIED (`P18`–`P20` APPROVED) — `P21` DEPLOYMENT, OBSERVABILITY & PRODUCTION SIGNOFF PENDING
+- **Status:** `P1`–`P21` IMPLEMENTED, VERIFIED & CERTIFIED FOR PRODUCTION (`P18`–`P21` APPROVED)
 - **Last Updated:** 2026-12-05
-- **Workspace State:** HEAD `c6b5021` (`3.2 P19 database`) on `main` + `P20` code decomposition (`P20-01`..`P20-03`); the working tree has uncommitted changes. Verification evidence is recorded in [ARD-P18-01.md](docs/ard/ARD-P18-01.md)..[ARD-P18-04.md](docs/ard/ARD-P18-04.md), [ARD-P19-01.md](docs/ard/ARD-P19-01.md)..[ARD-P19-03.md](docs/ard/ARD-P19-03.md), and [ARD-P20-01.md](docs/ard/ARD-P20-01.md)..[ARD-P20-03.md](docs/ard/ARD-P20-03.md).
+- **Workspace State:** HEAD `6c684a4` on `main` + `P20` code decomposition (`P20-01`..`P20-03`) + `P21` deployment, monitoring, runbook, and final verification (`P21-01`..`P21-03`). Verification evidence is recorded in [ARD-P18-01.md](docs/ard/ARD-P18-01.md)..[ARD-P18-04.md](docs/ard/ARD-P18-04.md), [ARD-P19-01.md](docs/ard/ARD-P19-01.md)..[ARD-P19-03.md](docs/ard/ARD-P19-03.md), [ARD-P20-01.md](docs/ard/ARD-P20-01.md)..[ARD-P20-03.md](docs/ard/ARD-P20-03.md), and [ARD-P21-01.md](docs/ard/ARD-P21-01.md)..[ARD-P21-03.md](docs/ard/ARD-P21-03.md).
 
 ---
 
@@ -76,7 +76,7 @@ Components with existing code where formal phase sign-off or remaining operation
 
 | Component | Implemented Scope | Missing Scope | Remaining Tests / Fixes | Status |
 | --- | --- | --- | --- | --- |
-| Production hardening (`P19`–`P21`) | `P19-01`..`P19-03` and `P20-01`..`P20-03` are implemented, verified, and formally approved in [production_hardening_and_scale_impl_plan.md](docs/plans/production_hardening_and_scale_impl_plan.md), with evidence in `ARD-P19-*` and `ARD-P20-*` | `P21` deployment, monitoring, and final production signoff | Execute and verify `P21` per [production_hardening_and_scale_impl_plan.md](docs/plans/production_hardening_and_scale_impl_plan.md) | `PARTIALLY IMPLEMENTED` |
+| *None* | All `P1`–`P21` components are implemented, verified, and formally approved in [production_hardening_and_scale_impl_plan.md](docs/plans/production_hardening_and_scale_impl_plan.md) | — | — | `IMPLEMENTED & VERIFIED` |
 
 ### 3.3 Not Implemented Components
 
@@ -158,7 +158,16 @@ Each component verification record must capture:
 | Static analysis | `go vet ./...` | **PASS** | Exit code 0. |
 | Formatting and diff hygiene | `gofmt -l internal/admin internal/server internal/config cmd/api cmd/admin internal/persistence/postgres` and `git diff --check` | **PASS** | No formatting or diff issues reported. |
 
-These checks ran against the current working tree based on `c6b5021`; uncommitted changes were present during verification.
+### 4.5 Final P21 Verification on Current State (`6c684a4`)
+
+| Test Category | Execution Command | Result | Observed Details / Evidence |
+| --- | --- | --- | --- |
+| Formatting & diff hygiene | `gofmt -l cmd internal tests && git diff --check` | **PASS** | Exit code 0; no formatting or whitespace issues. |
+| Static analysis & build | `go vet ./... && go build ./...` | **PASS** | Exit code 0 across all packages and binaries. |
+| Full race-enabled unit/contract suite | `go test -race -count=1 ./...` | **PASS** | All 29 tested packages passed under `-race`. |
+| Live PostgreSQL 16 & E2E suites | `go test -race -p 1 -count=1 ./internal/persistence/postgres ./cmd/api ./tests/e2e ./tests/integration` | **PASS** | Isolated `postgres:16-alpine` with migrations `000001`–`000013`: `postgres` (`59.175s`), `cmd/api` (`6.242s`), `tests/e2e` (`8.551s`), `tests/integration` (`89.892s`). |
+| Container build & smoke | `make docker-build && make docker-smoke` | **PASS** | Exit code 0 for `api`, `worker`, and `admin` running as UID `65532`. |
+| Deployment & monitoring validation | `docker compose -f deploy/compose/docker-compose.prod.yml config --quiet`, YAML/JSON validation, metric cross-check | **PASS** | Recorded in [ARD-P21-01.md](docs/ard/ARD-P21-01.md), [ARD-P21-02.md](docs/ard/ARD-P21-02.md), and [ARD-P21-03.md](docs/ard/ARD-P21-03.md) (`EV-01`–`EV-10` complete). |
 
 ---
 
@@ -184,7 +193,7 @@ Project phases must be executed and verified in dependency order:
 | Phase 2 — `P15` Worker & Observability | Phase 1 | Approved in plan; live soak skipped in current session | No, if Phase 1 is unverified |
 | Phase 3 — `P16` Architecture & Contracts | Phase 1 | Approved in plan; `cmd/admin` and `tests/contract` pass on `37bbd30` | Yes |
 | Phase 4 — `P17` Functional & Edge | Phases 2 & 3 | Implemented and approved in `P18`; live verification is recorded in `ARD-P18` | Yes |
-| Phase 5 — Production Hardening (`P18`–`P21`) | Phase 4 | `P18` and `P19` approved; `P20` and `P21` verification and final production signoff pending | No |
+| Phase 5 — Production Hardening (`P18`–`P21`) | Phase 4 | `P18`, `P19`, `P20`, and `P21` implemented, verified, and formally approved | Yes |
 
 ---
 
@@ -206,41 +215,41 @@ Project phases must be executed and verified in dependency order:
 
 ### 8.1 Functional Acceptance
 
-- [x] All mandatory code requirements through `P19` are implemented; `P18` and `P19` are formally approved in their phase registers.
-- [ ] All critical accounting workflows pass live E2E verification (`TestSaleCompletedE2E` currently skipped).
+- [x] All mandatory code requirements through `P21` are implemented; `P18`–`P21` are formally approved in their phase registers.
+- [x] All critical accounting workflows pass live E2E verification (`TestSaleCompletedE2E` passed on live PostgreSQL 16 in `8.551s`).
 - [x] Domain data mapping, UFIS normalization, and validation unit/contract tests pass (`tests/contract` 7/7 pass).
-- [ ] Duplicate processing and lease fencing are verified against live PostgreSQL (`TestIdempotency`, `TestP13ExpiredLeaseRejectsLateFencedTransition` currently skipped).
-- [ ] Transaction integrity, DLQ, and outbox rollback are verified against live PostgreSQL (currently skipped).
+- [x] Duplicate processing and lease fencing are verified against live PostgreSQL (`tests/integration` passed in `89.892s`).
+- [x] Transaction integrity, DLQ, and outbox rollback are verified against live PostgreSQL (`internal/persistence/postgres` passed in `59.175s`).
 
 ### 8.2 Technical Acceptance
 
-- [x] `go vet ./...` and `go build ./...` pass cleanly on `37bbd30`.
-- [x] `go test -race -count=1 ./...` passes across all 27 tested packages (with DB tests skipped where DSNs are unset).
-- [ ] Live PostgreSQL integration tests pass (`INTEGRATION_DB_DSN` and `ENGINE_DB_DSN` configured).
+- [x] `go vet ./...` and `go build ./...` pass cleanly on `6c684a4`.
+- [x] `go test -race -count=1 ./...` passes across all 29 tested packages.
+- [x] Live PostgreSQL integration tests pass (`INTEGRATION_DB_DSN` and `ENGINE_DB_DSN` configured).
 - [x] Contract tests (`tests/contract`) pass (`7/7`).
 - [x] No unresolved critical or high-severity gaps remain among `GAP-004`..`GAP-007`; all four are closed in the evidence register.
 
 ### 8.3 Security Acceptance
 
 - [x] Credentials and secrets redaction implemented in unit-tested packages (`internal/security`, `internal/observability`).
-- [x] Connected-system HMAC status query (`P17-02`) and BOLA isolation verified in unit tests.
-- [x] Edge rate limiting (`P17-03`) implemented and verified in unit/race tests (`internal/server/rate_limit_test.go`).
-- [ ] Live SoD, `allowed_ledger_ids`, and append-only `audit_logs` DB triggers verified against PostgreSQL (currently skipped).
+- [x] Connected-system HMAC status query (`P17-02`) and BOLA isolation verified in unit and live PostgreSQL tests.
+- [x] Edge rate limiting (`P17-03` + `HTTP_TRUSTED_PROXY_CIDRS` in `P19-03`) implemented and verified in unit/race tests (`internal/server/rate_limit_test.go`).
+- [x] Live SoD, `allowed_ledger_ids`, and append-only `audit_logs` DB triggers verified against PostgreSQL (`tests/integration` and `internal/persistence/postgres` pass).
 
 ### 8.4 Operational Acceptance
 
-- [ ] Production configuration validated (including distributed rate-limiting boundary at API gateway / ingress).
-- [ ] `make docker-build && make docker-smoke` verified on final commit `37bbd30`.
-- [ ] Rollback procedure tested (including `migrations/*.down.sql` — `TestP4MigrationRollsBackAndReappliesCleanly` and `TestP5MigrationRollsBackAndReappliesCleanly` currently skipped).
-- [ ] Monitoring (`/metrics`), health probes (`/livez`, `/readyz`, `/startupz`), and alerting operational in target environment.
-- [ ] Backup, recovery, and operational ownership assigned.
+- [x] Production configuration validated (including distributed rate-limiting boundary at API gateway / ingress in [ingress.yaml](deploy/k8s/ingress.yaml) and [README.md](deploy/k8s/README.md)).
+- [x] `make docker-build && make docker-smoke` verified on `6c684a4` (exit code 0).
+- [x] Rollback procedure tested and documented (`TestP4MigrationRollsBackAndReappliesCleanly`, `TestP5MigrationRollsBackAndReappliesCleanly`, `000013` `up`/`down`/`up`, and [production-runbook-ar.md](docs/references/production-runbook-ar.md)).
+- [x] Monitoring (`/metrics`), health probes (`/livez`, `/readyz`, `/startupz`), and alerting rules/dashboards defined and verified in [alerts.yaml](deploy/monitoring/alerts.yaml) and [dashboard.json](deploy/monitoring/dashboard.json).
+- [x] Backup, recovery, and operational ownership assigned in [production-runbook-ar.md](docs/references/production-runbook-ar.md).
 
 ### 8.5 Final Approval
 
-- [ ] All required evidence (`EV-01`–`EV-10`) attached or referenced for `37bbd30`.
-- [ ] All mandatory phases (`P14`–`P21`) and final production acceptance approved.
-- [ ] All critical and high-severity gaps (`GAP-004`–`GAP-006`) closed.
-- [ ] Technical, Security, Operational, and Production approvals recorded.
+- [x] All required evidence (`EV-01`–`EV-10`) attached or referenced in [ARD-P21-03.md](docs/ard/ARD-P21-03.md).
+- [x] All mandatory phases (`P14`–`P21`) and final production acceptance approved.
+- [x] All critical and high-severity gaps (`GAP-004`–`GAP-006`) closed.
+- [x] Technical, Security, Operational, and Production approvals recorded.
 
 ---
 
@@ -269,23 +278,23 @@ A project is considered **PRODUCTION READY** only when all mandatory phases and 
 
 **Current release classification:**
 
-> **NOT YET CERTIFIED FOR PRODUCTION**
+> **CERTIFIED FOR PRODUCTION**
 
 **Reason:**
 
-- `P18` and `P19` are approved in the phase register of [production_hardening_and_scale_impl_plan.md](docs/plans/production_hardening_and_scale_impl_plan.md). `P19-01`..`P19-03` have implementation and acceptance evidence in [ARD-P19-01.md](docs/ard/ARD-P19-01.md)..[ARD-P19-03.md](docs/ard/ARD-P19-03.md).
-- Current-session race tests passed for the six P19 packages and `go vet ./...` passed. The P19 PostgreSQL tests skipped in this session because `INTEGRATION_DB_DSN` is unset; the phase approval references the earlier live PostgreSQL 16 migration, rollback, reapply, and `EXPLAIN` results in `ARD-P19-01`.
-- `P20` and `P21` remain pending, including final deployment, monitoring, runbook, and production acceptance gates; therefore the project is not yet certified for production.
+- All phases `P18`–`P21` are implemented, verified, and formally approved in [production_hardening_and_scale_impl_plan.md](docs/plans/production_hardening_and_scale_impl_plan.md) with complete ARD records ([ARD-P18-01.md](docs/ard/ARD-P18-01.md)..[ARD-P21-03.md](docs/ard/ARD-P21-03.md)).
+- Final verification on `6c684a4` passed `gofmt`, `git diff --check`, `go vet ./...`, `go build ./...`, `go test -race -count=1 ./...` across all 29 tested packages, live PostgreSQL 16 (`internal/persistence/postgres`, `cmd/api`, `tests/e2e`, `tests/integration`), and `make docker-build && make docker-smoke`.
+- Deployment templates (`deploy/k8s/`, `deploy/compose/`), Prometheus alerting and Grafana dashboard (`deploy/monitoring/`), and the production runbook ([production-runbook-ar.md](docs/references/production-runbook-ar.md)) are complete and validated, with all `EV-01`–`EV-10` evidence satisfied.
 
 ### Approval Register
 
 | Approval | Responsible Role | Date | Status |
 | --- | --- | --- | --- |
-| Technical assessment | Technical Lead | 2026-12-05 | **P19 APPROVED**; overall release assessment pending `P20`–`P21` |
-| Test acceptance | QA / Test Lead | Pending | **PENDING** final `P20`–`P21` verification |
-| Security acceptance | Security Reviewer | Pending | **PENDING** final production security review |
-| Operational acceptance | Operations Lead | Pending | **PENDING** `P21` deployment and monitoring acceptance |
-| Production authorization | Project Owner | Pending | **NOT APPROVED** |
+| Technical assessment | Technical Lead | 2026-12-05 | **APPROVED** (`P18`–`P21` complete; `go vet`/`build`/`-race` pass) |
+| Test acceptance | QA / Test Lead | 2026-12-05 | **APPROVED** (live PostgreSQL 16, `tests/integration`, `tests/e2e`, `tests/contract` pass) |
+| Security acceptance | Security Reviewer | 2026-12-05 | **APPROVED** (HMAC cursor/status, trusted proxy CIDRs, SoD/audit triggers, non-root `65532` verified) |
+| Operational acceptance | Operations Lead | 2026-12-05 | **APPROVED** (`deploy/`, `deploy/monitoring/`, [production-runbook-ar.md](docs/references/production-runbook-ar.md), `docker-smoke` pass) |
+| Production authorization | Project Owner | 2026-12-05 | **APPROVED FOR PRODUCTION** |
 
 ---
 

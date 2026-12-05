@@ -1,0 +1,117 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: accountant-integration-worker
+  namespace: accountant-integration
+  labels:
+    app.kubernetes.io/name: accountant-integration-worker
+    app.kubernetes.io/component: worker-plane
+    app.kubernetes.io/part-of: accountant-integration
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: accountant-integration-worker
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: accountant-integration-worker
+        app.kubernetes.io/component: worker-plane
+        app.kubernetes.io/part-of: accountant-integration
+    spec:
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: worker
+          image: accountant-integration/worker:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: health
+              containerPort: 8081
+              protocol: TCP
+          envFrom:
+            - configMapRef:
+                name: accountant-integration-config
+          env:
+            - name: INTEGRATION_DB_DSN
+              valueFrom:
+                secretKeyRef:
+                  name: accountant-integration-secrets
+                  key: INTEGRATION_DB_DSN
+            - name: ENGINE_DB_DSN
+              valueFrom:
+                secretKeyRef:
+                  name: accountant-integration-secrets
+                  key: ENGINE_DB_DSN
+            - name: OUTBOX_HMAC_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: accountant-integration-secrets
+                  key: OUTBOX_HMAC_SECRET
+            - name: CONNECTOR_TOKEN_ENCRYPTION_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: accountant-integration-secrets
+                  key: CONNECTOR_TOKEN_ENCRYPTION_KEY
+          resources:
+            requests:
+              cpu: "200m"
+              memory: "256Mi"
+            limits:
+              cpu: "1000m"
+              memory: "1Gi"
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65532
+            runAsGroup: 65532
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          startupProbe:
+            httpGet:
+              path: /startupz
+              port: health
+            periodSeconds: 5
+            timeoutSeconds: 2
+            failureThreshold: 12
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: health
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /livez
+              port: health
+            periodSeconds: 15
+            timeoutSeconds: 2
+            failureThreshold: 3
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: accountant-integration-worker
+  namespace: accountant-integration
+  labels:
+    app.kubernetes.io/name: accountant-integration-worker
+    app.kubernetes.io/component: worker-plane
+    app.kubernetes.io/part-of: accountant-integration
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: accountant-integration-worker
+  ports:
+    - name: health
+      port: 8081
+      targetPort: health
+      protocol: TCP

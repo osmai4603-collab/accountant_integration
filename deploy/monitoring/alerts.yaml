@@ -1,0 +1,171 @@
+groups:
+  - name: accountant_integration_dlq_and_outbox
+    rules:
+      - alert: AccountantIntegrationDeadLetterQueueNonEmpty
+        expr: accountant_integration_dead_letter_depth > 0
+        for: 5m
+        labels:
+          severity: warning
+          component: worker
+        annotations:
+          summary: "Dead-letter queue contains unprocessed failed events"
+          description: >-
+            accountant_integration_dead_letter_depth is {{ $value }} (expected 0).
+            Inspect dead_letter_events and follow the DLQ replay/triage runbook.
+
+      - alert: AccountantIntegrationDeadLetterQueueGrowing
+        expr: delta(accountant_integration_dead_letter_depth[15m]) > 0
+        for: 5m
+        labels:
+          severity: critical
+          component: worker
+        annotations:
+          summary: "Dead-letter queue depth is actively increasing"
+          description: >-
+            accountant_integration_dead_letter_depth grew by {{ $value }} over the last 15m.
+            Check worker logs, engine connectivity, and recent schema/rule changes.
+
+      - alert: AccountantIntegrationOutboxBacklogHigh
+        expr: sum(accountant_integration_outbox_depth{status=~"PENDING|PROCESSING"}) > 100
+        for: 10m
+        labels:
+          severity: warning
+          component: worker
+        annotations:
+          summary: "Outbox delivery backlog exceeds threshold"
+          description: >-
+            Pending/processing outbox rows reached {{ $value }} (> 100) for 10m.
+            Verify downstream delivery workers and outbox dispatch latency.
+
+      - alert: AccountantIntegrationOutboxRetryWaitAccumulating
+        expr: accountant_integration_outbox_depth{status="RETRY_WAIT"} > 10
+        for: 10m
+        labels:
+          severity: warning
+          component: worker
+        annotations:
+          summary: "Outbox messages stuck in RETRY_WAIT"
+          description: >-
+            accountant_integration_outbox_depth{status="RETRY_WAIT"} is {{ $value }} (> 10).
+            Downstream delivery targets may be degraded or rate-limiting requests.
+
+  - name: accountant_integration_processing_and_posting
+    rules:
+      - alert: AccountantIntegrationPostingTerminalFailures
+        expr: sum(accountant_integration_inbox_depth{status=~"TERMINAL_FAILED|ENGINE_REJECTED"}) > 0
+        for: 5m
+        labels:
+          severity: critical
+          component: worker
+        annotations:
+          summary: "Inbox events in TERMINAL_FAILED or ENGINE_REJECTED state"
+          description: >-
+            {{ $value }} inbox event(s) are in TERMINAL_FAILED or ENGINE_REJECTED status.
+            Immediate triage required to prevent accounting posting gaps.
+
+      - alert: AccountantIntegrationPartialOrReconciliationRequired
+        expr: sum(accountant_integration_inbox_depth{status=~"PARTIALLY_POSTED|RECONCILIATION_REQUIRED"}) > 0
+        for: 10m
+        labels:
+          severity: warning
+          component: worker
+        annotations:
+          summary: "Inbox events require reconciliation or are partially posted"
+          description: >-
+            {{ $value }} inbox event(s) are in PARTIALLY_POSTED or RECONCILIATION_REQUIRED status.
+
+      - alert: AccountantIntegrationReconciliationItemsOpen
+        expr: accountant_integration_reconciliation_items{status="OPEN"} > 0
+        for: 15m
+        labels:
+          severity: warning
+          component: reconciliation
+        annotations:
+          summary: "Open reconciliation items detected"
+          description: >-
+            accountant_integration_reconciliation_items{status="OPEN"} is {{ $value }}.
+            Review open reconciliation discrepancies in the admin/reconciliation workflow.
+
+      - alert: AccountantIntegrationReconciliationRunFailed
+        expr: sum(accountant_integration_reconciliation_runs{status=~"FAILED|ERROR"}) > 0
+        for: 5m
+        labels:
+          severity: critical
+          component: reconciliation
+        annotations:
+          summary: "Reconciliation run failures recorded"
+          description: >-
+            {{ $value }} reconciliation run(s) have FAILED/ERROR status.
+
+      - alert: AccountantIntegrationProcessingDurationHigh
+        expr: accountant_integration_processing_duration_seconds > 5
+        for: 10m
+        labels:
+          severity: warning
+          component: worker
+        annotations:
+          summary: "Average event processing duration exceeds 5s"
+          description: >-
+            accountant_integration_processing_duration_seconds is {{ $value }}s (> 5s)
+            over the 5m rolling window.
+
+  - name: accountant_integration_resilience_and_ingestion
+    rules:
+      - alert: AccountantIntegrationCircuitBreakerOpen
+        expr: accountant_integration_circuit_breaker_state{state="open"} == 1
+        for: 2m
+        labels:
+          severity: critical
+          component: worker
+        annotations:
+          summary: "Accountant engine circuit breaker is OPEN"
+          description: >-
+            Replica {{ $labels.instance }} circuit breaker is in state="open" for 2m.
+            Engine posting is paused/tripped; inspect engine health and error logs.
+
+      - alert: AccountantIntegrationCircuitBreakerHalfOpenSustained
+        expr: accountant_integration_circuit_breaker_state{state="half_open"} == 1
+        for: 5m
+        labels:
+          severity: warning
+          component: worker
+        annotations:
+          summary: "Accountant engine circuit breaker stuck in HALF_OPEN"
+          description: >-
+            Replica {{ $labels.instance }} circuit breaker remained in state="half_open" for 5m.
+
+      - alert: AccountantIntegrationRetryBudgetNearExhaustion
+        expr: (accountant_integration_retry_budget_used / clamp_min(accountant_integration_retry_budget_limit, 1)) > 0.8
+        for: 5m
+        labels:
+          severity: warning
+          component: worker
+        annotations:
+          summary: "Process-local retry budget utilization exceeds 80%"
+          description: >-
+            Replica {{ $labels.instance }} retry budget usage is above 80% of configured limit.
+            This often indicates downstream 429 rate-limiting or transient posting failures.
+
+      - alert: AccountantIntegrationInboxRetryWaitSurge
+        expr: accountant_integration_inbox_depth{status="RETRY_WAIT"} > 25
+        for: 5m
+        labels:
+          severity: warning
+          component: worker
+        annotations:
+          summary: "High number of inbox events in RETRY_WAIT"
+          description: >-
+            accountant_integration_inbox_depth{status="RETRY_WAIT"} is {{ $value }} (> 25).
+            Indicates sustained ingestion/posting retries or downstream throttling.
+
+      - alert: AccountantIntegrationIngestionRateSpike
+        expr: accountant_integration_events_received_per_second > 100
+        for: 5m
+        labels:
+          severity: warning
+          component: api
+        annotations:
+          summary: "Inbound event ingestion rate spike (> 100 events/s)"
+          description: >-
+            accountant_integration_events_received_per_second is {{ $value }} events/s
+            (5m average). Monitor API 429 rate-limiting and worker queue depth.

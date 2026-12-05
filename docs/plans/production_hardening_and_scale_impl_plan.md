@@ -35,9 +35,9 @@
 | `P20-01` | `P20` | مكتملة | `P18` (اكتمال جميع مهامها واعتماد المرحلة) | — | [ARD-P20-01.md](../ard/ARD-P20-01.md) |
 | `P20-02` | `P20` | مكتملة | `P18` (اكتمال جميع مهامها واعتماد المرحلة) | — | [ARD-P20-02.md](../ard/ARD-P20-02.md) |
 | `P20-03` | `P20` | مكتملة | `P18` (اكتمال جميع مهامها واعتماد المرحلة) | — | [ARD-P20-03.md](../ard/ARD-P20-03.md) |
-| `P21-01` | `P21` | معلقة | `P18`، `P19`، `P20` (اكتمال جميع مهامها واعتماد المراحل) | — | — |
-| `P21-02` | `P21` | معلقة | `P18`، `P19`، `P20` (اكتمال جميع مهامها واعتماد المراحل) | — | — |
-| `P21-03` | `P21` | معلقة | `P21-01`، `P21-02` | — | — |
+| `P21-01` | `P21` | مكتملة | `P18`، `P19`، `P20` (اكتمال جميع مهامها واعتماد المراحل) | — | [ARD-P21-01.md](../ard/ARD-P21-01.md) |
+| `P21-02` | `P21` | مكتملة | `P18`، `P19`، `P20` (اكتمال جميع مهامها واعتماد المراحل) | — | [ARD-P21-02.md](../ard/ARD-P21-02.md) |
+| `P21-03` | `P21` | مكتملة | `P21-01`، `P21-02` | — | [ARD-P21-03.md](../ard/ARD-P21-03.md) |
 
 ---
 
@@ -110,7 +110,7 @@
 | `P18` | معتمدة | 2026-12-05 | تقارير [ARD-P18-01.md](../ard/ARD-P18-01.md)..[ARD-P18-04.md](../ard/ARD-P18-04.md)؛ نجاح `gofmt`، `OpenAPI`، `go vet`، `go test -race -count=1 ./...`، اختبارات PostgreSQL الحية و`E2E`، `TestP15SoakOutboxMultiWorker` (`10,000` حدث)، `make docker-build && make docker-smoke`، `CI` البعيد (`4746618`)، واعتماد `P17` وإغلاق `GAP-004`–`GAP-006`. | يوصى بتحديث Go المحلي من `1.26.3` إلى `1.26.6+` لإغلاق تحذيرات المكتبة القياسية في `govulncheck` محلياً |
 | `P19` | معتمدة | 2026-12-05 | تقارير [ARD-P19-01.md](../ard/ARD-P19-01.md)..[ARD-P19-03.md](../ard/ARD-P19-03.md)؛ تطبيق وفحص هجرة `000013` (`up`/`down`/`up`) وإثبات `Index Scan using idx_inbox_events_tenant_company_received_event` في `EXPLAIN` ونجاح `internal/persistence/postgres` (`35/35` على PostgreSQL 16 الحية)، وتوقيع `EventCursor` بـ `HMAC-SHA256` المرتبط بـ `tenant_id`/`company_id`، ودعم `HTTP_TRUSTED_PROXY_CIDRS` في `RateLimiter` مع نجاح `gofmt` و`go vet ./...` و`go test -race -count=1 ./...`. | لا يوجد |
 | `P20` | معتمدة | 2026-12-05 | تقارير [ARD-P20-01.md](../ard/ARD-P20-01.md)..[ARD-P20-03.md](../ard/ARD-P20-03.md)؛ تفكيك `cmd/worker/main.go` (`179` سطراً، وبقية الملفات `< 300`)، وملفات `internal/admin/` (جميع الملفات الإنتاجية `< 350`)، و`connector_runtime_store` (`250`/`282`) و`rules_store` (`226`/`277`) و`gateway` (`303`/`161`/`26`) مع حصر `accountant_engine` في `internal/engine/gateway` و`cmd/worker`، ونجاح `gofmt` و`go vet ./...` و`go build ./...` و`go test -race -count=1 ./...` واختبارات PostgreSQL الحية (`internal/persistence/postgres` و`tests/integration`). | لا يوجد |
-| `P21` | غير معتمدة | — | — | لم تُنفذ بوابة التحقق بعد |
+| `P21` | معتمدة | 2026-12-05 | تقارير [ARD-P21-01.md](../ard/ARD-P21-01.md)..[ARD-P21-03.md](../ard/ARD-P21-03.md)؛ اكتمال قوالب `deploy/k8s/` و`deploy/compose/docker-compose.prod.yml` مع تحقق `docker compose config` و`yaml.safe_load_all` دون أسرار حقيقية، وقواعد التنبيه ولوحة المراقبة في `deploy/monitoring/` بتطابق `100%` مع `internal/observability`، ودليل التشغيل [production-runbook-ar.md](../references/production-runbook-ar.md)، واجتياز التحقق النهائي (`gofmt`، `go vet ./...`، `go build ./...`، `go test -race -count=1 ./...`، اختبارات PostgreSQL 16 الحية و`E2E`، و`make docker-build && make docker-smoke`)، وتحديث [CURRENT_PROJECT_STATUS.md](../../CURRENT_PROJECT_STATUS.md) إلى `CERTIFIED FOR PRODUCTION`. | لا يوجد |
 
 ### 4.3 سجل تغييرات الخطة
 
