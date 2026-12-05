@@ -1,0 +1,41 @@
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: accountant-integration-api
+  namespace: accountant-integration
+  labels:
+    app.kubernetes.io/name: accountant-integration-api
+    app.kubernetes.io/part-of: accountant-integration
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: accountant-integration-api
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: accountant-integration-worker
+  namespace: accountant-integration
+  labels:
+    app.kubernetes.io/name: accountant-integration-worker
+    app.kubernetes.io/part-of: accountant-integration
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: accountant-integration-worker
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: accountant-integration-admin
+  namespace: accountant-integration
+  labels:
+    app.kubernetes.io/name: accountant-integration-admin
+    app.kubernetes.io/part-of: accountant-integration
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: accountant-integration-admin

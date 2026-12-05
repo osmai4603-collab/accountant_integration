@@ -1,4 +1,4 @@
-.PHONY: build test test-race vet migrate-up docker-build docker-build-api docker-build-worker docker-build-admin docker-smoke
+.PHONY: build test test-race vet migrate-up migrate-status docker-build docker-build-api docker-build-worker docker-build-admin docker-smoke
 
 GO ?= go
 DOCKER ?= docker
@@ -22,12 +22,14 @@ migrate-up:
 		echo "INTEGRATION_DB_DSN is required" >&2; \
 		exit 2; \
 	fi
-	@command -v psql >/dev/null 2>&1 || { echo "psql is required" >&2; exit 2; }
-	@set -e; \
-	for migration in migrations/*.up.sql; do \
-		echo "Applying $$migration"; \
-		psql "$(INTEGRATION_DB_DSN)" -v ON_ERROR_STOP=1 -f "$$migration"; \
-	done
+	$(GO) run ./cmd/migrate -dir migrations up
+
+migrate-status:
+	@if [ -z "$(strip $(INTEGRATION_DB_DSN))" ]; then \
+		echo "INTEGRATION_DB_DSN is required" >&2; \
+		exit 2; \
+	fi
+	$(GO) run ./cmd/migrate -dir migrations status
 
 docker-build-api:
 	$(DOCKER) build --build-arg SERVICE=api --target api -t $(IMAGE_PREFIX)/api:$(IMAGE_TAG) .

@@ -102,7 +102,7 @@ go test -race ./...
 
 ## تشغيل مسار P2
 
-- يتطلب `cmd/api` قيمة `INTEGRATION_DB_DSN` ومخطط التكامل مطبقاً بالترتيب حتى `000011_p13_operations.up.sql`؛ يفحص `/readyz` مخطط P1–P13.
+- يتطلب `cmd/api` قيمة `INTEGRATION_DB_DSN` ومخطط التكامل مطبقاً بالترتيب حتى `000012_p15_connector_pull_leases.up.sql` على الأقل (ويوصى بتطبيق كامل السلسلة حتى `000013_p19_inbox_events_pagination_index.up.sql` عبر `make migrate-up`)؛ يفحص `/readyz` اكتمال المخطط بما يشمل أعمدة `connector_checkpoints.pull_lease_*`.
 - يتطلب `cmd/worker` كلاً من `INTEGRATION_DB_DSN` و`ENGINE_DB_DSN`. يطبق العامل مخطط محرك `accountant_engine` عند بدء التشغيل، لكنه لا يطبق هجرات قاعدة التكامل.
 - عرّف سراً لكل موصل في `CONNECTOR_<SOURCE>_HMAC_SECRET`؛ يحول اسم المصدر إلى أحرف كبيرة ويستبدل `-` بـ `_`، مثل `CONNECTOR_POS_HMAC_SECRET`.
 - يرسل الموصل `POST /v1/inbound/{connector}/events` مع `X-Webhook-Timestamp` (Unix seconds) و`X-Webhook-Signature` (قيمة HMAC-SHA256 سداسية، اختيارياً ببادئة `sha256=`). التوقيع يحسب على `timestamp + "." + raw_body` والنافذة المقبولة خمس دقائق.
@@ -118,7 +118,7 @@ go test -race ./...
 
 ## تشغيل الاعتمادية والتحكم الإداري `P4`
 
-- طبّق هجرات التكامل `000001` إلى `000011_p13_operations.up.sql` قبل تشغيل العامل أو `cmd/admin`. يتحقق `/readyz` من مخطط P13؛ تشغيل UFIS نفسه اختياري.
+- طبّق هجرات التكامل `000001` إلى `000013_p19_inbox_events_pagination_index.up.sql` (عبر `make migrate-up` أو `go run ./cmd/migrate up`) قبل تشغيل العامل أو `cmd/admin`. يتحقق `/readyz` من المخطط حتى `000012`؛ وتضيف `000013` فهارس الترقيم؛ تشغيل UFIS نفسه اختياري.
 - يتطلب `cmd/admin` المتغير `ADMIN_TOKEN_HMAC_SECRET` بطول 32 بايت على الأقل، إضافة إلى `INTEGRATION_DB_DSN` و`ENGINE_DB_DSN`. تقبل الواجهة رمز JWT موقّعاً بـ`HS256` عبر `Authorization: Bearer ...`، ويجب أن يحمل `sub`, `tenant_id`, `company_ids`, `roles`, و`exp`. الأدوار المسموحة: `READ_ONLY_AUDIT`, `REPLAY_OPERATOR`, و`CONFIG_ADMIN`؛ يمنع التحقق جمع الأدوار المتعارضة وفق فصل المهام.
 - يوفر `cmd/admin` المسارات `GET /admin/v1/events?company_id=...`, `POST /admin/v1/events/{id}/replay?company_id=...`, `POST /admin/v1/reconciliation/runs`, و`POST /admin/v1/reconciliation/items/{id}/resolve?company_id=...`. يتطلب replay سبباً، وتتطلب التسوية سبباً ومرجع إثبات. سجلات التدقيق إلزامية قبل تنفيذ العمليات، ومحمية من `UPDATE` و`DELETE` في قاعدة البيانات.
 - يضيف العامل تسليم `outbox_messages` عند ضبط `OUTBOX_HMAC_SECRET` (32 بايت على الأقل). عرّف `connected_systems.notification_url` لوجهة HTTPS الموثوقة. يرسل العامل `X-Integration-Signature: sha256=...` و`Idempotency-Key`؛ وعند غياب السر يبقى outbox محفوظاً لكن relay لا يعمل.
@@ -128,7 +128,7 @@ go test -race ./...
 
 ## تشغيل UFIS والترحيل الجزئي `P6`
 
-- طبّق الهجرات `000001` إلى `000011_p13_operations.up.sql` يدوياً قبل تشغيل العامل؛ العامل لا يطبق هجرات التكامل.
+- طبّق الهجرات `000001` إلى `000013_p19_inbox_events_pagination_index.up.sql` عبر `make migrate-up` قبل تشغيل العامل؛ العامل لا يطبق هجرات التكامل.
 - يعرض العامل مقاييس Inbox وOutbox وDLQ والمطابقة وزمن المعالجة/معدل الاستيعاب، وحالة `RetryBudget` و`CircuitBreaker`، عند تفعيل `WORKER_HEALTH_ADDR`. تقيّد نقطة `/metrics` على شبكة مراقبة موثوقة.
 - املأ `ufis_derivation_plans` وقواميس الإصدارات والقواعد والخرائط المؤرخة قبل تفعيل نوع حدث جديد. لا توجد خطة ضمنية عند غياب بيانات التخطيط.
 - اضبط `UFIS_EVENT_TYPES` بقائمة مفصولة بفواصل لأنواع الأحداث المفعّلة، مثل `commerce.sale.completed`. الأنواع غير المدرجة تستمر على مسار P2 القديم.

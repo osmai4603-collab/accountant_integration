@@ -13,9 +13,9 @@
 
 | المستوى | الخدمة | الوظيفة | المنافذ ونقاط الفحص |
 | --- | --- | --- | --- |
-| `Data Plane` | `api` | استقبال الأحداث الواردة (`/v1/inbound/...`) واستعلام الحالة | `HTTP_ADDR` (`:8080`): `/startupz`، `/readyz`، `/livez`، `/metrics` |
+| `Data Plane` | `api` | استقبال الأحداث الواردة (`/v1/inbound/...`) واستعلام الحالة | `HTTP_ADDR` (`:8080`): `/startupz`، `/readyz`، `/livez` (مقاييس HTTP/429 عبر Ingress) |
 | `Worker Plane` | `worker` | معالجة `inbox_events`، تصريف `Outbox`، جدولة `REST_PULL`، والمصالحة | `WORKER_HEALTH_ADDR` (`:8081`): `/startupz`، `/readyz`، `/livez`، `/metrics` |
-| `Control Plane` | `admin` | واجهة الإدارة (`/admin/v1/...`): الأحداث، `Replay`، الموصلات، `UFIS`، المصالحة | `HTTP_ADDR` (`:8080`): `/startupz`، `/readyz`، `/livez`، `/metrics` |
+| `Control Plane` | `admin` | واجهة الإدارة (`/admin/v1/...`): الأحداث، `Replay`، الموصلات، `UFIS`، المصالحة | `HTTP_ADDR` (`:8080`): `/startupz`، `/readyz`، `/livez` (معزولة عن Ingress العام) |
 
 > **ضبط الحافة (`Edge Rate Limiting`):** يجب وضع بوابة API / Ingress أمام النسخ المتعددة من `api` لتحديد المعدل الموزع (انظر [ingress.yaml](../../deploy/k8s/ingress.yaml)) مع ضبط `HTTP_TRUSTED_PROXY_CIDRS` بدقة لعناوين البروكسي الموثوقة فقط، وإبقاء خدمة `admin` معزولة عن الإنترنت العام.
 
@@ -40,7 +40,8 @@
 
 تُحمّل الإعدادات عبر [config.go](../../internal/config/config.go) مع فصل الأسرار (`Secret`) عن الإعدادات غير الحساسة (`ConfigMap`) كما في [configmap.yaml](../../deploy/k8s/configmap.yaml) و[secret.example.yaml](../../deploy/k8s/secret.example.yaml):
 
-- **أسرار إلزامية:** `INTEGRATION_DB_DSN`، `ENGINE_DB_DSN`، `ADMIN_TOKEN_HMAC_SECRET`، `OUTBOX_HMAC_SECRET`، `CONNECTOR_TOKEN_ENCRYPTION_KEY`.
+- **أسرار إلزامية:** `INTEGRATION_DB_DSN`، `ENGINE_DB_DSN`، `ADMIN_TOKEN_HMAC_SECRET`، `OUTBOX_HMAC_SECRET`، `CONNECTOR_TOKEN_ENCRYPTION_KEY`، إضافة إلى متغيرات أسرار الموصلات `CONNECTOR_SECRET_REF_*` عند تفعيل موصلات Webhook أو OAuth/REST Pull (تُدار في Kubernetes عبر `accountant-integration-connector-secrets`).
+- **ترحيل قاعدة البيانات:** تُطبّق هجرات التكامل (`000001`–`000013`) عبر `make migrate-up` (أو `cmd/migrate up`) الذي يتتبع الإصدارات في `schema_migrations` ويمنع التنفيذ المتوازي.
 - **إعدادات الشبكة والمهل:** `APP_ENV=production`، `SHUTDOWN_GRACE_PERIOD`، `DRAIN_DELAY`، `HTTP_READ_TIMEOUT`، `HTTP_READ_HEADER_TIMEOUT`، `HTTP_WRITE_TIMEOUT`، `HTTP_IDLE_TIMEOUT`.
 - **إعدادات الحماية والموثوقية:** `HTTP_RATE_LIMIT_RPS`، `HTTP_RATE_LIMIT_BURST`، `HTTP_TRUSTED_PROXY_CIDRS`، `OUTBOX_ALLOWED_HOSTS`، `RETRY_BUDGET_LIMIT`، `RETRY_BUDGET_WINDOW`، `CIRCUIT_BREAKER_THRESHOLD`، `CIRCUIT_BREAKER_COOLDOWN`.
 

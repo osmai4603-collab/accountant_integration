@@ -38,6 +38,9 @@ spec:
           envFrom:
             - configMapRef:
                 name: accountant-integration-config
+            - secretRef:
+                name: accountant-integration-connector-secrets
+                optional: true
           env:
             - name: INTEGRATION_DB_DSN
               valueFrom:

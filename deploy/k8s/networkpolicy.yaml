@@ -1,0 +1,76 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: accountant-integration-default-deny-ingress
+  namespace: accountant-integration
+  labels:
+    app.kubernetes.io/part-of: accountant-integration
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: accountant-integration-api-ingress
+  namespace: accountant-integration
+  labels:
+    app.kubernetes.io/name: accountant-integration-api
+    app.kubernetes.io/part-of: accountant-integration
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: accountant-integration-api
+  policyTypes:
+    - Ingress
+  ingress:
+    - ports:
+        - protocol: TCP
+          port: 8080
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: accountant-integration-worker-ingress
+  namespace: accountant-integration
+  labels:
+    app.kubernetes.io/name: accountant-integration-worker
+    app.kubernetes.io/part-of: accountant-integration
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: accountant-integration-worker
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+      ports:
+        - protocol: TCP
+          port: 8081
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: accountant-integration-admin-ingress
+  namespace: accountant-integration
+  labels:
+    app.kubernetes.io/name: accountant-integration-admin
+    app.kubernetes.io/part-of: accountant-integration
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: accountant-integration-admin
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              app.kubernetes.io/role: ops-control-plane
+      ports:
+        - protocol: TCP
+          port: 8080

@@ -10,6 +10,7 @@ Standard Kubernetes manifests for running `accountant-integration` across its th
 
 - Non-sensitive settings live in [configmap.yaml](configmap.yaml).
 - Sensitive credentials live in [secret.example.yaml](secret.example.yaml) as **placeholders only**. Provision real `Secret` objects via External Secrets Operator, Sealed Secrets, or `kubectl create secret` before deploying.
+- Connector signing and OAuth secrets (`secret_ref` values registered via Admin API) are resolved by `EnvSecretRefResolver` from environment variables named `CONNECTOR_SECRET_REF_<NORMALIZED_REF>` (uppercase, with `.`, `:`, `/`, `-` replaced by `_`; e.g., `vault/pos` -> `CONNECTOR_SECRET_REF_VAULT_POS`). Both `api` and `worker` mount `accountant-integration-connector-secrets` (`optional: true`) via `envFrom`. When using External Secrets Operator, sync your secret manager entries into `accountant-integration-connector-secrets`.
 - All pods enforce `runAsNonRoot: true`, `runAsUser: 65532`, `runAsGroup: 65532`, `allowPrivilegeEscalation: false`, `readOnlyRootFilesystem: true`, and `capabilities.drop: ["ALL"]` matching the `restricted` Pod Security Standard in [namespace.yaml](namespace.yaml).
 
 ## Distributed Rate Limiting at Ingress / API Gateway

@@ -34,6 +34,11 @@ services:
       HTTP_RATE_LIMIT_BURST: ${HTTP_RATE_LIMIT_BURST:-40}
       HTTP_TRUSTED_PROXY_CIDRS: ${HTTP_TRUSTED_PROXY_CIDRS:-10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}
       INTEGRATION_DB_DSN: ${INTEGRATION_DB_DSN:-postgres://integration_user:REPLACE_WITH_DB_PASSWORD@postgres.internal:5432/accountant_integration?sslmode=require}
+      # Connector webhook signing secrets (e.g., secret_ref "vault/pos" -> CONNECTOR_SECRET_REF_VAULT_POS).
+      # Pass via host environment, .env, or an optional .env.connectors file.
+    env_file:
+      - path: .env.connectors
+        required: false
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/readyz >/dev/null || exit 1"]
       interval: 10s
@@ -87,6 +92,10 @@ services:
       ENGINE_DB_DSN: ${ENGINE_DB_DSN:-postgres://engine_user:REPLACE_WITH_ENGINE_DB_PASSWORD@postgres.internal:5432/accountant_engine?sslmode=require}
       OUTBOX_HMAC_SECRET: ${OUTBOX_HMAC_SECRET:-REPLACE_WITH_OUTBOX_HMAC_SECRET}
       CONNECTOR_TOKEN_ENCRYPTION_KEY: ${CONNECTOR_TOKEN_ENCRYPTION_KEY:-REPLACE_WITH_BASE64_32_BYTE_KEY}
+    # Connector pull/OAuth secrets resolved via CONNECTOR_SECRET_REF_<REF>.
+    env_file:
+      - path: .env.connectors
+        required: false
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8081/readyz >/dev/null || exit 1"]
       interval: 10s

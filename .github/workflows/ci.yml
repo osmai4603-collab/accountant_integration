@@ -67,16 +67,12 @@ jobs:
           npx -y @apidevtools/swagger-cli validate docs/api/openapi-admin.yaml
           npx -y @apidevtools/swagger-cli validate docs/api/openapi-inbound.yaml
 
-      - name: Install PostgreSQL client
-        run: sudo apt-get update && sudo apt-get install -y postgresql-client
-
-      - name: Apply integration migrations
+      - name: Apply integration migrations (idempotent)
         run: |
-          set -euo pipefail
-          for migration in migrations/*.up.sql; do
-            echo "Applying ${migration}"
-            psql -v ON_ERROR_STOP=1 -f "${migration}"
-          done
+          go run ./cmd/migrate -dir migrations up
+          second_run="$(go run ./cmd/migrate -dir migrations up)"
+          echo "${second_run}"
+          echo "${second_run}" | grep -q "0 applied"
 
       - name: Run static analysis
         run: go vet ./...
@@ -84,8 +80,12 @@ jobs:
       - name: Build
         run: go build ./...
 
-      - name: Run race-enabled tests
-        run: go test -race -count=1 ./...
+      - name: Run race-enabled tests with coverage
+        run: |
+          go test -race -count=1 -coverprofile=coverage.out ./...
+          total="$(go tool cover -func=coverage.out | awk '/^total:/ {gsub(/%/, "", $3); print $3}')"
+          echo "Total statement coverage: ${total}%"
+          awk -v cov="${total}" 'BEGIN { if (cov + 0 < 40.0) { printf "Coverage %.1f%% is below 40.0%% minimum\n", cov; exit 1 } }'
 
       - name: Run live PostgreSQL integration and E2E suites
         run: go test -race -count=1 ./tests/integration ./tests/e2e ./internal/persistence/postgres
