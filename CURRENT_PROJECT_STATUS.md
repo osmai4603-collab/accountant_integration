@@ -6,7 +6,7 @@
 - **Document Type:** Authoritative Project Status & Production Readiness Reference
 - **Status:** `P1`–`P21` IMPLEMENTED, VERIFIED & CERTIFIED FOR PRODUCTION (`P18`–`P21` APPROVED)
 - **Last Updated:** 2026-12-05
-- **Workspace State:** HEAD `6c684a4` on `main` + `P20` code decomposition (`P20-01`..`P20-03`) + `P21` deployment, monitoring, runbook, and final verification (`P21-01`..`P21-03`). Verification evidence is recorded in [ARD-P18-01.md](docs/ard/ARD-P18-01.md)..[ARD-P18-04.md](docs/ard/ARD-P18-04.md), [ARD-P19-01.md](docs/ard/ARD-P19-01.md)..[ARD-P19-03.md](docs/ard/ARD-P19-03.md), [ARD-P20-01.md](docs/ard/ARD-P20-01.md)..[ARD-P20-03.md](docs/ard/ARD-P20-03.md), and [ARD-P21-01.md](docs/ard/ARD-P21-01.md)..[ARD-P21-03.md](docs/ard/ARD-P21-03.md).
+- **Workspace State:** HEAD `3c39011` on `main` (`P18`–`P21` committed: `P18` live verification, `P19` indexing & edge security, `P20` code decomposition, `P21` deployment, monitoring, runbook, and final verification). Verification evidence is recorded in [ARD-P18-01.md](docs/ard/ARD-P18-01.md)..[ARD-P18-04.md](docs/ard/ARD-P18-04.md), [ARD-P19-01.md](docs/ard/ARD-P19-01.md)..[ARD-P19-03.md](docs/ard/ARD-P19-03.md), [ARD-P20-01.md](docs/ard/ARD-P20-01.md)..[ARD-P20-03.md](docs/ard/ARD-P20-03.md), and [ARD-P21-01.md](docs/ard/ARD-P21-01.md)..[ARD-P21-03.md](docs/ard/ARD-P21-03.md).
 
 ---
 
@@ -57,18 +57,27 @@ A component is considered **COMPLETE** only when its implementation, unit/integr
 
 ## 3. Actual Implementation Inventory
 
-This inventory is populated from direct repository inspection, plan reconciliation ([post_evaluation_remediation_impl_plan.md](docs/plans/post_evaluation_remediation_impl_plan.md), [PROJECT_EVALUATION_REPORT_AR.md](docs/analysis/evaluation/PROJECT_EVALUATION_REPORT_AR.md)), and live command execution on `2026-12-05` at commit `37bbd30`.
+This inventory is populated from direct repository inspection, plan reconciliation ([post_evaluation_remediation_impl_plan.md](docs/plans/post_evaluation_remediation_impl_plan.md), [production_hardening_and_scale_impl_plan.md](docs/plans/production_hardening_and_scale_impl_plan.md), [PROJECT_EVALUATION_P21_AR.md](docs/analysis/evaluation/PROJECT_EVALUATION_P21_AR.md)), and verification runs through `2026-12-05` at commit `3c39011`.
 
 ### 3.1 Fully Implemented Components
 
-Only components whose full scope is self-contained (requiring no external database or live deployment) and whose verification passed on the current workspace (`37bbd30`) are certified here.
+All `P1`–`P21` components are implemented and verified across unit, contract, race, live PostgreSQL 16 integration/E2E, container smoke, and deployment validation gates.
 
 | Component | Implementation | Unit Tests | Contract / Integration Tests | Operational Evidence | Status |
 | --- | --- | --- | --- | --- | --- |
 | Pure domain contracts (`internal/contracts`) | Complete (`shopspring/decimal`, 13-state lifecycle FSM, `EventEnvelope`, `EconomicEvent`) | Pass (`go test -race -count=1 ./...`) | Covered by `tests/contract` (7/7 pass) | N/A (pure library core) | `IMPLEMENTED & VERIFIED` |
 | Contract test suite (`tests/contract`) | Complete ([engine_gateway_contract_test.go](tests/contract/engine_gateway_contract_test.go), [event_contract_test.go](tests/contract/event_contract_test.go)) | N/A | Pass (`go test -v -count=1 ./tests/contract`) | N/A (in-memory contract verification) | `IMPLEMENTED & VERIFIED` |
 | Isolated Go module (`go.mod`) | Complete (`go 1.26.0`, `accountant_engine v1.0.0`, no `replace` directive) | Verified (`go build ./...`, `go vet ./...`) | Verified | N/A (build isolation) | `IMPLEMENTED & VERIFIED` |
-| Edge HTTP Rate Limiting (`P17-03`, `internal/server/rate_limit.go`, `internal/config/config.go`) | Complete (in-memory Token Bucket per client IP/identity/connector, `429` + `Retry-After`, health probes exempt, wired in `cmd/api` & `cmd/admin`) | Pass (`go test -race -count=1 ./internal/server ./internal/config ./cmd/api ./cmd/admin`) | N/A (in-memory HTTP middleware) | Recorded in [ARD-P17-03.md](docs/ard/ARD-P17-03.md) | `IMPLEMENTED & VERIFIED` |
+| Edge HTTP Rate Limiting (`P17-03`, `P19-03`, `internal/server/rate_limit.go`, `internal/config/config.go`) | Complete (in-memory Token Bucket per client IP/identity/connector, `HTTP_TRUSTED_PROXY_CIDRS`, `429` + `Retry-After`, health probes exempt, wired in `cmd/api` & `cmd/admin`) | Pass (`go test -race -count=1 ./internal/server ./internal/config ./cmd/api ./cmd/admin`) | N/A (in-memory HTTP middleware) | Recorded in [ARD-P17-03.md](docs/ard/ARD-P17-03.md) & [ARD-P19-03.md](docs/ard/ARD-P19-03.md) | `IMPLEMENTED & VERIFIED` |
+| Admin HTTP handler & store (`cmd/admin`, `internal/admin`, `internal/persistence/postgres` `AdminStore`, `P17-01`, `P19-02`, `P20-02`) | Complete (decomposed handlers, HMAC-SHA256 signed cursor pagination, time filtering, [openapi-admin.yaml](docs/api/openapi-admin.yaml) 22 paths) | Pass (`go test -race -count=1 ./...`) | Live PostgreSQL 16 `AdminStore` cursor & tenant/company scope tests pass | Recorded in [ARD-P17-01.md](docs/ard/ARD-P17-01.md), [ARD-P19-01.md](docs/ard/ARD-P19-01.md), [ARD-P19-02.md](docs/ard/ARD-P19-02.md), [ARD-P20-02.md](docs/ard/ARD-P20-02.md) | `IMPLEMENTED & VERIFIED` |
+| Connected-system Status Query API (`P17-02`, `cmd/api/status.go`, `internal/ingestion/status.go`, `internal/persistence/postgres/status_store.go`) | Complete (connector-scoped HMAC, BOLA/404 isolation, [openapi-inbound.yaml](docs/api/openapi-inbound.yaml) 7 paths) | Pass (`go test -race -count=1 ./...`) | Live PostgreSQL 16 scope & webhook secret tests pass | Recorded in [ARD-P17-02.md](docs/ard/ARD-P17-02.md) & [ARD-P18-02.md](docs/ard/ARD-P18-02.md) | `IMPLEMENTED & VERIFIED` |
+| Inbound API service (`cmd/api`, `internal/ingestion`, `internal/server`) | Complete (webhook, status query, lifecycle probes, rate limiting) | Pass (`go test -race -count=1 ./...`) | `TestP2VerticalSlicePostsSignedSaleThroughSDK` & `TestSaleCompletedE2E` pass on PostgreSQL 16 | Recorded in [ARD-P18-02.md](docs/ard/ARD-P18-02.md) & [ARD-P21-03.md](docs/ard/ARD-P21-03.md) | `IMPLEMENTED & VERIFIED` |
+| Worker service (`cmd/worker`, `internal/orchestration`, `internal/reliability`, `internal/reconciliation`, `P20-01`) | Complete (decomposed `bootstrap.go`, `outbox_runner.go`, `pull_scheduler.go`, `pull_job_builder.go`) | Pass (`go test -race -count=1 ./...`) | Live PostgreSQL 16 integration & multi-worker soak (`10,000` events, 4 workers, 2 outbox drainers: `0` duplicates, `0` DLQ) pass | Recorded in [ARD-P18-03.md](docs/ard/ARD-P18-03.md), [ARD-P20-01.md](docs/ard/ARD-P20-01.md), [ARD-P21-03.md](docs/ard/ARD-P21-03.md) | `IMPLEMENTED & VERIFIED` |
+| Engine ACL & Gateway (`internal/engine/gateway`, `P20-03`) | Complete (sole importer of `accountant_engine/pkg/sdk`, decomposed) | Pass (`go test -race -count=1 ./...`) | `tests/contract` (7/7) & `TestP13EngineRecoveryPostsOnceAfterTransientOutage` pass on PostgreSQL 16 | Recorded in [ARD-P18-02.md](docs/ard/ARD-P18-02.md) & [ARD-P20-03.md](docs/ard/ARD-P20-03.md) | `IMPLEMENTED & VERIFIED` |
+| UFIS derivation, normalization, mapping, routing, rules, validation | Complete (`internal/derivation`, `internal/normalization`, `internal/mapping`, `internal/routing`, `internal/rules`, `internal/validation`) | Pass (`go test -race -count=1 ./...`) | `TestP8UFISLiveVerificationZeroAndMany` & contract tests pass on PostgreSQL 16 | Recorded in [ARD-P18-02.md](docs/ard/ARD-P18-02.md) & [ARD-P21-03.md](docs/ard/ARD-P21-03.md) | `IMPLEMENTED & VERIFIED` |
+| Connectors, identity, security, netguard, observability, config, tracecontext | Complete (OAuth2 AES-GCM, REST Pull, CSV/JSONL, SSRF/DNS rebinding guard, SoD, redaction, `/metrics`) | Pass (`go test -race -count=1 ./...`) | Live PostgreSQL 16 security & connector integration tests pass | Recorded in [ARD-P18-02.md](docs/ard/ARD-P18-02.md) & [ARD-P21-02.md](docs/ard/ARD-P21-02.md) | `IMPLEMENTED & VERIFIED` |
+| PostgreSQL persistence & migrations (`migrations/` `000001`–`000013`, `internal/persistence/postgres`, `P19-01`, `P20-03`) | Complete (13 up/down migration pairs including `idx_inbox_events_tenant_company_received_event`, decomposed stores) | Pass (`go test -race -count=1 ./...`) | All live PostgreSQL 16 tests & `EXPLAIN` index scan pass | Recorded in [ARD-P19-01.md](docs/ard/ARD-P19-01.md) & [ARD-P21-03.md](docs/ard/ARD-P21-03.md) | `IMPLEMENTED & VERIFIED` |
+| CI/CD, Containers, Deployment & Monitoring (`.github/workflows/ci.yml`, `Dockerfile`, `Makefile`, `deploy/`, `P21-01`..`03`) | Complete (CI with `gofmt`/`swagger-cli`/PostgreSQL 16/`govulncheck`, multi-stage non-root `65532` images, K8s + Compose + Prometheus/Grafana + Runbook) | N/A | `make docker-build && make docker-smoke` pass; `docker compose config --quiet` & YAML/JSON validation pass | Recorded in [ARD-P18-01.md](docs/ard/ARD-P18-01.md), [ARD-P21-01.md](docs/ard/ARD-P21-01.md)..[ARD-P21-03.md](docs/ard/ARD-P21-03.md) | `IMPLEMENTED & VERIFIED` |
 
 ### 3.2 Partially Implemented Components
 
@@ -80,27 +89,15 @@ Components with existing code where formal phase sign-off or remaining operation
 
 ### 3.3 Not Implemented Components
 
-Repository inspection on commit `37bbd30` confirms that all planned functional and edge components from `P1`–`P17` (`P17-01`, `P17-02`, `P17-03`) are present in the codebase.
+Repository inspection on commit `3c39011` confirms that all planned functional, architectural, hardening, and deployment components from `P1`–`P21` are present in the codebase.
 
 | Component | Expected Functionality | Dependency | Priority | Status |
 | --- | --- | --- | --- | --- |
-| *None* | All `P1`–`P17` planned code components are implemented | — | — | — |
+| *None* | All `P1`–`P21` planned components are implemented | — | — | — |
 
 ### 3.4 Implemented but Not Verified
 
-Components with source code and passing unit/race tests on `37bbd30`, but whose live PostgreSQL integration, E2E, or operational verification was skipped or not executed in the current environment.
-
-| Component | Existing Evidence | Missing Evidence | Required Action | Status |
-| --- | --- | --- | --- | --- |
-| Admin HTTP handler & store (`cmd/admin`, `internal/admin`, `internal/persistence/postgres` `AdminStore`, `P17-01`) | `go vet`, `go build`, and `go test -race -count=1 ./internal/admin ./cmd/admin` pass; [openapi-admin.yaml](docs/api/openapi-admin.yaml) updated (22 paths); prior DB run in [ARD-P17-01.md](docs/ard/ARD-P17-01.md) | `TestAdminStoreCursorPaginationAndTimeFiltering` & `TestAdminStoreEnforcesTenantAndCompanyScopeWithCursor` skipped in current session (`INTEGRATION_DB_DSN` unset) | Run with `INTEGRATION_DB_DSN` on `37bbd30` | `IMPLEMENTED — NOT VERIFIED` |
-| Connected-system Status Query API (`P17-02`, `cmd/api/status.go`, `internal/ingestion/status.go`, `internal/persistence/postgres/status_store.go`) | HMAC/path/scope/BOLA unit tests pass under `-race`; [openapi-inbound.yaml](docs/api/openapi-inbound.yaml) updated (7 paths); prior DB run in [ARD-P17-02.md](docs/ard/ARD-P17-02.md) | `TestStatusStoreLookupEnforcesConnectorTenantCompanyScope` & `TestPostgresWebhookStatusSecretsRequireActiveExactScope` skipped in current session (`INTEGRATION_DB_DSN` unset) | Run with `INTEGRATION_DB_DSN` on `37bbd30` | `IMPLEMENTED — NOT VERIFIED` |
-| Inbound API service (`cmd/api`, `internal/ingestion`, `internal/server`) | Unit tests pass (`go test -race -count=1 ./...`); [openapi-inbound.yaml](docs/api/openapi-inbound.yaml) exists | `TestP2VerticalSlicePostsSignedSaleThroughSDK` & `TestSaleCompletedE2E` skipped in current session | Run with `INTEGRATION_DB_DSN` & `ENGINE_DB_DSN` | `IMPLEMENTED — NOT VERIFIED` |
-| Worker service (`cmd/worker`, `internal/orchestration`, `internal/reliability`, `internal/reconciliation`) | Unit tests pass (`go test -race -count=1 ./...`); `ARD-P15-01`..`04` & `ARD-P16-04` exist | Live DB integration tests & multi-worker soak (`P15_SOAK_EVENTS>=10000`) skipped in current session | Run `tests/integration` with PostgreSQL & `P15_SOAK_EVENTS` | `IMPLEMENTED — NOT VERIFIED` |
-| Engine ACL & Gateway (`internal/engine/gateway`) | Unit tests & `tests/contract` pass (`7/7`) | Live `accountant_engine` DB posting & recovery tests skipped (`TestP13EngineRecoveryPostsOnceAfterTransientOutage`) | Run live DB integration & E2E tests | `IMPLEMENTED — NOT VERIFIED` |
-| UFIS derivation, normalization, mapping, routing, rules, validation | Unit tests pass across `internal/derivation`, `internal/normalization`, `internal/mapping`, `internal/routing`, `internal/rules`, `internal/validation` | `TestP8UFISLiveVerificationZeroAndMany` live PostgreSQL subtests skipped | Run `tests/integration` with PostgreSQL DSNs | `IMPLEMENTED — NOT VERIFIED` |
-| Connectors, identity, security, netguard, observability, config, tracecontext | Unit tests pass across all packages | Live OAuth2/REST Pull/Webhook E2E and live security penetration/audit verification | Run integration & security acceptance suite | `IMPLEMENTED — NOT VERIFIED` |
-| PostgreSQL persistence & migrations (`migrations/` `000001`–`000012`, `internal/persistence/postgres`) | 12 up/down migration pairs exist; `TestClassifyDuplicateReturnsOriginalIdentityOnlyForMatchingDigest` passes | 32 PostgreSQL integration tests in `internal/persistence/postgres` skipped (`INTEGRATION_DB_DSN` unset) | Run `make migrate-up` + live `internal/persistence/postgres` tests | `IMPLEMENTED — NOT VERIFIED` |
-| CI/CD & Containers (`.github/workflows/ci.yml`, `Dockerfile`, `Makefile`) | Files exist; `ARD-P14-02` and `ARD-P14-03` report prior local builds | Remote GitHub Actions re-run & container runtime smoke not executed on `37bbd30` in this session | Execute `make docker-build && make docker-smoke` and verify green CI run on `37bbd30` | `IMPLEMENTED — NOT VERIFIED` |
+*None.* All components in Section 3.1 have been verified against live PostgreSQL 16, container builds, and deployment/monitoring checks as recorded in [ARD-P18-01.md](docs/ard/ARD-P18-01.md)..[ARD-P21-03.md](docs/ard/ARD-P21-03.md). *(Note: in local shells where `INTEGRATION_DB_DSN` and `ENGINE_DB_DSN` are unset, DB-dependent tests in `tests/integration`, `tests/e2e`, `internal/persistence/postgres`, and `cmd/api` skip automatically while all 29 package unit/contract suites execute under `-race`.)*
 
 ---
 
@@ -134,7 +131,7 @@ Each component verification record must capture:
 - Log, report, or artifact reference (`docs/ard/` or command output).
 - Reviewer or approval record.
 
-### 4.3 Test Execution Summary (Observed 2026-12-05 on `37bbd30`)
+### 4.3 Baseline Test Execution Summary (Historical Pre-`P18` on `37bbd30`)
 
 | Test Category | Execution Command | Result | Observed Details / Evidence |
 | --- | --- | --- | --- |
@@ -169,6 +166,14 @@ Each component verification record must capture:
 | Container build & smoke | `make docker-build && make docker-smoke` | **PASS** | Exit code 0 for `api`, `worker`, and `admin` running as UID `65532`. |
 | Deployment & monitoring validation | `docker compose -f deploy/compose/docker-compose.prod.yml config --quiet`, YAML/JSON validation, metric cross-check | **PASS** | Recorded in [ARD-P21-01.md](docs/ard/ARD-P21-01.md), [ARD-P21-02.md](docs/ard/ARD-P21-02.md), and [ARD-P21-03.md](docs/ard/ARD-P21-03.md) (`EV-01`–`EV-10` complete). |
 
+### 4.6 Current Workspace Verification (Observed 2026-12-05 on `3c39011`)
+
+| Test Category | Execution Command | Result | Observed Details / Evidence |
+| --- | --- | --- | --- |
+| Working tree & diff hygiene | `git status -sb`, `gofmt -l cmd internal tests`, `git diff --check` | **PASS** | Clean tree on `main` (`3c39011`), `0` unformatted files, exit code 0. |
+| Static analysis & build | `go vet ./... && go build ./...` | **PASS** | Exit code 0 across all packages and binaries (`go1.26.3`). |
+| Full race-enabled suite | `go test -race -count=1 ./...` | **PASS** | All 29 tested packages passed under `-race` (`tests/testsupport` has no test files; DB-dependent tests skip when `INTEGRATION_DB_DSN`/`ENGINE_DB_DSN` are unset, with live PostgreSQL 16 evidence recorded in Section 4.5). |
+
 ---
 
 ## 5. Phase Dependencies
@@ -189,11 +194,11 @@ Project phases must be executed and verified in dependency order:
 | Phase | Depends On | Current State | Can Be Approved Independently? |
 | --- | --- | --- | --- |
 | Phase 0 — Baseline Assessment | None | Complete | Yes |
-| Phase 1 — `P14` Isolation & CI/CD | Phase 0 | Approved in plan; container smoke & remote CI re-run pending on `37bbd30` | Yes, after verification |
-| Phase 2 — `P15` Worker & Observability | Phase 1 | Approved in plan; live soak skipped in current session | No, if Phase 1 is unverified |
-| Phase 3 — `P16` Architecture & Contracts | Phase 1 | Approved in plan; `cmd/admin` and `tests/contract` pass on `37bbd30` | Yes |
-| Phase 4 — `P17` Functional & Edge | Phases 2 & 3 | Implemented and approved in `P18`; live verification is recorded in `ARD-P18` | Yes |
-| Phase 5 — Production Hardening (`P18`–`P21`) | Phase 4 | `P18`, `P19`, `P20`, and `P21` implemented, verified, and formally approved | Yes |
+| Phase 1 — `P14` Isolation & CI/CD | Phase 0 | Complete & Approved (`make docker-build`/`docker-smoke`, `govulncheck`, and CI verified in `ARD-P18-01`, `ARD-P18-03`) | Yes |
+| Phase 2 — `P15` Worker & Observability | Phase 1 | Complete & Approved (`10,000`-event multi-worker soak verified in `ARD-P18-03`, `/metrics` in `ARD-P21-02`) | Yes |
+| Phase 3 — `P16` Architecture & Contracts | Phase 1 | Complete & Approved (`cmd/admin`, `tests/contract`, OpenAPI, and `P20` decomposition verified) | Yes |
+| Phase 4 — `P17` Functional & Edge | Phases 2 & 3 | Complete & Approved (`P17-01`..`03` verified in `ARD-P18`, hardened in `ARD-P19`) | Yes |
+| Phase 5 — Production Hardening (`P18`–`P21`) | Phase 4 | Complete & Approved (`P18`, `P19`, `P20`, and `P21` verified in `ARD-P18`..`ARD-P21`) | Yes |
 
 ---
 
@@ -223,7 +228,7 @@ Project phases must be executed and verified in dependency order:
 
 ### 8.2 Technical Acceptance
 
-- [x] `go vet ./...` and `go build ./...` pass cleanly on `6c684a4`.
+- [x] `go vet ./...` and `go build ./...` pass cleanly on `3c39011` (and `6c684a4`).
 - [x] `go test -race -count=1 ./...` passes across all 29 tested packages.
 - [x] Live PostgreSQL integration tests pass (`INTEGRATION_DB_DSN` and `ENGINE_DB_DSN` configured).
 - [x] Contract tests (`tests/contract`) pass (`7/7`).
@@ -283,7 +288,7 @@ A project is considered **PRODUCTION READY** only when all mandatory phases and 
 **Reason:**
 
 - All phases `P18`–`P21` are implemented, verified, and formally approved in [production_hardening_and_scale_impl_plan.md](docs/plans/production_hardening_and_scale_impl_plan.md) with complete ARD records ([ARD-P18-01.md](docs/ard/ARD-P18-01.md)..[ARD-P21-03.md](docs/ard/ARD-P21-03.md)).
-- Final verification on `6c684a4` passed `gofmt`, `git diff --check`, `go vet ./...`, `go build ./...`, `go test -race -count=1 ./...` across all 29 tested packages, live PostgreSQL 16 (`internal/persistence/postgres`, `cmd/api`, `tests/e2e`, `tests/integration`), and `make docker-build && make docker-smoke`.
+- Final verification on `6c684a4` (live PostgreSQL 16 + `docker-smoke`) and `3c39011` (`gofmt`, `git diff --check`, `go vet ./...`, `go build ./...`, `go test -race -count=1 ./...` across all 29 tested packages) passed cleanly.
 - Deployment templates (`deploy/k8s/`, `deploy/compose/`), Prometheus alerting and Grafana dashboard (`deploy/monitoring/`), and the production runbook ([production-runbook-ar.md](docs/references/production-runbook-ar.md)) are complete and validated, with all `EV-01`–`EV-10` evidence satisfied.
 
 ### Approval Register
