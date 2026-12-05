@@ -26,9 +26,9 @@ type stubEventStore struct {
 	listCalls int
 }
 
-func (s *stubEventStore) ListEvents(context.Context, string, uuid.UUID, string, int) ([]admin.EventSummary, error) {
+func (s *stubEventStore) ListEvents(context.Context, admin.EventQuery) (admin.EventPage, error) {
 	s.listCalls++
-	return []admin.EventSummary{s.event}, nil
+	return admin.EventPage{Events: []admin.EventSummary{s.event}}, nil
 }
 
 func (s *stubEventStore) GetEvent(context.Context, string, uuid.UUID, string) (admin.EventSummary, error) {

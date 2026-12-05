@@ -17,9 +17,10 @@
   3. إضافة اختبارات تكامل ووحدة تغطي الترقيم المتعدد الصفحات والتصفية الزمنية ومنع BOLA.
 - **الاعتماديات:** `P15` و`P16` (اكتمال جميع مهامهما واعتماد المرحلتين).
 - **معايير القبول:**
-  - [ ] دعم `cursor` و`from`/`to` في `GET /admin/v1/events` مع الحفاظ على التوافق مع الاستدعاءات دون `cursor`.
-  - [ ] عدم تسرب أي بيانات لشركة خارج نطاق `company_id` المصرح به.
-  - [ ] نجاح اختبارات `internal/admin` و`internal/persistence/postgres`.
+  - [x] دعم `cursor` و`from`/`to` في `GET /admin/v1/events` مع الحفاظ على التوافق مع الاستدعاءات دون `cursor`.
+  - [x] عدم تسرب أي بيانات لشركة خارج نطاق `company_id` المصرح به.
+  - [x] نجاح اختبارات `internal/admin` و`internal/persistence/postgres`.
+- **ملاحظة التنفيذ:** أُضيفت `EventQuery`/`EventPage` إلى [handler.go](../../internal/admin/handler.go) مع مؤشر شفاف (`base64url` لـ `received_at,event_id`) ونطاق زمني `from` شامل و`to` حصري وحد `limit` آمن، وأُعيد `next_cursor` اختيارياً دون كسر حقل `events`. نُفّذت مفاتيح الاستعلام (keyset) في [admin_store.go](../../internal/persistence/postgres/admin_store.go) بجلب `limit+1` صفاً لمعرفة وجود صفحة تالية. حُدّثت [openapi-admin.yaml](../api/openapi-admin.yaml) بالمعاملات والاستجابة الجديدة. الأدلة في [ARD-P17-01.md](../ard/ARD-P17-01.md).
 - **ملاحظة التوازي:** يمكن تنفيذها بالتوازي مع `P17-02`؛ لا تداخل مباشر في الملفات.
 
 ---
@@ -35,10 +36,11 @@
   3. إضافة اختبارات أمنية وتكاملية في `cmd/api` تثبت منع وصول موصل إلى أحداث موصل آخر.
 - **الاعتماديات:** `P15` و`P16` (اكتمال جميع مهامهما واعتماد المرحلتين).
 - **معايير القبول:**
-  - [ ] توفر `GET /v1/inbound/{connector}/events/{event_id}` بتحقق HMAC صارم.
-  - [ ] عزل كامل لبيانات كل موصل/شركة (إرجاع `404` أو `403` عند محاولة قراءة حدث لموصل آخر).
-  - [ ] نجاح `go test -race ./cmd/api ./internal/ingestion`.
+  - [x] توفر `GET /v1/inbound/{connector}/events/{event_id}` بتحقق HMAC صارم.
+  - [x] عزل كامل لبيانات كل موصل/شركة (إرجاع `404` عند محاولة قراءة حدث لموصل آخر/نطاق آخر).
+  - [x] نجاح `go test -race ./cmd/api ./internal/ingestion`.
 - **ملاحظة التوازي:** يمكن تنفيذها بالتوازي مع `P17-01`؛ تسبق `P17-03` لتجنب تعارض تعديل `cmd/api/main.go`.
+- **ملاحظة تنفيذ (2026-12-05):** أُضيفت نقطة `GET /v1/inbound/{connector}/events/{event_id}` في `cmd/api` مع تحقق HMAC ثابت الزمن مرتبط بالمسار والموصل ومعرّفات النطاق (`tenant_id`,`company_id`) والمهلة الزمنية، ودعم تدوير السر. يتطلب حل السر ربطاً نشطاً مطابقاً تماماً ومفتاحاً مربوطاً عبر `secret_ref` لذلك الموصل؛ لا يُقبل مفتاح البيئة العام عند غياب هذا الربط. تُخفى النطاقات غير المرتبطة بـ`404`. أُضيف منفذ قراءة محدود النطاق في `internal/ingestion` وتطبيق PostgreSQL في `internal/persistence/postgres/status_store.go`. لا يُعاد `posted_entry_id` إلا عندما تكون الحالة `POSTED` فعلياً. الأدلة في [ARD-P17-02.md](../ard/ARD-P17-02.md).
 
 ---
 
@@ -52,8 +54,9 @@
   2. إضافة إعدادات الاختيارية في `internal/config/config.go` (مثل `HTTP_RATE_LIMIT_RPS` و`HTTP_RATE_LIMIT_BURST`).
   3. ربط الـ middleware في `cmd/api/main.go` و`cmd/admin/main.go`.
   4. كتابة اختبارات وحدة وتكامل للتحقق من إرجاع `429` عند تجاوز الحد، وعمل `/livez` و`/readyz` دون تقييد.
+- **ملاحظة تنفيذ (2026-12-05):** أُضيفت طبقة `Token Bucket` في `internal/server/rate_limit.go` بمفاتيح IP/هوية/موصل، وتنظيف دوري، واستثناء نقاط الصحة، وربطها بخادمي API وAdmin عبر الإعدادات الافتراضية القابلة للضبط. دليل التنفيذ في [ARD-P17-03.md](../ard/ARD-P17-03.md).
 - **الاعتماديات:** `P15` و`P16` (ويُنفذ بعد `P17-01` و`P17-02` لتفادي تعارض تعديل `cmd/api/main.go`).
 - **معايير القبول:**
-  - [ ] إرجاع `429 Too Many Requests` مع `Retry-After` عند تجاوز الحد المهيأ.
-  - [ ] بقاء نقاط الصحة `/livez`، `/readyz`، `/startupz` مستثناة من التقييد.
-  - [ ] نجاح `go test -race ./internal/server ./cmd/api ./cmd/admin`.
+  - [x] إرجاع `429 Too Many Requests` مع `Retry-After` عند تجاوز الحد المهيأ.
+  - [x] بقاء نقاط الصحة `/livez`، `/readyz`، `/startupz` مستثناة من التقييد.
+  - [x] نجاح `go test -race ./internal/server ./cmd/api ./cmd/admin`.

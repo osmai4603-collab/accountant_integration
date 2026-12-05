@@ -106,15 +106,25 @@ paths:
         Returns event summaries for a specific company, ordered descending by
         received timestamp and ID. Allowed for `READ_ONLY_AUDIT`, `REPLAY_OPERATOR`,
         and `CONFIG_ADMIN`. The company must be within the token's `company_ids`.
+
+        Pages are keyset-based: when more rows match, the response includes an
+        opaque `next_cursor` that the caller passes unchanged as the `cursor`
+        query parameter to fetch the following page. Cursors are bound to the
+        ordering boundary only; tenant and company authorization is always
+        re-derived from the bearer token, so a cursor cannot widen the scope.
+        Callers that omit `cursor` keep the historical first-page behaviour.
       security:
         - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/CompanyIDQuery'
         - $ref: '#/components/parameters/EventStatusFilter'
         - $ref: '#/components/parameters/EventLimit'
+        - $ref: '#/components/parameters/EventFrom'
+        - $ref: '#/components/parameters/EventTo'
+        - $ref: '#/components/parameters/EventCursor'
       responses:
         '200':
-          description: List of matching events.
+          description: List of matching events, optionally with a next-page cursor.
           content:
             application/json:
               schema:
@@ -126,9 +136,14 @@ paths:
                     status: POSTED
                     correlation_id: 1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d
                     received_at: 2026-12-05T08:15:12Z
+                next_cursor: eyJ2IjoxLCJyZWNlaXZlZF9hdCI6IjIwMjYtMTItMDVUMDg6MTU6MTJaIiwiZXZlbnRfaWQiOiI5YjJmNGM2ZC0xZTNhLTRiNWMtOGQ3ZS02ZjVhNGIzYzJkMWUifQ
         '400':
           description: |
-            `company_id` is missing or not a valid UUID (`COMPANY_SCOPE_REQUIRED`).
+            Invalid request. `company_id` is missing or not a valid UUID
+            (`COMPANY_SCOPE_REQUIRED`); `from`/`to` cannot be parsed or `from`
+            is not strictly before `to` (`INVALID_TIME_RANGE`); or `cursor` is
+            not a valid cursor previously returned by this endpoint
+            (`INVALID_CURSOR`).
           content:
             application/json:
               schema:
@@ -137,6 +152,12 @@ paths:
                 companyScopeRequired:
                   value:
                     error: COMPANY_SCOPE_REQUIRED
+                invalidTimeRange:
+                  value:
+                    error: INVALID_TIME_RANGE
+                invalidCursor:
+                  value:
+                    error: INVALID_CURSOR
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -1635,6 +1656,40 @@ components:
         minimum: 1
         maximum: 100
         default: 50
+    EventFrom:
+      name: from
+      in: query
+      required: false
+      description: |
+        Inclusive lower bound applied to `received_at` (RFC 3339 / ISO 8601,
+        with optional fractional seconds). Omit for no lower bound. Must be
+        strictly earlier than `to` when both are supplied.
+      schema:
+        type: string
+        format: date-time
+    EventTo:
+      name: to
+      in: query
+      required: false
+      description: |
+        Exclusive upper bound applied to `received_at` (RFC 3339 / ISO 8601,
+        with optional fractional seconds). Omit for no upper bound. Must be
+        strictly later than `from` when both are supplied.
+      schema:
+        type: string
+        format: date-time
+    EventCursor:
+      name: cursor
+      in: query
+      required: false
+      description: |
+        Opaque cursor returned as `next_cursor` by a previous call. Pass it
+        unchanged to continue after the last row of that page. Omit it to start
+        from the newest matching event. It never changes the authorized
+        tenant/company scope.
+      schema:
+        type: string
+        maxLength: 512
     EventIDPath:
       name: id
       in: path
@@ -1868,6 +1923,12 @@ components:
             an uninitialized `nil` Go slice.
           items:
             $ref: '#/components/schemas/EventSummary'
+        next_cursor:
+          type: string
+          maxLength: 512
+          description: >-
+            Opaque token for the next page. Omitted entirely when no further rows
+            match, so callers must treat absence as the end of the result set.
     ReplayRequest:
       type: object
       required:

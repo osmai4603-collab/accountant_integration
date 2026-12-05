@@ -2,6 +2,7 @@ package admin
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
@@ -16,6 +17,20 @@ import (
 	"github.com/osmai4603-collab/accountant_integration/internal/security"
 )
 
+const (
+	// DefaultEventPageLimit is applied when the caller omits limit or supplies a
+	// value outside the safe range.
+	DefaultEventPageLimit = 50
+	// MaxEventPageLimit caps how many events a single page may return.
+	MaxEventPageLimit = 100
+
+	eventCursorVersion   = 1
+	maxEventCursorLength = 512
+)
+
+// ErrInvalidEventCursor marks an opaque cursor that cannot be decoded safely.
+var ErrInvalidEventCursor = errors.New("admin: invalid event cursor")
+
 type EventSummary struct {
 	EventID       string    `json:"event_id"`
 	EventType     string    `json:"event_type"`
@@ -24,8 +39,35 @@ type EventSummary struct {
 	ReceivedAt    time.Time `json:"received_at"`
 }
 
+// EventCursor is the keyset boundary for listing events ordered by
+// (received_at DESC, event_id DESC).
+type EventCursor struct {
+	ReceivedAt time.Time
+	EventID    string
+}
+
+// EventQuery describes a tenant/company-scoped event listing request. Zero
+// From/To values mean the bound is unbounded; a nil Cursor requests the first
+// page.
+type EventQuery struct {
+	TenantID  string
+	CompanyID uuid.UUID
+	Status    string
+	From      time.Time
+	To        time.Time
+	Cursor    *EventCursor
+	Limit     int
+}
+
+// EventPage is one page of event summaries plus the cursor needed to request
+// the following page. NextCursor is nil when this is the last page.
+type EventPage struct {
+	Events     []EventSummary
+	NextCursor *EventCursor
+}
+
 type EventStore interface {
-	ListEvents(context.Context, string, uuid.UUID, string, int) ([]EventSummary, error)
+	ListEvents(context.Context, EventQuery) (EventPage, error)
 	GetEvent(context.Context, string, uuid.UUID, string) (EventSummary, error)
 }
 
@@ -97,16 +139,118 @@ func (h *Handler) listEvents(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
-	status := strings.TrimSpace(r.URL.Query().Get("status"))
-	if !audit(w, r, h.deps.Audit, principal, companyID, "EVENTS_LISTED", "company", companyID.String(), "", map[string]string{"status": status}) {
+	query := EventQuery{
+		TenantID:  principal.TenantID,
+		CompanyID: companyID,
+		Status:    strings.TrimSpace(r.URL.Query().Get("status")),
+		Limit:     NormalizeEventLimit(limit),
+	}
+	from, err := parseEventTime(r.URL.Query().Get("from"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_TIME_RANGE")
 		return
 	}
-	events, err := h.deps.Events.ListEvents(r.Context(), principal.TenantID, companyID, status, limit)
+	to, err := parseEventTime(r.URL.Query().Get("to"))
+	if err != nil || (!from.IsZero() && !to.IsZero() && !from.Before(to)) {
+		writeError(w, http.StatusBadRequest, "INVALID_TIME_RANGE")
+		return
+	}
+	query.From, query.To = from, to
+	if rawCursor := strings.TrimSpace(r.URL.Query().Get("cursor")); rawCursor != "" {
+		cursor, err := DecodeEventCursor(rawCursor)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "INVALID_CURSOR")
+			return
+		}
+		query.Cursor = &cursor
+	}
+	if !audit(w, r, h.deps.Audit, principal, companyID, "EVENTS_LISTED", "company", companyID.String(), "", map[string]string{"status": query.Status}) {
+		return
+	}
+	page, err := h.deps.Events.ListEvents(r.Context(), query)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "ADMIN_QUERY_FAILED")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"events": events})
+	response := eventListResponse{Events: page.Events}
+	if page.NextCursor != nil {
+		response.NextCursor = EncodeEventCursor(*page.NextCursor)
+	}
+	writeJSON(w, http.StatusOK, response)
+}
+
+type eventListResponse struct {
+	Events     []EventSummary `json:"events"`
+	NextCursor string         `json:"next_cursor,omitempty"`
+}
+
+// NormalizeEventLimit preserves the historical API behaviour: non-positive,
+// non-numeric, and above-cap values fall back to the default page size.
+func NormalizeEventLimit(limit int) int {
+	if limit < 1 || limit > MaxEventPageLimit {
+		return DefaultEventPageLimit
+	}
+	return limit
+}
+
+// EncodeEventCursor serializes the keyset boundary into an opaque, URL-safe
+// token. The encoding is stable but not secret; authorization is always
+// re-derived from the request's tenant/company scope.
+func EncodeEventCursor(cursor EventCursor) string {
+	payload, err := json.Marshal(struct {
+		Version    int    `json:"v"`
+		ReceivedAt string `json:"received_at"`
+		EventID    string `json:"event_id"`
+	}{
+		Version:    eventCursorVersion,
+		ReceivedAt: cursor.ReceivedAt.UTC().Format(time.RFC3339Nano),
+		EventID:    cursor.EventID,
+	})
+	if err != nil {
+		return ""
+	}
+	return base64.RawURLEncoding.EncodeToString(payload)
+}
+
+// DecodeEventCursor validates and parses an opaque cursor produced by
+// EncodeEventCursor.
+func DecodeEventCursor(value string) (EventCursor, error) {
+	value = strings.TrimSpace(value)
+	if value == "" || len(value) > maxEventCursorLength {
+		return EventCursor{}, ErrInvalidEventCursor
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(value)
+	if err != nil {
+		return EventCursor{}, ErrInvalidEventCursor
+	}
+	var payload struct {
+		Version    int    `json:"v"`
+		ReceivedAt string `json:"received_at"`
+		EventID    string `json:"event_id"`
+	}
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		return EventCursor{}, ErrInvalidEventCursor
+	}
+	receivedAt, err := time.Parse(time.RFC3339Nano, payload.ReceivedAt)
+	if err != nil {
+		return EventCursor{}, ErrInvalidEventCursor
+	}
+	if payload.Version != eventCursorVersion || receivedAt.IsZero() || strings.TrimSpace(payload.EventID) == "" {
+		return EventCursor{}, ErrInvalidEventCursor
+	}
+	return EventCursor{ReceivedAt: receivedAt.UTC(), EventID: payload.EventID}, nil
+}
+
+func parseEventTime(value string) (time.Time, error) {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return time.Time{}, nil
+	}
+	parsed, err := time.Parse(time.RFC3339Nano, value)
+	if err != nil {
+		return time.Time{}, err
+	}
+	return parsed.UTC(), nil
 }
 
 func (h *Handler) replay(w http.ResponseWriter, r *http.Request) {

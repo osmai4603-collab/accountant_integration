@@ -23,34 +23,59 @@ func NewAdminStore(pool *pgxpool.Pool) (*AdminStore, error) {
 	return &AdminStore{pool: pool}, nil
 }
 
-func (s *AdminStore) ListEvents(ctx context.Context, tenantID string, companyID uuid.UUID, status string, limit int) ([]admin.EventSummary, error) {
-	if s == nil || s.pool == nil || tenantID == "" || companyID == uuid.Nil {
-		return nil, errors.New("postgres admin: scoped event query requires tenant and company")
+func (s *AdminStore) ListEvents(ctx context.Context, query admin.EventQuery) (admin.EventPage, error) {
+	if s == nil || s.pool == nil || query.TenantID == "" || query.CompanyID == uuid.Nil {
+		return admin.EventPage{}, errors.New("postgres admin: scoped event query requires tenant and company")
 	}
-	if limit < 1 || limit > 100 {
-		limit = 50
+	limit := admin.NormalizeEventLimit(query.Limit)
+	var from, to any
+	if !query.From.IsZero() {
+		from = query.From
+	}
+	if !query.To.IsZero() {
+		to = query.To
+	}
+	var cursorAt, cursorID any
+	if query.Cursor != nil {
+		if query.Cursor.ReceivedAt.IsZero() || strings.TrimSpace(query.Cursor.EventID) == "" {
+			return admin.EventPage{}, errors.New("postgres admin: event cursor is incomplete")
+		}
+		cursorAt = query.Cursor.ReceivedAt
+		cursorID = query.Cursor.EventID
 	}
 	rows, err := s.pool.Query(ctx, `
 		SELECT event_id, event_type, status, correlation_id, received_at
 		FROM inbox_events
-		WHERE tenant_id=$1 AND company_id=$2 AND ($3='' OR status=$3)
-		ORDER BY received_at DESC, event_id DESC LIMIT $4`, tenantID, companyID, strings.TrimSpace(status), limit)
+		WHERE tenant_id=$1 AND company_id=$2
+		  AND ($3='' OR status=$3)
+		  AND ($4::timestamptz IS NULL OR received_at >= $4)
+		  AND ($5::timestamptz IS NULL OR received_at < $5)
+		  AND ($6::timestamptz IS NULL OR (received_at, event_id) < ($6::timestamptz, $7::text))
+		ORDER BY received_at DESC, event_id DESC
+		LIMIT $8`,
+		query.TenantID, query.CompanyID, strings.TrimSpace(query.Status), from, to, cursorAt, cursorID, limit+1)
 	if err != nil {
-		return nil, fmt.Errorf("postgres admin: list scoped events: %w", err)
+		return admin.EventPage{}, fmt.Errorf("postgres admin: list scoped events: %w", err)
 	}
 	defer rows.Close()
 	var result []admin.EventSummary
 	for rows.Next() {
 		var event admin.EventSummary
 		if err := rows.Scan(&event.EventID, &event.EventType, &event.Status, &event.CorrelationID, &event.ReceivedAt); err != nil {
-			return nil, fmt.Errorf("postgres admin: scan event summary: %w", err)
+			return admin.EventPage{}, fmt.Errorf("postgres admin: scan event summary: %w", err)
 		}
 		result = append(result, event)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("postgres admin: read event summaries: %w", err)
+		return admin.EventPage{}, fmt.Errorf("postgres admin: read event summaries: %w", err)
 	}
-	return result, nil
+	page := admin.EventPage{Events: result}
+	if len(result) > limit {
+		page.Events = result[:limit]
+		last := page.Events[len(page.Events)-1]
+		page.NextCursor = &admin.EventCursor{ReceivedAt: last.ReceivedAt, EventID: last.EventID}
+	}
+	return page, nil
 }
 
 func (s *AdminStore) GetEvent(ctx context.Context, tenantID string, companyID uuid.UUID, eventID string) (admin.EventSummary, error) {

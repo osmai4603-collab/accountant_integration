@@ -72,6 +72,16 @@ func run() error {
 		integrationPool.Close()
 		return err
 	}
+	statusStore, err := postgresstore.NewStatusStore(integrationPool)
+	if err != nil {
+		integrationPool.Close()
+		return err
+	}
+	statusLookup, err := ingestion.NewStatusService(statusStore)
+	if err != nil {
+		integrationPool.Close()
+		return err
+	}
 	readinessCheck := func(ctx context.Context) error {
 		checkCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
 		defer cancel()
@@ -83,9 +93,16 @@ func run() error {
 	health.Register(mux, "/livez", "/readyz", "/startupz")
 	health.Register(mux, "/v1/health/live", "/v1/health/ready", "")
 	mux.Handle("POST /v1/inbound/{connector}/events", inboundHandler(inbound, verifier))
+	mux.Handle("GET /v1/inbound/{connector}/events/{event_id}", statusHandler(statusLookup, secretProvider))
+	rateLimiter := server.NewRateLimiter(cfg.HTTPRateLimitRPS, cfg.HTTPRateLimitBurst)
+	limitedMux := rateLimiter.Middleware(mux)
 
 	// Cleanup hooks are registered in creation order and executed in reverse.
 	cleanup := []server.CleanupFunc{
+		func(context.Context) error {
+			rateLimiter.Close()
+			return nil
+		},
 		func(context.Context) error {
 			logger.Info("API cleanup complete")
 			return nil
@@ -96,7 +113,7 @@ func run() error {
 		},
 	}
 
-	return server.RunHTTPServer(context.Background(), cfg, logger, mux, health, cleanup...)
+	return server.RunHTTPServer(context.Background(), cfg, logger, limitedMux, health, cleanup...)
 }
 
 func inboundHandler(inbound ingestion.InboundPort, verifier *connectors.WebhookVerifier) http.Handler {

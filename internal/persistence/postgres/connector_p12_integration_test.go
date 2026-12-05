@@ -313,8 +313,8 @@ func TestP12AdminHTTPRoutesPersistAndAuditConnectorLifecycle(t *testing.T) {
 
 type p12AdminEvents struct{}
 
-func (p12AdminEvents) ListEvents(context.Context, string, uuid.UUID, string, int) ([]admin.EventSummary, error) {
-	return nil, nil
+func (p12AdminEvents) ListEvents(context.Context, admin.EventQuery) (admin.EventPage, error) {
+	return admin.EventPage{}, nil
 }
 func (p12AdminEvents) GetEvent(context.Context, string, uuid.UUID, string) (admin.EventSummary, error) {
 	return admin.EventSummary{}, admin.ErrConnectorSystemNotFound

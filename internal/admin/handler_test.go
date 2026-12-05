@@ -9,6 +9,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -20,12 +21,22 @@ import (
 
 type fakeEventStore struct {
 	listCalls int
+	query     EventQuery
+	page      EventPage
 	event     EventSummary
+	err       error
 }
 
-func (s *fakeEventStore) ListEvents(context.Context, string, uuid.UUID, string, int) ([]EventSummary, error) {
+func (s *fakeEventStore) ListEvents(_ context.Context, query EventQuery) (EventPage, error) {
 	s.listCalls++
-	return []EventSummary{s.event}, nil
+	s.query = query
+	if s.err != nil {
+		return EventPage{}, s.err
+	}
+	if s.page.Events != nil || s.page.NextCursor != nil {
+		return s.page, nil
+	}
+	return EventPage{Events: []EventSummary{s.event}}, nil
 }
 func (s *fakeEventStore) GetEvent(context.Context, string, uuid.UUID, string) (EventSummary, error) {
 	return s.event, nil
@@ -209,6 +220,162 @@ func TestResolutionRequiresReasonAndEvidence(t *testing.T) {
 	mux.ServeHTTP(response, request)
 	if response.Code != http.StatusBadRequest || resolver.calls != 0 || len(audit.records) != 0 {
 		t.Fatalf("resolution response=%d resolver calls=%d audit count=%d body=%s", response.Code, resolver.calls, len(audit.records), response.Body.String())
+	}
+}
+
+func TestEventListingSupportsCursorAndTimeFilters(t *testing.T) {
+	company := uuid.New()
+	handler, events, _, _, audit, secret := makeHandler(t, company)
+	from := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	to := time.Date(2026, 12, 5, 0, 0, 0, 0, time.UTC)
+	cursorAt := time.Date(2026, 12, 3, 9, 30, 0, 0, time.UTC)
+	next := EventCursor{ReceivedAt: cursorAt, EventID: "event-2"}
+	events.page = EventPage{
+		Events:     []EventSummary{{EventID: "event-2", EventType: "commerce.sale.completed", Status: "POSTED", CorrelationID: "corr-2", ReceivedAt: cursorAt}},
+		NextCursor: &next,
+	}
+	mux := http.NewServeMux()
+	handler.Register(mux)
+	values := url.Values{
+		"company_id": {company.String()},
+		"limit":      {"2"},
+		"status":     {"POSTED"},
+		"from":       {from.Format(time.RFC3339)},
+		"to":         {to.Format(time.RFC3339)},
+		"cursor":     {EncodeEventCursor(EventCursor{ReceivedAt: cursorAt.Add(time.Hour), EventID: "event-9"})},
+	}
+	request := httptest.NewRequest(http.MethodGet, "/admin/v1/events?"+values.Encode(), nil)
+	request.Header.Set("Authorization", "Bearer "+signedToken(t, secret, company, security.RoleReadOnlyAudit))
+	response := httptest.NewRecorder()
+	mux.ServeHTTP(response, request)
+	if response.Code != http.StatusOK || events.listCalls != 1 {
+		t.Fatalf("status=%d list calls=%d body=%s", response.Code, events.listCalls, response.Body.String())
+	}
+	query := events.query
+	if query.Limit != 2 || query.Status != "POSTED" || !query.From.Equal(from) || !query.To.Equal(to) {
+		t.Fatalf("query = %#v", query)
+	}
+	if query.Cursor == nil || !query.Cursor.ReceivedAt.Equal(cursorAt.Add(time.Hour)) || query.Cursor.EventID != "event-9" {
+		t.Fatalf("cursor = %#v", query.Cursor)
+	}
+	var body struct {
+		Events     []EventSummary `json:"events"`
+		NextCursor string         `json:"next_cursor"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode response: %v body=%s", err, response.Body.String())
+	}
+	if len(body.Events) != 1 || body.Events[0].EventID != "event-2" {
+		t.Fatalf("events = %#v", body.Events)
+	}
+	if want := EncodeEventCursor(next); body.NextCursor != want {
+		t.Fatalf("next_cursor = %q; want %q", body.NextCursor, want)
+	}
+	if len(audit.records) != 1 || audit.records[0].Action != "EVENTS_LISTED" {
+		t.Fatalf("audit records = %#v", audit.records)
+	}
+}
+
+func TestEventListingNormalizesLimitAndOmitsNextCursor(t *testing.T) {
+	tests := []struct {
+		name  string
+		limit string
+		want  int
+	}{
+		{name: "omitted", want: DefaultEventPageLimit},
+		{name: "zero", limit: "0", want: DefaultEventPageLimit},
+		{name: "non-numeric", limit: "abc", want: DefaultEventPageLimit},
+		{name: "above cap", limit: "101", want: DefaultEventPageLimit},
+		{name: "maximum", limit: "100", want: MaxEventPageLimit},
+		{name: "minimum", limit: "1", want: 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			company := uuid.New()
+			handler, events, _, _, _, secret := makeHandler(t, company)
+			values := url.Values{"company_id": {company.String()}}
+			if tt.limit != "" {
+				values.Set("limit", tt.limit)
+			}
+			mux := http.NewServeMux()
+			handler.Register(mux)
+			request := httptest.NewRequest(http.MethodGet, "/admin/v1/events?"+values.Encode(), nil)
+			request.Header.Set("Authorization", "Bearer "+signedToken(t, secret, company, security.RoleReadOnlyAudit))
+			response := httptest.NewRecorder()
+			mux.ServeHTTP(response, request)
+			if response.Code != http.StatusOK || events.query.Limit != tt.want {
+				t.Fatalf("status=%d limit=%d want=%d body=%s", response.Code, events.query.Limit, tt.want, response.Body.String())
+			}
+			if strings.Contains(response.Body.String(), "next_cursor") {
+				t.Fatalf("unexpected next_cursor in body=%s", response.Body.String())
+			}
+		})
+	}
+}
+
+func TestEventListingRejectsInvalidCursorAndTimeRange(t *testing.T) {
+	tests := []struct {
+		name   string
+		values url.Values
+		code   string
+	}{
+		{name: "unparseable from", values: url.Values{"from": {"not-a-time"}}, code: "INVALID_TIME_RANGE"},
+		{name: "from after to", values: url.Values{"from": {"2026-12-05T00:00:00Z"}, "to": {"2026-12-01T00:00:00Z"}}, code: "INVALID_TIME_RANGE"},
+		{name: "equal from and to", values: url.Values{"from": {"2026-12-01T00:00:00Z"}, "to": {"2026-12-01T00:00:00Z"}}, code: "INVALID_TIME_RANGE"},
+		{name: "malformed cursor", values: url.Values{"cursor": {"not-a-cursor"}}, code: "INVALID_CURSOR"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			company := uuid.New()
+			handler, events, _, _, audit, secret := makeHandler(t, company)
+			tt.values.Set("company_id", company.String())
+			mux := http.NewServeMux()
+			handler.Register(mux)
+			request := httptest.NewRequest(http.MethodGet, "/admin/v1/events?"+tt.values.Encode(), nil)
+			request.Header.Set("Authorization", "Bearer "+signedToken(t, secret, company, security.RoleReadOnlyAudit))
+			response := httptest.NewRecorder()
+			mux.ServeHTTP(response, request)
+			if response.Code != http.StatusBadRequest || !strings.Contains(response.Body.String(), tt.code) {
+				t.Fatalf("status=%d body=%s; want 400 %s", response.Code, response.Body.String(), tt.code)
+			}
+			if events.listCalls != 0 || len(audit.records) != 0 {
+				t.Fatalf("list calls=%d audit records=%#v; want no query and no audit", events.listCalls, audit.records)
+			}
+		})
+	}
+}
+
+func TestEventCursorRoundTripAndRejectsMalformedValues(t *testing.T) {
+	receivedAt := time.Date(2026, 12, 3, 9, 30, 0, 123000000, time.UTC)
+	decoded, err := DecodeEventCursor(EncodeEventCursor(EventCursor{ReceivedAt: receivedAt, EventID: "event-1"}))
+	if err != nil || !decoded.ReceivedAt.Equal(receivedAt) || decoded.EventID != "event-1" {
+		t.Fatalf("round trip cursor=%#v err=%v", decoded, err)
+	}
+	encode := func(payload map[string]any) string {
+		raw, err := json.Marshal(payload)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return base64.RawURLEncoding.EncodeToString(raw)
+	}
+	tests := []struct {
+		name  string
+		value string
+	}{
+		{name: "empty", value: ""},
+		{name: "not base64", value: "%%%"},
+		{name: "not json", value: base64.RawURLEncoding.EncodeToString([]byte("not-json"))},
+		{name: "wrong version", value: encode(map[string]any{"v": 2, "received_at": receivedAt.Format(time.RFC3339Nano), "event_id": "event-1"})},
+		{name: "missing timestamp", value: encode(map[string]any{"v": 1, "event_id": "event-1"})},
+		{name: "missing event id", value: encode(map[string]any{"v": 1, "received_at": receivedAt.Format(time.RFC3339Nano)})},
+		{name: "oversized", value: strings.Repeat("a", maxEventCursorLength+1)},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if _, err := DecodeEventCursor(tt.value); !errors.Is(err, ErrInvalidEventCursor) {
+				t.Fatalf("DecodeEventCursor(%q) error = %v; want ErrInvalidEventCursor", tt.value, err)
+			}
+		})
 	}
 }
 

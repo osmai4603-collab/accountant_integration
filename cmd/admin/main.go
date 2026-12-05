@@ -146,9 +146,15 @@ func run() error {
 	health.Register(mux, "/admin/v1/health/live", "/admin/v1/health/ready", "")
 
 	adminHandler.Register(mux)
+	rateLimiter := server.NewRateLimiter(cfg.HTTPRateLimitRPS, cfg.HTTPRateLimitBurst)
+	limitedMux := rateLimiter.Middleware(mux)
 
 	// Cleanup hooks are registered in creation order and executed in reverse.
 	cleanup := []server.CleanupFunc{
+		func(context.Context) error {
+			rateLimiter.Close()
+			return nil
+		},
 		func(context.Context) error {
 			logger.Info("Admin cleanup complete")
 			return nil
@@ -157,7 +163,7 @@ func run() error {
 		func(context.Context) error { integrationPool.Close(); return nil },
 	}
 
-	return server.RunHTTPServer(context.Background(), cfg, logger, mux, health, cleanup...)
+	return server.RunHTTPServer(context.Background(), cfg, logger, limitedMux, health, cleanup...)
 }
 
 func writeJSON(w http.ResponseWriter, status int, payload any) {

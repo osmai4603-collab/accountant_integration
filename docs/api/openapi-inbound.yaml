@@ -161,6 +161,102 @@ paths:
                 notDurable:
                   value:
                     error: inbound event could not be durably accepted
+  /v1/inbound/{connector}/events/{event_id}:
+    get:
+      tags:
+        - Inbound
+      operationId: getInboundEventStatus
+      summary: Query the status of a previously accepted inbound event
+      description: |
+        Returns the integration lifecycle status of a single event for the authenticated
+        connector. This endpoint is intended for source systems that need a safe pull
+        model when webhooks are unavailable or missed.
+
+        Security model:
+        - HMAC-SHA256 signature is required using the same connector secret and headers
+          as POST ingestion (`X-Webhook-Timestamp`, `X-Webhook-Signature`).
+        - The signature is computed over:
+          `timestamp + "." + "<METHOD>\n/v1/inbound/{connector}/events/{event_id}\ntenant_id=<tenant_id>&company_id=<company_id>"`
+          Query values are URL-decoded and trimmed before signing; `company_id` keeps
+          its trimmed UUID text in the canonical payload.
+        - The lookup is strictly scoped to the authenticated `source_system` and the
+          provided `tenant_id` + `company_id`. Events belonging to another connector or
+          company are not revealed (returned as `404`).
+        - Status-query credentials must resolve through the active connector's scoped
+          `secret_ref`; source-wide environment-secret fallback is not accepted.
+        - `posted_entry_id` is returned only when `status=POSTED`. `ACCEPTED`/`SUBMITTED`
+          are never exposed as `POSTED`.
+      parameters:
+        - $ref: '#/components/parameters/Connector'
+        - $ref: '#/components/parameters/EventID'
+        - $ref: '#/components/parameters/TenantIDQuery'
+        - $ref: '#/components/parameters/CompanyIDQuery'
+        - $ref: '#/components/parameters/WebhookTimestamp'
+        - $ref: '#/components/parameters/WebhookSignature'
+      responses:
+        '200':
+          description: Event status found for the authenticated connector scope.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InboundEventStatus'
+              examples:
+                posted:
+                  summary: Posted event
+                  value:
+                    event_id: 9b2f4c6d-1e3a-4b5c-8d7e-6f5a4b3c2d1e
+                    status: POSTED
+                    correlation_id: 1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d
+                    posted_entry_id: 7f3d9f10-2d67-4d0f-9f6e-7c8f0a1b2c3d
+                processing:
+                  summary: In-flight event (no posted_entry_id)
+                  value:
+                    event_id: 9b2f4c6d-1e3a-4b5c-8d7e-6f5a4b3c2d1e
+                    status: SUBMITTED
+                    correlation_id: 1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d
+        '400':
+          description: Invalid query parameters or non-numeric timestamp.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                invalidQuery:
+                  value:
+                    error: invalid status query
+                invalidTimestamp:
+                  value:
+                    error: webhook authentication failed
+        '401':
+          description: Webhook authentication failed (missing/invalid signature or stale timestamp).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                authenticationFailed:
+                  value:
+                    error: webhook authentication failed
+        '404':
+          description: The connector is not active for the requested scope, or the event is not found within that scope.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                notFound:
+                  value:
+                    error: event not found
+        '503':
+          description: Status lookup failed due to an unavailable dependency.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                unavailable:
+                  value:
+                    error: status lookup failed
   /livez:
     get:
       tags:
@@ -230,6 +326,33 @@ components:
         type: string
         pattern: '^[A-Za-z0-9_-]{1,64}$'
         example: pos
+    EventID:
+      name: event_id
+      in: path
+      required: true
+      description: The event identifier returned by the inbound acceptance response.
+      schema:
+        type: string
+        minLength: 1
+        example: 9b2f4c6d-1e3a-4b5c-8d7e-6f5a4b3c2d1e
+    TenantIDQuery:
+      name: tenant_id
+      in: query
+      required: true
+      description: Tenant scope for the status lookup (must match the authenticated connector binding).
+      schema:
+        type: string
+        minLength: 1
+        example: tenant-acme
+    CompanyIDQuery:
+      name: company_id
+      in: query
+      required: true
+      description: Company scope for the status lookup (must match the authenticated connector binding).
+      schema:
+        type: string
+        format: uuid
+        example: 4f6a1c2e-8b3d-4e5f-9a01-2b3c4d5e6f70
     WebhookTimestamp:
       name: X-Webhook-Timestamp
       in: header
@@ -429,6 +552,41 @@ components:
           enum:
             - accepted
             - duplicate
+    InboundEventStatus:
+      type: object
+      description: Connector-scoped event status view. Never exposes POSTED unless the event is actually POSTED.
+      required:
+        - event_id
+        - status
+        - correlation_id
+      additionalProperties: false
+      properties:
+        event_id:
+          type: string
+          description: Event identifier.
+        status:
+          type: string
+          description: Integration lifecycle status.
+          enum:
+            - RECEIVED
+            - ACCEPTED
+            - REJECTED
+            - QUEUED
+            - PROCESSING
+            - SUBMITTED
+            - POSTED
+            - RETRY_WAIT
+            - TERMINAL_FAILED
+            - ENGINE_REJECTED
+            - RECONCILIATION_REQUIRED
+            - NO_FINANCIAL_IMPACT
+            - PARTIALLY_POSTED
+        correlation_id:
+          type: string
+          description: Correlation identifier for operational tracing.
+        posted_entry_id:
+          type: string
+          description: Engine entry identifier. Present only when status is POSTED.
     ProbeResponse:
       type: object
       required:

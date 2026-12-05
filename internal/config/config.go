@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"strconv"
 	"strings"
@@ -29,6 +30,8 @@ type Config struct {
 	HTTPReadHeaderTimeout time.Duration
 	HTTPWriteTimeout      time.Duration
 	HTTPIdleTimeout       time.Duration
+	HTTPRateLimitRPS      float64
+	HTTPRateLimitBurst    int
 
 	// DrainDelay is the pause between marking the process as not-ready and
 	// calling http.Server.Shutdown, giving load balancers time to stop routing.
@@ -75,6 +78,8 @@ func Load(serviceName string) (Config, error) {
 		HTTPReadHeaderTimeout:   durationOrDefault("HTTP_READ_HEADER_TIMEOUT", 2*time.Second),
 		HTTPWriteTimeout:        durationOrDefault("HTTP_WRITE_TIMEOUT", 10*time.Second),
 		HTTPIdleTimeout:         durationOrDefault("HTTP_IDLE_TIMEOUT", 120*time.Second),
+		HTTPRateLimitRPS:        floatOrDefault("HTTP_RATE_LIMIT_RPS", 20),
+		HTTPRateLimitBurst:      intOrDefault("HTTP_RATE_LIMIT_BURST", 40),
 		DrainDelay:              durationOrDefault("DRAIN_DELAY", drainDefault),
 		WorkerHealthAddr:        strings.TrimSpace(os.Getenv("WORKER_HEALTH_ADDR")),
 		WorkerPollWait:          durationOrDefault("WORKER_POLL_INTERVAL", 2*time.Second),
@@ -87,6 +92,12 @@ func Load(serviceName string) (Config, error) {
 		LogLevel:                envOrDefault("LOG_LEVEL", "info"),
 	}
 	var err error
+	if cfg.HTTPRateLimitRPS, err = strictFloatOrDefault("HTTP_RATE_LIMIT_RPS", cfg.HTTPRateLimitRPS); err != nil {
+		return Config{}, err
+	}
+	if cfg.HTTPRateLimitBurst, err = strictIntOrDefault("HTTP_RATE_LIMIT_BURST", cfg.HTTPRateLimitBurst); err != nil {
+		return Config{}, err
+	}
 	if cfg.RetryBudgetLimit, err = strictIntOrDefault("RETRY_BUDGET_LIMIT", cfg.RetryBudgetLimit); err != nil {
 		return Config{}, err
 	}
@@ -157,6 +168,12 @@ func validate(cfg Config) error {
 	if cfg.DrainDelay < 0 {
 		errs = append(errs, fmt.Errorf("config: DRAIN_DELAY must not be negative, got %s", cfg.DrainDelay))
 	}
+	if cfg.HTTPRateLimitRPS <= 0 || math.IsNaN(cfg.HTTPRateLimitRPS) || math.IsInf(cfg.HTTPRateLimitRPS, 0) {
+		errs = append(errs, fmt.Errorf("config: HTTP_RATE_LIMIT_RPS must be positive, got %g", cfg.HTTPRateLimitRPS))
+	}
+	if cfg.HTTPRateLimitBurst <= 0 {
+		errs = append(errs, fmt.Errorf("config: HTTP_RATE_LIMIT_BURST must be positive, got %d", cfg.HTTPRateLimitBurst))
+	}
 	if cfg.WorkerBatch <= 0 {
 		errs = append(errs, fmt.Errorf("config: WORKER_BATCH_SIZE must be positive, got %d", cfg.WorkerBatch))
 	}
@@ -210,12 +227,36 @@ func intOrDefault(key string, fallback int) int {
 	return n
 }
 
+func floatOrDefault(key string, fallback float64) float64 {
+	v := strings.TrimSpace(os.Getenv(key))
+	if v == "" {
+		return fallback
+	}
+	n, err := strconv.ParseFloat(v, 64)
+	if err != nil {
+		return fallback
+	}
+	return n
+}
+
 func strictIntOrDefault(key string, fallback int) (int, error) {
 	value := strings.TrimSpace(os.Getenv(key))
 	if value == "" {
 		return fallback, nil
 	}
 	parsed, err := strconv.Atoi(value)
+	if err != nil {
+		return 0, fmt.Errorf("config: invalid %s: %w", key, err)
+	}
+	return parsed, nil
+}
+
+func strictFloatOrDefault(key string, fallback float64) (float64, error) {
+	value := strings.TrimSpace(os.Getenv(key))
+	if value == "" {
+		return fallback, nil
+	}
+	parsed, err := strconv.ParseFloat(value, 64)
 	if err != nil {
 		return 0, fmt.Errorf("config: invalid %s: %w", key, err)
 	}

@@ -421,12 +421,16 @@ func (p *PostgresWebhookSecretProvider) SecretCandidates(ctx context.Context, so
 	if scope.TenantID == "" || companyErr != nil || companyID == uuid.Nil {
 		return nil, errors.New("postgres webhook secrets: tenant-scoped inbound body is required")
 	}
+	return p.secretCandidatesForScope(ctx, sourceSystem, scope.TenantID, companyID, true, true)
+}
+
+func (p *PostgresWebhookSecretProvider) secretCandidatesForScope(ctx context.Context, sourceSystem, tenantID string, companyID uuid.UUID, allowLegacyFallback, allowRowFallback bool) ([]connectors.SecretCandidate, error) {
 	rows, err := p.pool.Query(ctx, `
 		SELECT secret_ref, previous_secret_ref, secret_grace_until
 		FROM connected_systems
 		WHERE source_system=$1 AND status='ACTIVE'
 		  AND tenant_id=$2 AND company_id=$3
-		ORDER BY id`, sourceSystem, scope.TenantID, nullableUUID(companyID))
+		ORDER BY id`, sourceSystem, tenantID, nullableUUID(companyID))
 	if err != nil {
 		return nil, fmt.Errorf("postgres webhook secrets: load source references: %w", err)
 	}
@@ -445,6 +449,8 @@ func (p *PostgresWebhookSecretProvider) SecretCandidates(ctx context.Context, so
 		candidate := connectors.SecretCandidate{}
 		if currentRef != nil && *currentRef != "" {
 			candidate.Current, err = p.resolver.Resolve(ctx, *currentRef)
+		} else if !allowRowFallback {
+			return nil, connectors.ErrUnknownConnector
 		} else if p.fallback != nil {
 			candidate.Current, err = p.fallback.Secret(ctx, sourceSystem)
 		} else {
@@ -466,6 +472,9 @@ func (p *PostgresWebhookSecretProvider) SecretCandidates(ctx context.Context, so
 		return nil, fmt.Errorf("postgres webhook secrets: read source references: %w", err)
 	}
 	if len(candidates) == 0 {
+		if !allowLegacyFallback {
+			return nil, connectors.ErrUnknownConnector
+		}
 		var referencesConfigured bool
 		if err := p.pool.QueryRow(ctx, `
 			SELECT EXISTS (
@@ -487,6 +496,17 @@ func (p *PostgresWebhookSecretProvider) SecretCandidates(ctx context.Context, so
 		return nil, errors.New("postgres webhook secrets: no active source secret")
 	}
 	return candidates, nil
+}
+
+// StatusSecretCandidates resolves HMAC keys only for an active connector bound
+// to the exact tenant and company. Unlike inbound ingestion's legacy fallback,
+// status reads never accept an unscoped source-system environment secret.
+func (p *PostgresWebhookSecretProvider) StatusSecretCandidates(ctx context.Context, sourceSystem, tenantID string, companyID uuid.UUID) ([]connectors.SecretCandidate, error) {
+	if p == nil || p.pool == nil || p.resolver == nil || strings.TrimSpace(sourceSystem) == "" ||
+		strings.TrimSpace(tenantID) == "" || companyID == uuid.Nil {
+		return nil, errors.New("postgres webhook secrets: scoped status provider is not configured")
+	}
+	return p.secretCandidatesForScope(ctx, strings.TrimSpace(sourceSystem), strings.TrimSpace(tenantID), companyID, false, false)
 }
 
 func nullableUUID(value uuid.UUID) any {

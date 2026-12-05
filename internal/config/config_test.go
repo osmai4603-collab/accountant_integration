@@ -22,6 +22,8 @@ func clearLifecycleEnv(t *testing.T) {
 		"HTTP_READ_HEADER_TIMEOUT",
 		"HTTP_WRITE_TIMEOUT",
 		"HTTP_IDLE_TIMEOUT",
+		"HTTP_RATE_LIMIT_RPS",
+		"HTTP_RATE_LIMIT_BURST",
 		"DRAIN_DELAY",
 		"WORKER_HEALTH_ADDR",
 		"WORKER_POLL_INTERVAL",
@@ -135,6 +137,9 @@ func TestLoadDefaultsForLocal(t *testing.T) {
 	if cfg.HTTPIdleTimeout != 120*time.Second {
 		t.Errorf("HTTPIdleTimeout = %s, want 120s", cfg.HTTPIdleTimeout)
 	}
+	if cfg.HTTPRateLimitRPS != 20 || cfg.HTTPRateLimitBurst != 40 {
+		t.Errorf("rate limit defaults = rps=%g burst=%d", cfg.HTTPRateLimitRPS, cfg.HTTPRateLimitBurst)
+	}
 	if cfg.DrainDelay != 0 {
 		t.Errorf("DrainDelay = %s, want 0s for local", cfg.DrainDelay)
 	}
@@ -173,6 +178,39 @@ func TestLoadOutboxAllowedHostsAndDevelopmentHTTPSPolicy(t *testing.T) {
 	}
 	if len(cfg.OutboxAllowedHosts) != 2 || cfg.OutboxAllowedHosts[0] != "receiver.example.test" || cfg.OutboxAllowedHosts[1] != "api.example.test" {
 		t.Errorf("OutboxAllowedHosts = %#v", cfg.OutboxAllowedHosts)
+	}
+}
+
+func TestLoadHTTPRateLimitSettings(t *testing.T) {
+	clearLifecycleEnv(t)
+	t.Setenv("HTTP_RATE_LIMIT_RPS", "12.5")
+	t.Setenv("HTTP_RATE_LIMIT_BURST", "25")
+
+	cfg, err := Load("test-service")
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+	if cfg.HTTPRateLimitRPS != 12.5 || cfg.HTTPRateLimitBurst != 25 {
+		t.Fatalf("rate limit settings = rps=%g burst=%d", cfg.HTTPRateLimitRPS, cfg.HTTPRateLimitBurst)
+	}
+}
+
+func TestLoadRejectsInvalidHTTPRateLimitSettings(t *testing.T) {
+	for _, test := range []struct {
+		name, variable, value string
+	}{
+		{name: "zero rps", variable: "HTTP_RATE_LIMIT_RPS", value: "0"},
+		{name: "invalid rps", variable: "HTTP_RATE_LIMIT_RPS", value: "many"},
+		{name: "zero burst", variable: "HTTP_RATE_LIMIT_BURST", value: "0"},
+		{name: "invalid burst", variable: "HTTP_RATE_LIMIT_BURST", value: "many"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			clearLifecycleEnv(t)
+			t.Setenv(test.variable, test.value)
+			if _, err := Load("test-service"); err == nil {
+				t.Fatal("Load() succeeded with invalid rate limit configuration")
+			}
+		})
 	}
 }
 
