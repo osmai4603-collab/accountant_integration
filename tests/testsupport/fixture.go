@@ -22,7 +22,6 @@ import (
 	"github.com/osmai4603-collab/accountant_engine/pkg/sdk"
 	publicmasterdata "github.com/osmai4603-collab/accountant_engine/pkg/spi/masterdata"
 	enginepostgres "github.com/osmai4603-collab/accountant_engine/storage/postgres"
-	"github.com/osmai4603-collab/accountant_integration/internal/connectors"
 	"github.com/osmai4603-collab/accountant_integration/internal/contracts"
 	"github.com/osmai4603-collab/accountant_integration/internal/engine/gateway"
 	"github.com/osmai4603-collab/accountant_integration/internal/identity"
@@ -250,7 +249,7 @@ func (f *SaleFixture) AcceptSaleWithTraceparent(ctx context.Context, body []byte
 	if err != nil {
 		return ingestion.AcceptResult{}, err
 	}
-	return service.Accept(ctx, connectors.RawInboundMessage{
+	return service.Accept(ctx, ingestion.InboundMessage{
 		SourceSystem: f.SourceSystem, Body: body, Traceparent: traceparent, ReceivedAt: time.Now().UTC(),
 	}, idempotencyKey)
 }

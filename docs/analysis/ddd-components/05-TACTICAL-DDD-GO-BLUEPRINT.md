@@ -29,8 +29,8 @@
 | المكون في المواصفة | السياق الفرعي | الحزمة في `internal/` | ما تملكه الحزمة (المسموح) | المحظور استيراده |
 | :--- | :--- | :--- | :--- | :--- |
 | `2.3` العقود الموحدة | النواة المشتركة | `internal/contracts` | `Money`, `EventEnvelope`, `EconomicEvent`, `EventStatus`, FSM `CanTransition` | **كل الحزم الأخرى** (صفر تبعيات داخلية) |
-| `2.1` الموصلات | الحافة والمداخل | `internal/connectors` | قراءة البايتات الخام، التحقق التشفيري، `RawInboundMessage` | `normalization`, `engine/gateway`, `postgres` |
-| `2.2` الاستيعاب | بوابة الدخول | `internal/ingestion` | `InboundPort`, `InboxStore`, حفظ ذري + منع تكرار + `202` | `normalization`, `validation`, `engine/gateway` |
+| `2.1` الموصلات | الحافة والمداخل | `internal/connectors` | قراءة البايتات الخام، التحقق التشفيري، `RawInboundMessage` | `ingestion`, `normalization`, `engine/gateway`, `postgres` |
+| `2.2` الاستيعاب | بوابة الدخول | `internal/ingestion` | `InboundPort`, `InboundMessage`, `InboxStore`, حفظ ذري + منع تكرار + `202` | `connectors`, `normalization`, `validation`, `engine/gateway` |
 | `2.4` التطبيع | التأهيل الاقتصادي | `internal/normalization` | `Normalizer` + `TransformerRegistry` بالإصدار | `connectors`, `identity`, `engine/gateway` |
 | `2.5` التحقق | التأهيل الاقتصادي | `internal/validation` | `Validator` + `Notification` (`RFC 9457` + `JSON Pointer`) | `engine/gateway`, حالة المحرك أو الدفاتر |
 | `2.6` الهوية والتوجيه والربط | التأهيل الاقتصادي | `internal/identity`, `internal/routing`, `internal/mapping` | حل `TenantContext`، `RoutingSlip`، خرائط `Effective-Dated` + تثبيت النسخة | `connectors`, `accounting_engine` |
@@ -39,6 +39,8 @@
 | `2.9` الاعتمادية والاسترداد | الاعتمادية | `internal/reliability` | `Full Jitter`, `RetryBudget`, `DLQ`, `Check-Before-Replay`, `Outbox` | تعديل قيود المحرك أو حذف `DLQ` |
 | `2.10` المطابقة والأمن والتحكم | الرقابة (`Control Plane`) | `internal/reconciliation`, `internal/security` | مطابقة ثلاثية، `RBAC/SoD`, `Append-Only Audit`, `Log Redaction` | الاتصال المباشر بالمحرك لتعديل سياساته |
 | محول التخزين | البنية التحتية | `internal/persistence/postgres` | تنفيذ منافذ `InboxStore`, `LifecycleStore`, `OutboxStore`, `MappingStore` | أي منطق أعمال أو قواعد محاسبية |
+
+> **حد تحويل عقد الاستقبال:** `internal/connectors` يملك `RawInboundMessage` (بيانات الحافة وسياق التحقق)، و`internal/ingestion` يملك `InboundMessage` (المدخل الثابت بعد التحقق). التحويل بينهما مسؤولية حدود التطبيق في `cmd/api` و`cmd/worker`؛ لذلك تُمنع تبعية `internal/ingestion` على `internal/connectors`، ويبقى `connectors.AcceptFunc` عقداً عاماً في إطار الموصلات لا يعرف حفظ `Inbox`. راجع [ADR-002](../../ard/ADR-002.md).
 
 ---
 

@@ -16,9 +16,9 @@ import (
 	"github.com/osmai4603-collab/accountant_integration/internal/ingestion"
 )
 
-type inboundPortFunc func(context.Context, connectors.RawInboundMessage, string) (ingestion.AcceptResult, error)
+type inboundPortFunc func(context.Context, ingestion.InboundMessage, string) (ingestion.AcceptResult, error)
 
-func (f inboundPortFunc) Accept(ctx context.Context, message connectors.RawInboundMessage, key string) (ingestion.AcceptResult, error) {
+func (f inboundPortFunc) Accept(ctx context.Context, message ingestion.InboundMessage, key string) (ingestion.AcceptResult, error) {
 	return f(ctx, message, key)
 }
 
@@ -33,9 +33,11 @@ func TestInboundHandlerRequiresValidSignatureBeforeAcceptance(t *testing.T) {
 	}
 	verifier.Now = func() time.Time { return now }
 	called := false
-	handler := inboundHandler(inboundPortFunc(func(_ context.Context, message connectors.RawInboundMessage, key string) (ingestion.AcceptResult, error) {
+	const traceparent = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
+	handler := inboundHandler(inboundPortFunc(func(_ context.Context, message ingestion.InboundMessage, key string) (ingestion.AcceptResult, error) {
 		called = true
-		if key != "idem-1" || len(message.Body) == 0 {
+		if key != "idem-1" || len(message.Body) == 0 || message.SourceSystem != "pos" ||
+			message.Traceparent != traceparent || message.ReceivedAt.IsZero() {
 			t.Fatalf("unexpected inbound message/key: %#v %q", message, key)
 		}
 		return ingestion.AcceptResult{EventID: "event-1", CorrelationID: "corr-1"}, nil
@@ -51,6 +53,7 @@ func TestInboundHandlerRequiresValidSignatureBeforeAcceptance(t *testing.T) {
 	request.Header.Set(connectors.DefaultTimestampHeader, timestamp)
 	request.Header.Set(connectors.DefaultSignatureHeader, hex.EncodeToString(mac.Sum(nil)))
 	request.Header.Set("Idempotency-Key", "idem-1")
+	request.Header.Set("traceparent", traceparent)
 	response := httptest.NewRecorder()
 	handler.ServeHTTP(response, request)
 	if response.Code != http.StatusAccepted || !called {
@@ -78,7 +81,7 @@ func TestInboundHandlerReturnsConflictForIdempotencyMismatch(t *testing.T) {
 	mac := hmac.New(sha256.New, []byte("secret"))
 	_, _ = mac.Write([]byte(timestamp + "."))
 	_, _ = mac.Write(body)
-	handler := inboundHandler(inboundPortFunc(func(context.Context, connectors.RawInboundMessage, string) (ingestion.AcceptResult, error) {
+	handler := inboundHandler(inboundPortFunc(func(context.Context, ingestion.InboundMessage, string) (ingestion.AcceptResult, error) {
 		return ingestion.AcceptResult{}, ingestion.ErrIdempotencyConflict
 	}), verifier)
 	request := httptest.NewRequest(http.MethodPost, "/v1/inbound/pos/events", bytes.NewReader(body))

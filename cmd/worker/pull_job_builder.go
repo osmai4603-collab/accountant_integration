@@ -64,13 +64,35 @@ func buildConnectorPullJobs(ctx context.Context, cfg config.Config, pool *pgxpoo
 		cfg,
 		active,
 		checkpoints,
-		ingestion.ConnectorAcceptor(inbound),
+		ingestionConnectorAcceptor(inbound),
 		leases,
 		postgresstore.EnvSecretRefResolver{},
 		func(cipher connectors.TokenCipher) (connectors.OAuthTokenStore, error) {
 			return postgresstore.NewPostgresOAuthTokenStore(pool, cipher)
 		},
 	), nil
+}
+
+func ingestionConnectorAcceptor(inbound ingestion.InboundPort) connectors.AcceptFunc {
+	return func(ctx context.Context, raw connectors.RawInboundMessage, idempotencyKey string) error {
+		if inbound == nil {
+			return ingestion.ErrInboundNotConfigured
+		}
+		_, err := inbound.Accept(ctx, ingestionInboundMessage(raw), idempotencyKey)
+		return err
+	}
+}
+
+// ingestionInboundMessage crosses the connector-to-ingestion boundary after the
+// source adapter has completed its edge concerns. Signature and timestamp stay
+// owned by connectors.RawInboundMessage and are deliberately not forwarded.
+func ingestionInboundMessage(raw connectors.RawInboundMessage) ingestion.InboundMessage {
+	return ingestion.InboundMessage{
+		SourceSystem: raw.SourceSystem,
+		Body:         raw.Body,
+		Traceparent:  raw.Traceparent,
+		ReceivedAt:   raw.ReceivedAt,
+	}
 }
 
 func buildConnectorPullJobsFromActive(

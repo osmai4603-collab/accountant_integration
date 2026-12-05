@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/osmai4603-collab/accountant_integration/internal/connectors"
 	"github.com/osmai4603-collab/accountant_integration/internal/contracts"
 	"github.com/osmai4603-collab/accountant_integration/internal/tracecontext"
 )
@@ -22,18 +21,18 @@ var (
 	ErrInboundNotConfigured = errors.New("ingestion: inbound port is not configured")
 )
 
-type InboundPort interface {
-	Accept(ctx context.Context, message connectors.RawInboundMessage, idempotencyHeader string) (AcceptResult, error)
+// InboundMessage is the stable input contract of the ingestion boundary. It is
+// built by application adapters after source authentication/verification; it
+// intentionally carries no connector-specific signature or timestamp fields.
+type InboundMessage struct {
+	SourceSystem string
+	Body         []byte
+	Traceparent  string
+	ReceivedAt   time.Time
 }
 
-func ConnectorAcceptor(inbound InboundPort) connectors.AcceptFunc {
-	return func(ctx context.Context, message connectors.RawInboundMessage, idempotencyKey string) error {
-		if inbound == nil {
-			return ErrInboundNotConfigured
-		}
-		_, err := inbound.Accept(ctx, message, idempotencyKey)
-		return err
-	}
+type InboundPort interface {
+	Accept(ctx context.Context, message InboundMessage, idempotencyHeader string) (AcceptResult, error)
 }
 
 type InboxStore interface {
@@ -85,7 +84,7 @@ type inboundWireEvent struct {
 	Payload        json.RawMessage `json:"payload"`
 }
 
-func (s *Service) Accept(ctx context.Context, message connectors.RawInboundMessage, idempotencyHeader string) (AcceptResult, error) {
+func (s *Service) Accept(ctx context.Context, message InboundMessage, idempotencyHeader string) (AcceptResult, error) {
 	if s == nil || s.store == nil {
 		return AcceptResult{}, ErrInboundNotConfigured
 	}

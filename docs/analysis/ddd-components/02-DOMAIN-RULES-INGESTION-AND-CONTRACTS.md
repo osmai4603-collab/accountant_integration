@@ -25,12 +25,13 @@
 | **`BR-CONN-04`** | **فصل المؤشر التقني عن منع التكرار المنطقي:** يحتفظ الموصل الساحب (`Pull / Batch / CDC`) بمؤشر الاستئناف التقني (`Cursor / Offset`) لقناته فقط، بينما يظل `IdempotencyKey` ومنع التكرار المالي مسؤولية حصرية لمكون الاستيعاب. | Airbyte Protocol / Kafka Connect |
 | **`BR-CONN-05`** | **التغليف الخام دون تطبيع:** يُخرج الموصل `RawInboundMessage` (مستلهماً من `CloudEvents v1.0`: `source`, `external_event_id`, `external_event_type`, `raw_body`, `received_at`) دون تحويل عملات أو وحدات أو بنود. | CNCF CloudEvents v1.0 |
 | **`BR-CONN-06`** | **الضغط العكسي وفحص الجاهزية المقيّد (`Backpressure & Readiness`):** عند تشبع الاستيعاب يرد الموصل بـ `429` (في Push) أو يبطئ السحب (في Pull)، وتُحكم فحوصات الجاهزية بمهل زمنية وقواطع دائرة (`Circuit Breaker`) دون استنفاد حصص المصدر. | Azure Architecture Center / Airbyte `check` |
+| **`BR-CONN-07`** | **تسليم عقد الاستيعاب بعد التحقق (`Verified Inbound Handoff`):** لا يُسلَّم `connectors.RawInboundMessage` مباشرة إلى منفذ الاستيعاب؛ يحوّله حد التطبيق بعد نجاح التحقق إلى `ingestion.InboundMessage` الذي لا يحمل حقلي التوقيع والطابع الزمني. | Ports & Adapters / [ADR-002](../../ard/ADR-002.md) |
 
 ### المكونات التكتيكية الانتقائية (20–30% DDD)
 
 - **Value Objects:** `ChannelID`, `ConnectorCursor`, `SignatureHeader`.
-- **Ports & Adapters:** يعتمد الموصل على منفذ الدخول `ingestion.InboundPort` فقط.
-- **Go المباشر:** معالجات HTTP (`http.Handler`) أو عمال سحب (`Poller`) مبسطة تسلم `RawInboundMessage` مباشرة للمنفذ.
+- **Ports & Adapters:** يُخرج الموصل `connectors.RawInboundMessage` عبر دالة قبول عامة (`connectors.AcceptFunc`)؛ ويقوم حد التطبيق بتحويله إلى `ingestion.InboundMessage` ثم استدعاء `ingestion.InboundPort`. لا يستورد إطار الموصلات حزمة الاستيعاب ولا منطق حفظ `Inbox`.
+- **Go المباشر:** معالجات HTTP (`http.Handler`) أو عمال سحب (`Poller`) مبسطة تكمل التحقق عند الحافة ثم تسلم `ingestion.InboundMessage` للمنفذ بعد التحويل في حد التطبيق.
 
 ---
 
@@ -55,8 +56,8 @@
 ### المكونات التكتيكية الانتقائية (20–30% DDD)
 
 - **Value Objects:** `IdempotencyKey`, `PayloadDigest`, `CorrelationID`, `InternalEventID`.
-- **Ports & Adapters:** واجهة `InboundPort` (للداخل) ومنفذ `InboxStore` (للخارج نحو PostgreSQL).
-- **Go المباشر:** دالة خدمة تطبيقية واحدة (`Ingest(ctx, RawInboundMessage) (IngestionReceipt, error)`) تنفذ التجزئة، توليد المعرفات، واستدعاء `InboxStore.SaveAtomic`.
+- **Ports & Adapters:** واجهة `InboundPort` (للداخل) ومنفذ `InboxStore` (للخارج نحو PostgreSQL). نوع المدخل الثابت هو `ingestion.InboundMessage` بعد تحقق المصدر، ولا تعتمد الحزمة على `connectors`.
+- **Go المباشر:** دالة خدمة تطبيقية واحدة (`Ingest(ctx, InboundMessage) (IngestionReceipt, error)`) تنفذ التجزئة، توليد المعرفات، واستدعاء `InboxStore.SaveAtomic`.
 
 ---
 

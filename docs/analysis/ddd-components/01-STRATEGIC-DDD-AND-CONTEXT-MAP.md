@@ -72,7 +72,7 @@ flowchart LR
     ENG["المحرك المحاسبي<br/>accountant_engine (sdk.Engine)<br/>[Downstream / In-Process]"]
 
     EXT -->|"Push / Pull / Batch / CDC<br/>(Raw Payload)"| CONN
-    CONN -->|"RawInboundMessage"| ING
+    CONN -->|"ingestion.InboundMessage<br/>(بعد تحقق المصدر)"| ING
     ING -->|"Inbox Event (RECEIVED)"| ORCH
     ORCH -->|"1. Translate"| NORM
     ORCH -->|"2. Validate"| VAL
@@ -96,12 +96,14 @@ flowchart LR
 | العلاقة (Upstream $\to$ Downstream) | نمط التكامل المعتمد | المبرر الاستراتيجي |
 | :--- | :--- | :--- |
 | **الأنظمة القطاعية $\to$ الموصلات والتطبيع** | **Anti-Corruption Layer (ACL)** | الأنظمة الخارجية تمتلك هياكل ومصطلحات قطاعية متباينة؛ يحمي `Source Connectors` الحافة تقنياً، ويحمي `Normalization` النموذج الاقتصادي دلالياً عبر ترجمة الحقول والعملات والوحدات إلى `Canonical Contracts`. |
-| **الموصلات $\to$ الاستيعاب (`Ingestion`)** | **Open Host Service (OHS) + Published Language (PL)** | يوفّر `Ingestion` منفذاً موحداً (`Inbound Port`) وعقد `RawInboundMessage` ثابتاً يقبل من جميع أنواع الموصلات (`Webhook / Poll / Batch / CDC`) دون اقتران ببروتوكول القناة. |
+| **الموصلات $\to$ الاستيعاب (`Ingestion`)** | **Open Host Service (OHS) + Published Language (PL)** | يوفّر `Ingestion` منفذاً موحداً (`Inbound Port`) وعقد `ingestion.InboundMessage` ثابتاً يقبل من جميع أنواع الموصلات (`Webhook / Poll / Batch / CDC`) بعد نجاح التحقق من المصدر. يبقى `connectors.RawInboundMessage` ملكاً للموصلات عند الحافة، ويتم التحويل بين العقدين في حد التطبيق فقط. |
 | **العقود الموحدة $\to$ مكونات المعالجة (4–8)** | **Published Language (PL) / Shared Contract Kernel** | تمثل `Canonical Contracts` اللغة المنشورة الداخلية الوحيدة، مع **قاعدة اعتماد صفرية (`Zero-Dependency`)** تمنع اعتمادها على أي مكون آخر أو على المحرك. |
 | **التنسيق / الهوية والربط $\to$ بوابة المحرك (`Engine Gateway`)** | **Anti-Corruption Layer (ACL)** | **حاسم جداً:** المحرك `accountant_engine` له عقد خاص (`sdk.Engine`, `JournalDraft`, `types.CompanyID`, `application.Principal`, وأخطاء `pkg/sdk` و`pkg/spi`). تعمل البوابة كـ `ACL` ثنائي الاتجاه يترجم `EngineCommand` للداخل ويطبّع ردود المحرك (`POSTED / RETRYABLE_FAILURE / UNKNOWN_OUTCOME / ENGINE_REJECTED`) للخارج. |
 | **بوابة المحرك $\to$ المحرك المحاسبي (`accountant_engine`)** | **Customer-Supplier / Conformist-at-Edge** | المحرك هو المزود الرسمي للحقيقة المحاسبية (`System of Record`) ويُستدعى داخل العملية (`In-Process Library`). تمتنع البوابة عن استيراد `internal/*` وتلتزم بعقد `pkg/sdk` و`pkg/spi` فقط. |
 | **المطابقة والتحكم الإداري $\leftrightarrow$ مسار المعالجة** | **Separate Ways (Data Plane vs. Control Plane)** | تفصل لوحة التحكم الإداري (`Control Plane`) عن تدفق الأحداث اليومي (`Data Plane`)؛ وتُمنع تماماً من الاتصال المباشر بالمحرك لتعديل سياساته أو تعديل أي قيد مرحّل. |
 | **الاعتمادية (`Outbox`) $\to$ الأنظمة القطاعية** | **Open Host Service (OHS) + Published Language** | تصدر إشعارات الحالة للأنظمة الطالبة بصيغة موحدة موقّعة عبر جدول `Outbox` المعاملاتي مع معرف منع تكرار. |
+
+> **حد ملكية عقد الاستقبال:** `connectors.RawInboundMessage` مملوك لمكون الموصلات ويحمل سياق التحقق عند الحافة، بينما `ingestion.InboundMessage` مملوك لمكون الاستيعاب ويحمل المدخل الثابت بعد التحقق. التحويل مسؤولية حد التطبيق (`cmd/api` و`cmd/worker`)، ولا تستورد حزمة الاستيعاب حزمة الموصلات. القرار موثق في [ADR-002](../../ard/ADR-002.md).
 
 ---
 
@@ -161,7 +163,8 @@ flowchart TB
 
 | المصطلح العربي | المصطلح الإنجليزي المعتمد | الدلالة الدقيقة في السياق المحدود | المقابل في شيفرة Go |
 | :--- | :--- | :--- | :--- |
-| **غلاف الاستقبال الخام** | `Raw Inbound Message` | الرسالة الخام كما وردت من القناة الخارجية مع ترويسات التوثيق قبل أي تطبيع. | `connectors.RawInboundMessage` |
+| **غلاف الاستقبال الخام** | `Raw Inbound Message` | الرسالة الخام كما وردت من القناة الخارجية مع سياق التحقق عند الحافة (`Timestamp` و`Signature`) قبل أي تطبيع أو تحويل. | `connectors.RawInboundMessage` |
+| **مدخل الاستيعاب** | `Ingestion Inbound Message` | المدخل الثابت لمنفذ الاستيعاب بعد نجاح تحقق المصدر، ويحمل الحمولة والتتبع ووقت الاستلام فقط. | `ingestion.InboundMessage` |
 | **غلاف الحدث الموحد** | `Event Envelope` | غلاف السياق الموحد الحاوي للهوية، والأزمنة الثلاثة، وإصدار العقد، ومفتاح التكرار. | `contracts.EventEnvelope` |
 | **الحدث الاقتصادي الموحد** | `Canonical Economic Event` | التمثيل الاقتصادي المحايد قطاعياً (أطراف، مستندات، بنود، ضرائب، خصومات، إجماليات) قبل الترجمة المحاسبية. | `contracts.EconomicEvent` |
 | **الأزمنة الثلاثة** | `Tri-Temporal Semantics` | فصل `OccurredAt` (وقوع النشاط) عن `EffectiveAt` (السريان الاقتصادي) عن `ReceivedAt` (الحفظ في Inbox). | `OccurredAt`, `EffectiveAt`, `ReceivedAt` |

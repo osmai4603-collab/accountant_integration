@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/osmai4603-collab/accountant_integration/internal/config"
 	"github.com/osmai4603-collab/accountant_integration/internal/connectors"
+	"github.com/osmai4603-collab/accountant_integration/internal/ingestion"
 	postgresstore "github.com/osmai4603-collab/accountant_integration/internal/persistence/postgres"
 )
 
@@ -62,6 +63,47 @@ func TestApplyLedgerIDRejectsNonObjectEvents(t *testing.T) {
 	if _, err := applyLedgerID(json.RawMessage(`[]`), "ledger-allowed"); err == nil {
 		t.Fatal("applyLedgerID() accepted a non-object event")
 	}
+}
+
+func TestIngestionConnectorAcceptorConvertsVerifiedEdgeMessage(t *testing.T) {
+	receivedAt := time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC)
+	port := &captureInboundPort{}
+	raw := connectors.RawInboundMessage{
+		SourceSystem: "pos",
+		Body:         []byte(`{"event_type":"commerce.sale.completed"}`),
+		Timestamp:    "1765015200",
+		Signature:    "signature-owned-by-connectors",
+		Traceparent:  "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+		ReceivedAt:   receivedAt,
+	}
+	if err := ingestionConnectorAcceptor(port)(context.Background(), raw, "idem-1"); err != nil {
+		t.Fatal(err)
+	}
+	if port.message.SourceSystem != raw.SourceSystem || string(port.message.Body) != string(raw.Body) ||
+		port.message.Traceparent != raw.Traceparent || !port.message.ReceivedAt.Equal(raw.ReceivedAt) {
+		t.Fatalf("converted message lost edge data: %#v", port.message)
+	}
+	if port.key != "idem-1" {
+		t.Fatalf("idempotency key = %q, want idem-1", port.key)
+	}
+}
+
+func TestIngestionConnectorAcceptorRequiresConfiguredPort(t *testing.T) {
+	err := ingestionConnectorAcceptor(nil)(context.Background(), connectors.RawInboundMessage{}, "idem-1")
+	if !errors.Is(err, ingestion.ErrInboundNotConfigured) {
+		t.Fatalf("error = %v, want ErrInboundNotConfigured", err)
+	}
+}
+
+type captureInboundPort struct {
+	message ingestion.InboundMessage
+	key     string
+}
+
+func (p *captureInboundPort) Accept(_ context.Context, message ingestion.InboundMessage, key string) (ingestion.AcceptResult, error) {
+	p.message = message
+	p.key = key
+	return ingestion.AcceptResult{}, nil
 }
 
 func TestProcessOutboxBatchDrainsMultipleMessages(t *testing.T) {

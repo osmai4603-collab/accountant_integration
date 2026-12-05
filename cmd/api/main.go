@@ -124,7 +124,7 @@ func inboundHandler(inbound ingestion.InboundPort, verifier *connectors.WebhookV
 			writeJSON(w, http.StatusRequestEntityTooLarge, map[string]string{"error": "request body is too large or unreadable"})
 			return
 		}
-		message := connectors.RawInboundMessage{
+		raw := connectors.RawInboundMessage{
 			SourceSystem: sourceSystem,
 			Body:         body,
 			Timestamp:    r.Header.Get(connectors.DefaultTimestampHeader),
@@ -132,10 +132,10 @@ func inboundHandler(inbound ingestion.InboundPort, verifier *connectors.WebhookV
 			Traceparent:  r.Header.Get("traceparent"),
 			ReceivedAt:   time.Now().UTC(),
 		}
-		if !tracecontext.Valid(message.Traceparent) {
-			message.Traceparent = ""
+		if !tracecontext.Valid(raw.Traceparent) {
+			raw.Traceparent = ""
 		}
-		if err := verifier.Verify(r.Context(), message); err != nil {
+		if err := verifier.Verify(r.Context(), raw); err != nil {
 			status := http.StatusUnauthorized
 			if errors.Is(err, connectors.ErrInvalidTimestamp) {
 				status = http.StatusBadRequest
@@ -143,7 +143,12 @@ func inboundHandler(inbound ingestion.InboundPort, verifier *connectors.WebhookV
 			writeJSON(w, status, map[string]string{"error": "webhook authentication failed"})
 			return
 		}
-		accepted, err := inbound.Accept(r.Context(), message, r.Header.Get("Idempotency-Key"))
+		accepted, err := inbound.Accept(r.Context(), ingestion.InboundMessage{
+			SourceSystem: raw.SourceSystem,
+			Body:         raw.Body,
+			Traceparent:  raw.Traceparent,
+			ReceivedAt:   raw.ReceivedAt,
+		}, r.Header.Get("Idempotency-Key"))
 		if err != nil {
 			switch {
 			case errors.Is(err, ingestion.ErrIdempotencyConflict):
