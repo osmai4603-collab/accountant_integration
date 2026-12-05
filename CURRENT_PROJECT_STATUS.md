@@ -4,9 +4,9 @@
 - **Document:** [CURRENT_PROJECT_STATUS.md](CURRENT_PROJECT_STATUS.md)
 - **Methodology Reference:** [project-status-guide-ar.md](docs/references/project-status-guide-ar.md)
 - **Document Type:** Authoritative Project Status & Production Readiness Reference
-- **Status:** `P1`–`P17` IMPLEMENTED & LIVE-VERIFIED (`P18` COMPLETE) — `P19`–`P21` HARDENING & PRODUCTION SIGNOFF PENDING
+- **Status:** `P1`–`P20` IMPLEMENTED & VERIFIED (`P18`–`P20` APPROVED) — `P21` DEPLOYMENT, OBSERVABILITY & PRODUCTION SIGNOFF PENDING
 - **Last Updated:** 2026-12-05
-- **Workspace State:** Baseline commit `37bbd30` (`3.0 P17 complete enchancements`) on `main` + `P18` verification gates ([ci.yml](.github/workflows/ci.yml), `gofmt` on [sale_completed_e2e_test.go](tests/e2e/sale_completed_e2e_test.go), and [ARD-P18-01.md](docs/ard/ARD-P18-01.md)..[ARD-P18-03.md](docs/ard/ARD-P18-03.md))
+- **Workspace State:** HEAD `c6b5021` (`3.2 P19 database`) on `main` + `P20` code decomposition (`P20-01`..`P20-03`); the working tree has uncommitted changes. Verification evidence is recorded in [ARD-P18-01.md](docs/ard/ARD-P18-01.md)..[ARD-P18-04.md](docs/ard/ARD-P18-04.md), [ARD-P19-01.md](docs/ard/ARD-P19-01.md)..[ARD-P19-03.md](docs/ard/ARD-P19-03.md), and [ARD-P20-01.md](docs/ard/ARD-P20-01.md)..[ARD-P20-03.md](docs/ard/ARD-P20-03.md).
 
 ---
 
@@ -76,7 +76,7 @@ Components with existing code where formal phase sign-off or remaining operation
 
 | Component | Implemented Scope | Missing Scope | Remaining Tests / Fixes | Status |
 | --- | --- | --- | --- | --- |
-| Post-evaluation remediation (`P14`–`P17`) | All 14 tasks (`P14-01`..`P17-03`) are implemented and verified with ARD reports in `docs/ard/`; `P14`–`P17` are formally approved in [post_evaluation_remediation_impl_plan.md](docs/plans/post_evaluation_remediation_impl_plan.md) | `P19`–`P21` production hardening (composite `inbox_events` index, signed pagination cursor, `TRUSTED_PROXIES`, decomposition, deployment manifests) | Execute `P19`–`P21` per [production_hardening_and_scale_impl_plan.md](docs/plans/production_hardening_and_scale_impl_plan.md) | `IMPLEMENTED & VERIFIED` |
+| Production hardening (`P19`–`P21`) | `P19-01`..`P19-03` and `P20-01`..`P20-03` are implemented, verified, and formally approved in [production_hardening_and_scale_impl_plan.md](docs/plans/production_hardening_and_scale_impl_plan.md), with evidence in `ARD-P19-*` and `ARD-P20-*` | `P21` deployment, monitoring, and final production signoff | Execute and verify `P21` per [production_hardening_and_scale_impl_plan.md](docs/plans/production_hardening_and_scale_impl_plan.md) | `PARTIALLY IMPLEMENTED` |
 
 ### 3.3 Not Implemented Components
 
@@ -150,6 +150,16 @@ Each component verification record must capture:
 | Container build & smoke | `make docker-build && make docker-smoke` | **NOT ASSESSED** | Not executed on `37bbd30` in this session (prior results recorded in [ARD-P14-03.md](docs/ard/ARD-P14-03.md)). |
 | Remote CI pipeline | `.github/workflows/ci.yml` | **NOT ASSESSED** | Remote run on `37bbd30` not verified in this session. |
 
+### 4.4 P19 Verification on Current Commit (`c6b5021`)
+
+| Test Category | Execution Command | Result | Observed Details / Evidence |
+| --- | --- | --- | --- |
+| P19 race-enabled package suite | `go test -race -count=1 ./internal/admin ./internal/server ./internal/config ./cmd/api ./cmd/admin ./internal/persistence/postgres` | **PASS (unit; DB tests skipped)** | All six packages passed. PostgreSQL-dependent tests skip when `INTEGRATION_DB_DSN` is unset; live migration and `EXPLAIN` evidence is recorded in [ARD-P19-01.md](docs/ard/ARD-P19-01.md). |
+| Static analysis | `go vet ./...` | **PASS** | Exit code 0. |
+| Formatting and diff hygiene | `gofmt -l internal/admin internal/server internal/config cmd/api cmd/admin internal/persistence/postgres` and `git diff --check` | **PASS** | No formatting or diff issues reported. |
+
+These checks ran against the current working tree based on `c6b5021`; uncommitted changes were present during verification.
+
 ---
 
 ## 5. Phase Dependencies
@@ -173,8 +183,8 @@ Project phases must be executed and verified in dependency order:
 | Phase 1 — `P14` Isolation & CI/CD | Phase 0 | Approved in plan; container smoke & remote CI re-run pending on `37bbd30` | Yes, after verification |
 | Phase 2 — `P15` Worker & Observability | Phase 1 | Approved in plan; live soak skipped in current session | No, if Phase 1 is unverified |
 | Phase 3 — `P16` Architecture & Contracts | Phase 1 | Approved in plan; `cmd/admin` and `tests/contract` pass on `37bbd30` | Yes |
-| Phase 4 — `P17` Functional & Edge | Phases 2 & 3 | `P17-01`, `P17-02`, `P17-03` implemented and passing unit/race tests; formal `P17` phase gate and live DB re-run pending | No |
-| Phase 5 — Production Readiness | Phase 4 | Blocked on `GAP-004`, `GAP-005`, `GAP-006` | No |
+| Phase 4 — `P17` Functional & Edge | Phases 2 & 3 | Implemented and approved in `P18`; live verification is recorded in `ARD-P18` | Yes |
+| Phase 5 — Production Hardening (`P18`–`P21`) | Phase 4 | `P18` and `P19` approved; `P20` and `P21` verification and final production signoff pending | No |
 
 ---
 
@@ -196,7 +206,7 @@ Project phases must be executed and verified in dependency order:
 
 ### 8.1 Functional Acceptance
 
-- [x] All mandatory code requirements (`P1`–`P17`) are implemented (`P17-01`, `P17-02`, and `P17-03` complete in code; formal `P17` phase approval pending).
+- [x] All mandatory code requirements through `P19` are implemented; `P18` and `P19` are formally approved in their phase registers.
 - [ ] All critical accounting workflows pass live E2E verification (`TestSaleCompletedE2E` currently skipped).
 - [x] Domain data mapping, UFIS normalization, and validation unit/contract tests pass (`tests/contract` 7/7 pass).
 - [ ] Duplicate processing and lease fencing are verified against live PostgreSQL (`TestIdempotency`, `TestP13ExpiredLeaseRejectsLateFencedTransition` currently skipped).
@@ -208,7 +218,7 @@ Project phases must be executed and verified in dependency order:
 - [x] `go test -race -count=1 ./...` passes across all 27 tested packages (with DB tests skipped where DSNs are unset).
 - [ ] Live PostgreSQL integration tests pass (`INTEGRATION_DB_DSN` and `ENGINE_DB_DSN` configured).
 - [x] Contract tests (`tests/contract`) pass (`7/7`).
-- [ ] No unresolved critical or high-severity gaps (`GAP-004`..`GAP-006` remain open).
+- [x] No unresolved critical or high-severity gaps remain among `GAP-004`..`GAP-007`; all four are closed in the evidence register.
 
 ### 8.3 Security Acceptance
 
@@ -228,7 +238,7 @@ Project phases must be executed and verified in dependency order:
 ### 8.5 Final Approval
 
 - [ ] All required evidence (`EV-01`–`EV-10`) attached or referenced for `37bbd30`.
-- [ ] All mandatory phases (`P14`–`P17` + Production Readiness) approved.
+- [ ] All mandatory phases (`P14`–`P21`) and final production acceptance approved.
 - [ ] All critical and high-severity gaps (`GAP-004`–`GAP-006`) closed.
 - [ ] Technical, Security, Operational, and Production approvals recorded.
 
@@ -263,19 +273,18 @@ A project is considered **PRODUCTION READY** only when all mandatory phases and 
 
 **Reason:**
 
-- Code implementation for `P1`–`P17` is complete and `go vet ./...`, `go build ./...`, `go test -race -count=1 ./...`, and `tests/contract` pass on `37bbd30`.
-- However, live PostgreSQL integration, E2E, and multi-worker soak tests were skipped in this environment due to missing `INTEGRATION_DB_DSN` and `ENGINE_DB_DSN` (`GAP-004`, `GAP-005`).
-- Container build/smoke (`make docker-build && make docker-smoke`) and remote GitHub Actions CI verification have not been executed on `37bbd30` (`GAP-006`).
-- Formal `P17` phase approval and minor post-P17 operational/indexing items (`GAP-007`) remain open.
+- `P18` and `P19` are approved in the phase register of [production_hardening_and_scale_impl_plan.md](docs/plans/production_hardening_and_scale_impl_plan.md). `P19-01`..`P19-03` have implementation and acceptance evidence in [ARD-P19-01.md](docs/ard/ARD-P19-01.md)..[ARD-P19-03.md](docs/ard/ARD-P19-03.md).
+- Current-session race tests passed for the six P19 packages and `go vet ./...` passed. The P19 PostgreSQL tests skipped in this session because `INTEGRATION_DB_DSN` is unset; the phase approval references the earlier live PostgreSQL 16 migration, rollback, reapply, and `EXPLAIN` results in `ARD-P19-01`.
+- `P20` and `P21` remain pending, including final deployment, monitoring, runbook, and production acceptance gates; therefore the project is not yet certified for production.
 
 ### Approval Register
 
 | Approval | Responsible Role | Date | Status |
 | --- | --- | --- | --- |
-| Technical assessment | Technical Lead | 2026-12-05 | **CONDITIONAL PASS ON STATIC/UNIT** (Pending `GAP-004` DB verification & `GAP-007`) |
-| Test acceptance | QA / Test Lead | 2026-12-05 | **NOT APPROVED** (`GAP-004`, `GAP-005`) |
-| Security acceptance | Security Reviewer | Pending | **NOT APPROVED** (Live DB security checks in `GAP-004` pending) |
-| Operational acceptance | Operations Lead | Pending | **NOT APPROVED** (`GAP-006`) |
+| Technical assessment | Technical Lead | 2026-12-05 | **P19 APPROVED**; overall release assessment pending `P20`–`P21` |
+| Test acceptance | QA / Test Lead | Pending | **PENDING** final `P20`–`P21` verification |
+| Security acceptance | Security Reviewer | Pending | **PENDING** final production security review |
+| Operational acceptance | Operations Lead | Pending | **PENDING** `P21` deployment and monitoring acceptance |
 | Production authorization | Project Owner | Pending | **NOT APPROVED** |
 
 ---

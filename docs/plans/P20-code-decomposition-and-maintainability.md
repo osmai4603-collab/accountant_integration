@@ -20,9 +20,9 @@
   4. التحقق من أن كل ملف ناتج أقل من `300` سطر وأن جميع اختبارات `cmd/worker` و`tests/integration` تمر دون تعديل العقود.
 - **الاعتماديات:** `P18` (اكتمال جميع مهامها واعتماد المرحلة).
 - **معايير القبول:**
-  - [ ] تقليص [main.go](../../cmd/worker/main.go) إلى أقل من `200` سطر وكل ملف مستخرج إلى أقل من `300` سطر.
-  - [ ] نجاح `go vet ./...` و`go build ./...` و`go test -race -count=1 ./cmd/worker ./tests/integration`.
-  - [ ] عدم تغير أي متغير بيئة أو سلوك إقلاع أو إغلاق رشيق.
+  - [x] تقليص [main.go](../../cmd/worker/main.go) إلى أقل من `200` سطر وكل ملف مستخرج إلى أقل من `300` سطر.
+  - [x] نجاح `go vet ./...` و`go build ./...` و`go test -race -count=1 ./cmd/worker ./tests/integration`.
+  - [x] عدم تغير أي متغير بيئة أو سلوك إقلاع أو إغلاق رشيق.
 
 ---
 
@@ -37,9 +37,9 @@
   3. التحقق من سلامة جميع اختبارات `internal/admin` و`cmd/admin`.
 - **الاعتماديات:** `P18` (اكتمال جميع مهامها واعتماد المرحلة)، وتُنفذ تتابعياً بعد `P19-02`.
 - **معايير القبول:**
-  - [ ] عدم تجاوز أي ملف إنتاجي في `internal/admin/` حد `350` سطراً.
-  - [ ] نجاح `go test -race -count=1 ./internal/admin ./cmd/admin` و`go vet ./...`.
-  - [ ] تطابق 100% مع مسارات واستجابات [openapi-admin.yaml](../api/openapi-admin.yaml).
+  - [x] عدم تجاوز أي ملف إنتاجي في `internal/admin/` حد `350` سطراً.
+  - [x] نجاح `go test -race -count=1 ./internal/admin ./cmd/admin` و`go vet ./...`.
+  - [x] تطابق 100% مع مسارات واستجابات [openapi-admin.yaml](../api/openapi-admin.yaml).
 - **ملاحظة التوازي:** تشترك في [handler.go](../../internal/admin/handler.go) مع `P19-02`؛ لذلك يجب تنفيذها بعد إغلاق `P19-02` ودمجها.
 
 ---
@@ -56,6 +56,6 @@
   4. التحقق من بقاء `accountant_engine` محصوراً داخل `internal/engine/gateway/` و`cmd/worker/` فقط.
 - **الاعتماديات:** `P18` (اكتمال جميع مهامها واعتماد المرحلة).
 - **معايير القبول:**
-  - [ ] عدم تجاوز أي من الملفات المفككة `350` سطراً.
-  - [ ] نجاح `go test -race -count=1 ./internal/engine/gateway ./tests/contract ./internal/persistence/postgres` (مع `INTEGRATION_DB_DSN`).
-  - [ ] عدم إضافة أي استيراد جديد لـ `accountant_engine` خارج `internal/engine/gateway` و`cmd/worker`.
+  - [x] عدم تجاوز أي من الملفات المفككة `350` سطراً.
+  - [x] نجاح `go test -race -count=1 ./internal/engine/gateway ./tests/contract ./internal/persistence/postgres` (مع `INTEGRATION_DB_DSN`).
+  - [x] عدم إضافة أي استيراد جديد لـ `accountant_engine` خارج `internal/engine/gateway` و`cmd/worker`.
