@@ -27,8 +27,10 @@ type DerivationPlanner interface {
 }
 
 type UFISProcessorOptions struct {
-	EngineTimeout time.Duration
-	RetryPolicy   reliability.RetryPolicy
+	EngineTimeout  time.Duration
+	RetryPolicy    reliability.RetryPolicy
+	RetryBudget    *reliability.RetryBudget
+	CircuitBreaker *reliability.CircuitBreaker
 }
 
 // UFISProcessor drives the persisted P6 path. The legacy Processor remains the
@@ -51,6 +53,8 @@ type UFISProcessor struct {
 	reversal    gateway.ReversalGateway
 	engineWait  time.Duration
 	retryPolicy reliability.RetryPolicy
+	retryBudget *reliability.RetryBudget
+	circuit     *reliability.CircuitBreaker
 }
 
 func NewUFISProcessor(lifecycle LifecycleStore, normalizer normalization.Normalizer, validator validation.Validator,
@@ -69,11 +73,18 @@ func NewUFISProcessor(lifecycle LifecycleStore, normalizer normalization.Normali
 	if options.RetryPolicy.MaxAttempts <= 0 {
 		options.RetryPolicy = reliability.DefaultRetryPolicy()
 	}
+	if options.RetryBudget == nil {
+		options.RetryBudget, _ = reliability.NewRetryBudget(100, time.Minute)
+	}
+	if options.CircuitBreaker == nil {
+		options.CircuitBreaker, _ = reliability.NewCircuitBreaker(5, 30*time.Second)
+	}
 	return &UFISProcessor{lifecycle: lifecycle, normalizer: normalizer, validator: validator,
 		identity: identityResolver, router: selector, planner: planner, deriver: deriver,
 		derivations: derivationStore, evaluator: evaluator, ruleStore: ruleStore,
 		mapper: mapper, posting: postingStore, engine: engine, reversal: reversal,
-		engineWait: options.EngineTimeout, retryPolicy: options.RetryPolicy}, nil
+		engineWait: options.EngineTimeout, retryPolicy: options.RetryPolicy,
+		retryBudget: options.RetryBudget, circuit: options.CircuitBreaker}, nil
 }
 
 // ShouldProcess first follows persisted ownership. The allowlist only selects

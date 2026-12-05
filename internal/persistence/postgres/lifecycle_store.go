@@ -54,7 +54,7 @@ func (s *LifecycleStore) ClaimNext(ctx context.Context, workerID string, lease t
 				SELECT 1 FROM inbox_events AS prior
 				WHERE prior.ordering_key=q.ordering_key
 				  AND (prior.received_at, prior.event_id) < (q.received_at, q.event_id)
-				  AND prior.status NOT IN ('POSTED', 'REJECTED')
+				  AND prior.status NOT IN ('POSTED', 'REJECTED', 'NO_FINANCIAL_IMPACT')
 			)
 		)
 		ORDER BY q.received_at ASC, q.event_id ASC

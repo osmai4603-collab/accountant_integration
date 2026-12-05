@@ -26,7 +26,7 @@
 ## Minimum correlation record
 
 | Field | Description |
-|---|---|
+| --- | --- |
 | Consolidated ID | ENG-001, ENG-002, etc. |
 | Origin IDs | Original specialist finding identifiers |
 | Root cause | Shared underlying cause, if demonstrated |

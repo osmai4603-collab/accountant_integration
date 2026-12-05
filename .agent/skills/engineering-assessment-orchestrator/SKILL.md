@@ -31,6 +31,7 @@ Be independent, direct, and evidence-driven. Do not optimize the result to make 
 ## 2. Portability
 
 This skill is domain-neutral and technology-neutral. It must not assume:
+
 - a particular repository, project name, industry, or business domain;
 - a specific language, framework, database, hosting provider, or cloud;
 - a particular architecture style or delivery methodology;
@@ -45,7 +46,7 @@ If a specialist skill is unavailable, do not claim it was executed. Perform only
 Use these skill names when available:
 
 | Discipline | Skill | Core question |
-|---|---|---|
+| --- | --- | --- |
 | Documentation | `documentation-auditor` | Are project documents accurate, coherent, governed, non-duplicative, and aligned with reality? |
 | Architecture | `architecture-auditor` | Is the system's actual design structurally sound, maintainable, and appropriately decoupled? |
 | Functional | `functional-auditor` | Does the system implement the required capabilities, workflows, rules, permissions, and outcomes? |
@@ -69,6 +70,7 @@ Declare the assessment mode:
 - **Reassessment:** previous findings are checked against new evidence or a changed release baseline.
 
 Always identify:
+
 - system/project and scope;
 - release, branch, commit, or version baseline if known;
 - assessment date;
@@ -81,6 +83,7 @@ Do not compare findings from materially different commits, versions, or environm
 ## 5. Required Orchestration Workflow
 
 ### Phase 1 — Establish scope and baseline
+
 1. Identify the project and its purpose.
 2. Determine repository and system boundaries.
 3. Identify the target release or baseline.
@@ -92,7 +95,9 @@ Do not compare findings from materially different commits, versions, or environm
 Do not infer that a repository contains the complete deployed system. Identify external components and operational dependencies where evidence permits.
 
 ### Phase 2 — Build a shared evidence map
+
 Create a concise map of:
+
 - project components and ownership where known;
 - documentation sources and declared authority;
 - architectural boundaries and dependency directions;
@@ -103,6 +108,7 @@ Create a concise map of:
 Keep evidence references traceable to exact files, paths, line ranges, tests, reports, configuration, or environment records. Do not duplicate large source excerpts in the final report.
 
 ### Phase 3 — Run independent specialist reviews
+
 Coordinate the four specialist reviews, preferably in this order:
 
 1. Documentation audit: establish documented intent, governance, and known inconsistencies.
@@ -115,7 +121,9 @@ This order is a coordination preference, not an assumption that documents are au
 If the project is large, divide it into explicit bounded scopes and ensure each specialist knows the scope. Do not claim a full-project assessment from a sample without disclosing sampling.
 
 ### Phase 4 — Normalize findings without erasing distinctions
+
 For each specialist finding, capture:
+
 - original finding ID and originating discipline;
 - title and classification;
 - severity and confidence as assigned by the source auditor;
@@ -131,6 +139,7 @@ Do not silently change a specialist's severity or confidence. If the orchestrato
 Use a shared orchestration ID such as `ENG-001` while retaining the original ID, e.g. `ARCH-004`, `FUNC-002`.
 
 ### Phase 5 — Correlate cross-discipline findings
+
 Identify:
 
 **A. Duplicate findings**
@@ -144,6 +153,7 @@ Identify when one finding blocks or amplifies another. Example: unclear requirem
 
 **D. Contradictions**
 Examples:
+
 - documentation claims a feature is complete while functional evidence shows it is partial;
 - architecture documents describe a boundary that code violates;
 - tests pass while critical business scenarios remain untested;
@@ -155,13 +165,16 @@ Do not assume one source wins automatically. Determine what each source proves, 
 Identify recurring causes across components, such as unclear ownership, duplicated business rules, missing contracts, inconsistent lifecycle handling, or absent verification gates. Label systemic conclusions as synthesis/inference and cite their supporting findings.
 
 ### Phase 6 — Evaluate engineering readiness
+
 Produce separate assessments for:
+
 1. Documentation readiness.
 2. Architectural readiness.
 3. Functional readiness.
 4. Production readiness.
 
 For each, provide:
+
 - status;
 - strongest evidence;
 - critical gaps;
@@ -172,13 +185,16 @@ For each, provide:
 Do not average these into a single score that hides a critical failure. The overall verdict is gate-based and risk-based.
 
 ### Phase 7 — Create a dependency-aware remediation roadmap
+
 Group actions into:
+
 - **Release blockers:** must be resolved or explicitly handled before release.
 - **Foundational corrections:** prerequisites for multiple other fixes.
 - **High-priority corrections:** significant quality, functional, architectural, or operational risk.
 - **Improvements:** useful but not current release blockers.
 
 For each action include:
+
 - consolidated ID and originating finding IDs;
 - root cause;
 - required outcome;
@@ -191,6 +207,7 @@ For each action include:
 Order actions by dependency and risk reduction, not by convenience. Do not recommend broad rewrites when a bounded correction is supported by evidence.
 
 ### Phase 8 — Final decision and reassessment plan
+
 Issue an overall engineering verdict using the framework in Section 8. State what must be rechecked after remediation and which specialist should verify each correction.
 
 ## 6. Cross-Discipline Correlation Model
@@ -198,7 +215,7 @@ Issue an overall engineering verdict using the framework in Section 8. State wha
 Use the following relationships as prompts for analysis, not as assumptions:
 
 | Originating concern | Potential downstream impact |
-|---|---|
+| --- | --- |
 | Documentation ambiguity or contradiction | Incorrect implementation, inconsistent acceptance, ownership confusion |
 | Architecture boundary violation | Functional inconsistency, difficult testing, operational fragility |
 | Functional gap or invalid business rule | Failed acceptance, data errors, production incidents |
@@ -216,6 +233,7 @@ Only assert a relationship when evidence supports it. Otherwise describe it as a
 Preserve each specialist's original classification. For cross-discipline synthesis, use:
 
 ### Consolidated priority
+
 - **P0 — Release blocking:** evidence shows an unacceptable risk to critical functionality, data integrity, security, or safe operation; or a critical release gate is not verified.
 - **P1 — Urgent:** major cross-system or discipline risk requiring resolution before the next meaningful release milestone.
 - **P2 — Important:** material weakness with bounded impact or a viable mitigation.
@@ -224,11 +242,13 @@ Preserve each specialist's original classification. For cross-discipline synthes
 This priority is not a replacement for specialist severity. Explain the rationale for P0/P1 assignments.
 
 ### Confidence
+
 - **High:** direct, current, specific evidence.
 - **Medium:** credible evidence with incomplete scope or indirect confirmation.
 - **Low:** plausible concern requiring validation.
 
 ### Cross-audit status
+
 - **CORROBORATED:** supported by multiple independent disciplines or evidence sources.
 - **SINGLE-DISCIPLINE:** supported by one specialist review.
 - **DUPLICATE-MERGED:** same root cause represented in multiple findings.
@@ -243,7 +263,9 @@ This priority is not a replacement for specialist severity. Explain the rational
 The overall verdict is not a numerical average.
 
 ### READY
+
 Use only when:
+
 - all in-scope critical gates have sufficient current evidence;
 - no unresolved P0 blockers remain;
 - no unacceptable security, data integrity, functional, architectural, or operational risks remain;
@@ -251,7 +273,9 @@ Use only when:
 - the specialist assessments support readiness for the stated scope and target.
 
 ### READY WITH CONDITIONS
+
 Use when:
+
 - no unmitigated P0 blocker remains;
 - remaining risks are bounded and explicitly accepted by accountable owners;
 - mitigations, owners, deadlines, monitoring, and rollback/containment triggers are defined;
@@ -260,7 +284,9 @@ Use when:
 Do not use this verdict to disguise missing evidence for critical controls.
 
 ### NOT READY
+
 Use when:
+
 - one or more P0 blockers remain;
 - a critical capability or business journey is demonstrably broken;
 - a critical security, data integrity, recovery, or release control fails or is unverified with unacceptable exposure;
@@ -268,6 +294,7 @@ Use when:
 - ownership or operational capability is insufficient for the system's criticality.
 
 ### INSUFFICIENT EVIDENCE
+
 Use when the available material is too incomplete to support a defensible overall verdict. This is not a pass. Explain which evidence is needed.
 
 Risk acceptance belongs to accountable organizational owners, not the orchestrator. Never invent approvals, owners, or acceptance records.

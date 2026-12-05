@@ -39,6 +39,9 @@ func (p *UFISProcessor) processMember(ctx context.Context, item *WorkItem, set *
 		// A durable not-found response is safe to retry with the identical engine key.
 	}
 	if member.Status == "SUBMITTED" || member.Status == "RECONCILIATION_REQUIRED" {
+		if !p.circuit.Allow() {
+			return p.scheduleCircuitRetry(ctx, item, set, member, command)
+		}
 		submitCtx, cancel := context.WithTimeout(ctx, p.engineWait)
 		result, submitErr := p.engine.Submit(submitCtx, command.result.Command)
 		cancel()
@@ -46,6 +49,7 @@ func (p *UFISProcessor) processMember(ctx context.Context, item *WorkItem, set *
 			return p.applyCommandResult(ctx, item, set, member, command, "SUBMIT", result, submitErr)
 		}
 		if submitErr != nil || result.Status == gateway.StatusInProgress || result.Status == "" {
+			p.circuit.ReleaseProbe()
 			cause := submitErr
 			if cause == nil {
 				cause = errors.New("engine submission outcome is unknown")
@@ -54,6 +58,38 @@ func (p *UFISProcessor) processMember(ctx context.Context, item *WorkItem, set *
 		}
 		return p.applyCommandResult(ctx, item, set, member, command, "SUBMIT", result, submitErr)
 	}
+	return nil
+}
+
+func (p *UFISProcessor) scheduleCircuitRetry(ctx context.Context, item *WorkItem, set *UFISPostingSet, member *UFISPostingMember, command ufisCommand) error {
+	code := "CIRCUIT_BREAKER_OPEN"
+	if item.RetryAttempt+1 >= p.retryPolicy.MaxAttempts {
+		code = "RETRY_ATTEMPTS_EXHAUSTED"
+	} else if !p.retryBudget.TryAcquire(time.Now()) {
+		code = "RETRY_BUDGET_EXHAUSTED"
+	} else {
+		at, err := p.retryPolicy.NextRetryAt(item.RetryAttempt+1, time.Now())
+		if err != nil {
+			return err
+		}
+		if err := p.apply(ctx, item, set, UFISPostingMutation{CommandKey: member.CommandKey, MemberFrom: member.Status,
+			MemberTo: "PENDING", SetTo: "PENDING", ParentTo: contracts.StatusRetryWait, NextRetryAt: at}); err != nil {
+			return err
+		}
+		member.Status = "PENDING"
+		return nil
+	}
+	return p.failRetryAttempt(ctx, item, set, member, command, "SUBMIT", code, gateway.EngineResult{})
+}
+
+func (p *UFISProcessor) failRetryAttempt(ctx context.Context, item *WorkItem, set *UFISPostingSet, member *UFISPostingMember,
+	command ufisCommand, operation, code string, result gateway.EngineResult) error {
+	attempt := p.attempt(command, operation, code, result, item)
+	if err := p.apply(ctx, item, set, UFISPostingMutation{CommandKey: member.CommandKey, MemberFrom: member.Status,
+		MemberTo: "FAILED", SetTo: "SUBMITTING", FailureCode: code, Attempt: attempt}); err != nil {
+		return err
+	}
+	member.Status = "FAILED"
 	return nil
 }
 
@@ -83,6 +119,9 @@ func (p *UFISProcessor) applyCommandResult(ctx context.Context, item *WorkItem, 
 	command ufisCommand, operation string, result gateway.EngineResult, submitErr error) error {
 	from := member.Status
 	if result.Status == gateway.StatusPosted {
+		if operation == "SUBMIT" {
+			p.circuit.RecordSuccess()
+		}
 		if from == "RECONCILIATION_REQUIRED" {
 			// The status lookup confirmed the original command; no new submit occurs.
 		}
@@ -95,11 +134,26 @@ func (p *UFISProcessor) applyCommandResult(ctx context.Context, item *WorkItem, 
 		return nil
 	}
 	if result.Status == gateway.StatusRetryableFailure {
+		if operation == "SUBMIT" {
+			p.circuit.RecordFailure()
+		}
+		code := "RETRYABLE_FAILURE"
+		exhausted := false
+		if item.RetryAttempt+1 >= p.retryPolicy.MaxAttempts {
+			code = "RETRY_ATTEMPTS_EXHAUSTED"
+			exhausted = true
+		} else if !p.retryBudget.TryAcquire(time.Now()) {
+			code = "RETRY_BUDGET_EXHAUSTED"
+			exhausted = true
+		}
+		if exhausted {
+			return p.failRetryAttempt(ctx, item, set, member, command, operation, code, result)
+		}
+		attempt := p.attempt(command, operation, code, result, item)
 		at, err := p.retryPolicy.NextRetryAt(item.RetryAttempt+1, time.Now())
 		if err != nil {
 			return err
 		}
-		attempt := p.attempt(command, operation, "RETRYABLE_FAILURE", result, item)
 		if err := p.apply(ctx, item, set, UFISPostingMutation{CommandKey: member.CommandKey, MemberFrom: from, MemberTo: "PENDING",
 			SetTo: "PENDING", ParentTo: contracts.StatusRetryWait, NextRetryAt: at, Attempt: attempt}); err != nil {
 			return err
@@ -108,6 +162,9 @@ func (p *UFISProcessor) applyCommandResult(ctx context.Context, item *WorkItem, 
 		return nil
 	}
 	if result.Status == gateway.StatusEngineRejected {
+		if operation == "SUBMIT" {
+			p.circuit.RecordSuccess()
+		}
 		attempt := p.attempt(command, operation, "ENGINE_REJECTED", result, item)
 		if err := p.apply(ctx, item, set, UFISPostingMutation{CommandKey: member.CommandKey, MemberFrom: from, MemberTo: "FAILED",
 			SetTo: "SUBMITTING", FailureCode: nonEmpty(result.FailureCode, "ENGINE_REJECTED"), Attempt: attempt}); err != nil {
@@ -115,6 +172,9 @@ func (p *UFISProcessor) applyCommandResult(ctx context.Context, item *WorkItem, 
 		}
 		member.Status = "FAILED"
 		return nil
+	}
+	if operation == "SUBMIT" {
+		p.circuit.ReleaseProbe()
 	}
 	if submitErr != nil {
 		return p.persistUnknown(ctx, item, set, member, command, operation, result, submitErr)

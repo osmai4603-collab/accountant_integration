@@ -678,6 +678,255 @@ func TestUFISProcessorAllNotApplicableHasNoEngineSideEffects(t *testing.T) {
 	}
 }
 
+func TestUFISProcessorTerminatesAfterRetryAttemptsExhausted(t *testing.T) {
+	fixture := newUFISFixture(t, []contracts.PostingPolicy{contracts.PostingPolicyIndependent}, nil, 1, false)
+	key := fixture.singleCommandKey(t)
+	fixture.engine.submitResults[key] = []gateway.EngineResult{{Status: gateway.StatusRetryableFailure, FailureCode: "TEMP"}}
+	fixture.item.RetryAttempt = fixture.processor.retryPolicy.MaxAttempts - 1
+
+	if err := fixture.processor.ProcessClaimed(context.Background(), fixture.item); err != nil {
+		t.Fatal(err)
+	}
+	if fixture.posting.status != contracts.StatusTerminalFailed {
+		t.Fatalf("parent status = %s, want TERMINAL_FAILED", fixture.posting.status)
+	}
+	if !fixture.hasAttemptResult("RETRY_ATTEMPTS_EXHAUSTED") {
+		t.Fatalf("attempt history did not record exhausted attempts: %#v", fixture.posting.attempts)
+	}
+	if fixture.engine.submitCount[key] != 1 {
+		t.Fatalf("engine submissions = %d, want 1", fixture.engine.submitCount[key])
+	}
+}
+
+func TestUFISProcessorTerminatesAfterRetryBudgetExhausted(t *testing.T) {
+	fixture := newUFISFixture(t, []contracts.PostingPolicy{contracts.PostingPolicyIndependent}, nil, 1, false)
+	key := fixture.singleCommandKey(t)
+	fixture.engine.submitResults[key] = []gateway.EngineResult{{Status: gateway.StatusRetryableFailure, FailureCode: "TEMP"}}
+	budget, err := reliability.NewRetryBudget(1, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !budget.TryAcquire(time.Now()) {
+		t.Fatal("could not pre-consume retry budget")
+	}
+	fixture.processor.retryBudget = budget
+
+	if err := fixture.processor.ProcessClaimed(context.Background(), fixture.item); err != nil {
+		t.Fatal(err)
+	}
+	if fixture.posting.status != contracts.StatusTerminalFailed {
+		t.Fatalf("parent status = %s, want TERMINAL_FAILED", fixture.posting.status)
+	}
+	if !fixture.hasAttemptResult("RETRY_BUDGET_EXHAUSTED") {
+		t.Fatalf("attempt history did not record exhausted budget: %#v", fixture.posting.attempts)
+	}
+}
+
+func TestUFISProcessorCircuitBreakerBlocksSubmissionAndSchedulesRetry(t *testing.T) {
+	fixture := newUFISFixture(t, []contracts.PostingPolicy{contracts.PostingPolicyIndependent}, nil, 1, false)
+	key := fixture.singleCommandKey(t)
+	breaker, err := reliability.NewCircuitBreaker(1, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fixture.processor.circuit = breaker
+	fixture.engine.submitResults[key] = []gateway.EngineResult{{Status: gateway.StatusRetryableFailure, FailureCode: "TEMP"}}
+
+	if err := fixture.processor.ProcessClaimed(context.Background(), fixture.item); err != nil {
+		t.Fatal(err)
+	}
+	if fixture.posting.status != contracts.StatusRetryWait {
+		t.Fatalf("retryable failure parent status = %s, want RETRY_WAIT", fixture.posting.status)
+	}
+	if breaker.State() != reliability.CircuitOpen {
+		t.Fatalf("circuit state = %s, want open", breaker.State())
+	}
+	if fixture.engine.submitCount[key] != 1 {
+		t.Fatalf("first pass submissions = %d, want 1", fixture.engine.submitCount[key])
+	}
+
+	next := fixture.posting.reclaim(fixture.item, contracts.StatusProcessing)
+	if err := fixture.processor.ProcessClaimed(context.Background(), next); err != nil {
+		t.Fatal(err)
+	}
+	if fixture.engine.submitCount[key] != 1 {
+		t.Fatalf("open circuit still submitted to engine: %d", fixture.engine.submitCount[key])
+	}
+	if fixture.posting.status != contracts.StatusRetryWait {
+		t.Fatalf("open circuit parent status = %s, want RETRY_WAIT", fixture.posting.status)
+	}
+}
+
+func TestUFISProcessorAtomicGroupCompensatesAfterRetryExhaustion(t *testing.T) {
+	fixture := newUFISFixture(t, []contracts.PostingPolicy{contracts.PostingPolicyAtomic}, nil, 2, false)
+	keys := fixture.commandKeys(t, 2)
+	entryID := uuid.NewString()
+	fixture.engine.submitResults[keys[0]] = []gateway.EngineResult{{Status: gateway.StatusPosted, EntryID: entryID}}
+	fixture.engine.submitResults[keys[1]] = []gateway.EngineResult{{Status: gateway.StatusRetryableFailure, FailureCode: "TEMP"}}
+	fixture.item.RetryAttempt = fixture.processor.retryPolicy.MaxAttempts - 1
+
+	if err := fixture.processor.ProcessClaimed(context.Background(), fixture.item); err != nil {
+		t.Fatal(err)
+	}
+	if len(fixture.reversal.entries) != 1 || fixture.reversal.entries[0] != entryID {
+		t.Fatalf("compensated entries = %#v, want [%s]", fixture.reversal.entries, entryID)
+	}
+	if fixture.posting.status != contracts.StatusTerminalFailed {
+		t.Fatalf("atomic exhaustion parent status = %s, want TERMINAL_FAILED", fixture.posting.status)
+	}
+	sets, err := fixture.posting.GetByParent(context.Background(), fixture.item.Envelope.EventID)
+	if err != nil || len(sets) != 1 || sets[0].Status != "FAILED" {
+		t.Fatalf("atomic exhaustion group = %#v, %v", sets, err)
+	}
+}
+
+func TestUFISProcessorIndependentGroupFinishesAfterRetryExhaustion(t *testing.T) {
+	fixture := newUFISFixture(t, []contracts.PostingPolicy{contracts.PostingPolicyIndependent}, nil, 2, false)
+	keys := fixture.commandKeys(t, 2)
+	fixture.engine.submitResults[keys[0]] = []gateway.EngineResult{{Status: gateway.StatusRetryableFailure, FailureCode: "TEMP"}}
+	fixture.engine.submitResults[keys[1]] = []gateway.EngineResult{{Status: gateway.StatusPosted, EntryID: uuid.NewString()}}
+	fixture.item.RetryAttempt = fixture.processor.retryPolicy.MaxAttempts - 1
+
+	if err := fixture.processor.ProcessClaimed(context.Background(), fixture.item); err != nil {
+		t.Fatal(err)
+	}
+	if fixture.engineSubmitTotal() != 2 {
+		t.Fatalf("independent group submissions = %d, want 2", fixture.engineSubmitTotal())
+	}
+	if fixture.posting.status != contracts.StatusPartiallyPosted {
+		t.Fatalf("independent exhaustion parent status = %s, want PARTIALLY_POSTED", fixture.posting.status)
+	}
+	sets, err := fixture.posting.GetByParent(context.Background(), fixture.item.Envelope.EventID)
+	if err != nil || len(sets) != 1 {
+		t.Fatalf("independent exhaustion group = %#v, %v", sets, err)
+	}
+	for _, member := range sets[0].Members {
+		if member.Status == "PENDING" || member.Status == "SUBMITTED" {
+			t.Fatalf("independent exhaustion left member in %s", member.Status)
+		}
+	}
+}
+
+func TestUFISProcessorCircuitBreakerStillEnforcesRetryAttemptLimit(t *testing.T) {
+	fixture := newUFISFixture(t, []contracts.PostingPolicy{contracts.PostingPolicyIndependent}, nil, 1, false)
+	key := fixture.singleCommandKey(t)
+	breaker, err := reliability.NewCircuitBreaker(1, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	breaker.RecordFailure()
+	fixture.processor.circuit = breaker
+	fixture.item.RetryAttempt = fixture.processor.retryPolicy.MaxAttempts - 1
+
+	if err := fixture.processor.ProcessClaimed(context.Background(), fixture.item); err != nil {
+		t.Fatal(err)
+	}
+	if fixture.engine.submitCount[key] != 0 {
+		t.Fatalf("open circuit submitted to engine %d times", fixture.engine.submitCount[key])
+	}
+	if fixture.posting.status != contracts.StatusTerminalFailed {
+		t.Fatalf("open circuit exhaustion parent status = %s, want TERMINAL_FAILED", fixture.posting.status)
+	}
+	if !fixture.hasAttemptResult("RETRY_ATTEMPTS_EXHAUSTED") {
+		t.Fatalf("attempt history did not record exhausted attempts: %#v", fixture.posting.attempts)
+	}
+}
+
+func TestUFISProcessorCircuitBreakerStillEnforcesRetryBudget(t *testing.T) {
+	fixture := newUFISFixture(t, []contracts.PostingPolicy{contracts.PostingPolicyIndependent}, nil, 1, false)
+	key := fixture.singleCommandKey(t)
+	breaker, err := reliability.NewCircuitBreaker(1, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	breaker.RecordFailure()
+	budget, err := reliability.NewRetryBudget(1, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !budget.TryAcquire(time.Now()) {
+		t.Fatal("could not pre-consume retry budget")
+	}
+	fixture.processor.circuit = breaker
+	fixture.processor.retryBudget = budget
+
+	if err := fixture.processor.ProcessClaimed(context.Background(), fixture.item); err != nil {
+		t.Fatal(err)
+	}
+	if fixture.engine.submitCount[key] != 0 {
+		t.Fatalf("open circuit submitted to engine %d times", fixture.engine.submitCount[key])
+	}
+	if fixture.posting.status != contracts.StatusTerminalFailed {
+		t.Fatalf("open circuit budget exhaustion parent status = %s, want TERMINAL_FAILED", fixture.posting.status)
+	}
+	if !fixture.hasAttemptResult("RETRY_BUDGET_EXHAUSTED") {
+		t.Fatalf("attempt history did not record exhausted budget: %#v", fixture.posting.attempts)
+	}
+}
+
+func TestUFISProcessorStatusLookupUnknownKeepsHalfOpenProbe(t *testing.T) {
+	fixture := newUFISFixture(t, []contracts.PostingPolicy{contracts.PostingPolicyIndependent}, nil, 1, false)
+	key := fixture.singleCommandKey(t)
+	breaker, err := reliability.NewCircuitBreaker(1, 5*time.Millisecond)
+	if err != nil {
+		t.Fatal(err)
+	}
+	breaker.RecordFailure()
+	fixture.processor.circuit = breaker
+	time.Sleep(10 * time.Millisecond)
+	if !breaker.Allow() {
+		t.Fatal("half-open probe was not admitted")
+	}
+	fixture.engine.statusResults[key] = gateway.EngineResult{Status: gateway.StatusInProgress}
+
+	if err := fixture.processor.ProcessClaimed(context.Background(), fixture.item); err != nil {
+		t.Fatal(err)
+	}
+	if fixture.engine.submitCount[key] != 0 {
+		t.Fatalf("half-open probe holder submitted through another path: %d", fixture.engine.submitCount[key])
+	}
+	if fixture.posting.status != contracts.StatusReconciliationRequired {
+		t.Fatalf("status lookup unknown parent status = %s, want RECONCILIATION_REQUIRED", fixture.posting.status)
+	}
+	if breaker.Allow() {
+		t.Fatal("status lookup path released a probe owned by an in-flight submission")
+	}
+}
+
+func (f *ufisFixture) commandKeys(t *testing.T, count int) []string {
+	t.Helper()
+	plan, err := f.processor.planner.Plan(context.Background(), contracts.EconomicEvent{Envelope: f.item.Envelope})
+	if err != nil {
+		t.Fatal(err)
+	}
+	derived, err := derivation.NewService().Derive(context.Background(), contracts.EconomicEvent{Envelope: f.item.Envelope}, plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(derived.Events) != 1 {
+		t.Fatalf("derived events = %d, want 1", len(derived.Events))
+	}
+	keys := make([]string, count)
+	for i := range keys {
+		keys[i] = fmt.Sprintf("%s-draft-%d", derived.Events[0].SubIdempotencyKey, i+1)
+	}
+	return keys
+}
+
+func (f *ufisFixture) singleCommandKey(t *testing.T) string {
+	t.Helper()
+	return f.commandKeys(t, 1)[0]
+}
+
+func (f *ufisFixture) hasAttemptResult(status string) bool {
+	for _, attempt := range f.posting.attempts {
+		if attempt.ResultStatus == status {
+			return true
+		}
+	}
+	return false
+}
+
 func (f *ufisFixture) engineSubmitTotal() int {
 	total := 0
 	for _, count := range f.engine.submitCount {

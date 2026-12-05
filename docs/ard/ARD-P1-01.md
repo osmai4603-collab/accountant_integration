@@ -64,3 +64,51 @@
 
 - نُفذ `ValidatePrecision` كاسم المعيار، مع إبقاء `ValidateScale` كاسم توافق لأن الخطة استخدمت الاسمين.
 - تم الحفاظ على تمثيل JSON المتوافق، مع رفض `null` وحقول المبلغ الناقصة والعملات أو المقاييس غير الصالحة.
+
+---
+
+# ملحق تنفيذ خطة المعالجة المعمارية — إزالة انسداد `ordering_key`
+
+- **المهمة:** `P1-01`
+- **المرحلة:** `P1`
+- **تاريخ الإتمام:** 2026-12-06
+- **الحالة عند الإغلاق:** منفذة
+- **القرار المعتمد:** استثناء `NO_FINANCIAL_IMPACT` فقط؛ يبقى `TERMINAL_FAILED` و`ENGINE_REJECTED` حالات حاجزة للطابور.
+- **البيئة:** حاوية PostgreSQL 16 معزولة على المنفذ المحلي 55432، ومسار بحث schema معزول لكل اختبار تكامل.
+
+## ملخص ملحق النطاق
+
+عُدل استعلام `LifecycleStore.ClaimNext` ليصبح الحد السابق غير حاجز فقط للأحداث في حالة `NO_FINANCIAL_IMPACT`. بقيت حالات `POSTED` و`REJECTED` النهائية حاجزة، كما ظلتا `TERMINAL_FAILED` و`ENGINE_REJECTED` حاجزتين وفق قرار المالك.
+
+أضيف اختبار تكامل يثبت أن الحدث الثاني لنفس `ordering_key` يُسحب بعد انتقال الحدث الأول إلى `NO_FINANCIAL_IMPACT` بمستند قرار UFIS صحيح. كما أضيف تأكيد في اختبار الطابور الموجود بأن `TERMINAL_FAILED` لا يطلق الحدث اللاحق.
+
+## ملف ملحق التغييرات
+
+| الملف/المسار | نوع التغيير | الوصف |
+| --- | --- | --- |
+| `internal/persistence/postgres/lifecycle_store.go` | عُدّل | أضيفت `NO_FINANCIAL_IMPACT` إلى قائمة الحالات غير الحاجزة في استعلام `ClaimNext`. |
+| `internal/persistence/postgres/p2_postgres_integration_test.go` | عُدّل | أضيف اختبار `NO_FINANCIAL_IMPACT` وأُضيف تأكيد استمرار الحجب بعد `TERMINAL_FAILED`. |
+| `docs/ard/ARD-P1-01.md` | عُدّل | توثيق ملحق التنفيذ والقرارات والأدلة. |
+| `docs/plans/architecture_remediation_impl_plan.md` | سيُحدَّث | تسجيل تنفيذ المهمة واعتماد القرار. |
+
+## إثبات معايير القبول
+
+| معيار القبول | الدليل الفعلي | النتيجة |
+| --- | --- | --- |
+| استثناء `NO_FINANCIAL_IMPACT` من الحالات الحاجزة | تعديل `prior.status NOT IN (...)` في `ClaimNext` | محقق |
+| اختبار تكامل PostgreSQL لسحب الحدث اللاحق بعد الحالة النهائية غير المالية | `TestLifecycleStoreAllowsConvoyAfterNoFinancialImpact` اجتاز على PostgreSQL 16 | محقق |
+| إبقاء `TERMINAL_FAILED` حاجزًا | تأكيد إضافي في `TestLifecycleStoreEnforcesConvoyAndRejectsStaleFencing` اجتاز على PostgreSQL 16 | محقق |
+| نجاح الفحوص المطلوبة | `go test -race -count=1 ./internal/persistence/postgres/...` و`go vet ./...` | محقق |
+| مراجعة ذاتية مستقلة للدِف | مراجعة الاستعلام والاختبار وفحص فرق Git | محقق |
+
+## الاختبارات والفحوصات
+
+| الأمر/الفحص | النتيجة |
+| --- | --- |
+| `go vet ./...` | نجح |
+| `go test -race -count=1 ./internal/persistence/postgres/...` | نجح |
+| اختبارات التكامل المركزة مع PostgreSQL 16 و`INTEGRATION_DB_DSN` | نجح الاختباران؛ 0 إخفاقات |
+| تشغيل الحزمة دون DSN قبل البيئة المعزولة | اجتازت الحزمة مع تخطي اختبارات التكامل بسبب عدم ضبط DSN |
+
+- **الاختبارات التي لم تُنفذ:** لا توجد بقية معايير P1-01 غير منفذة.
+- **المراجعة المستقلة:** مراجعة ذاتية منفصلة، ولا يُدَّعى مرور مراجعة منفذ آخر.

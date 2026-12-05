@@ -139,7 +139,8 @@ func initWorkerRuntime(ctx context.Context, cfg config.Config, logger *slog.Logg
 		ufisProcessor, err = orchestration.NewUFISProcessor(lifecycleStore, normalization.NewDefaultRegistry(), validation.NewValidator(),
 			resolver, routing.NewSelector(), planner, derivation.NewService(), derivationStore, evaluator,
 			rulesStore, mapper, postingStore, engineGateway, engineGateway,
-			orchestration.UFISProcessorOptions{EngineTimeout: 30 * time.Second})
+			orchestration.UFISProcessorOptions{EngineTimeout: 30 * time.Second,
+				RetryBudget: retryBudget, CircuitBreaker: circuitBreaker})
 		if err != nil {
 			return fail(err)
 		}

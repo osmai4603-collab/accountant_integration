@@ -177,6 +177,54 @@ func TestLifecycleStoreEnforcesConvoyAndRejectsStaleFencing(t *testing.T) {
 	if err != nil || version != item.Version+1 {
 		t.Fatalf("valid lifecycle transition version=%d err=%v", version, err)
 	}
+	if _, ok, err := lifecycle.ClaimNext(context.Background(), "worker-p2-terminal-test", time.Minute); err != nil || ok {
+		t.Fatalf("later convoy item should remain blocked after TERMINAL_FAILED: ok=%v err=%v", ok, err)
+	}
+}
+
+func TestLifecycleStoreAllowsConvoyAfterNoFinancialImpact(t *testing.T) {
+	pool := newIsolatedIntegrationDB(t)
+	inbox, err := NewInboxStore(pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lifecycle, err := NewLifecycleStore(pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	company := uuid.New()
+	orderingKey := "convoy-no-impact-" + uuid.NewString()
+	base := time.Date(2026, 12, 6, 0, 0, 0, 0, time.UTC)
+	first, err := inbox.Save(context.Background(), testInboxEvent([]byte(`{"n":1}`), company, base, "no-impact-1", "no-impact-1", orderingKey))
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := inbox.Save(context.Background(), testInboxEvent([]byte(`{"n":2}`), company, base.Add(time.Second), "no-impact-2", "no-impact-2", orderingKey))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	item, ok, err := lifecycle.ClaimNext(context.Background(), "worker-p1-no-impact", time.Minute)
+	if err != nil || !ok || item.Envelope.EventID != first.EventID {
+		t.Fatalf("ClaimNext first convoy item = %#v, %v, %v", item, ok, err)
+	}
+	releaseID := insertUfisKnowledgeRelease(t, pool)
+	insertUfisDecision(t, pool, first.EventID, releaseID, "", "NO_FINANCIAL_IMPACT", 0)
+	transition := orchestration.EventTransition{
+		EventID:         item.Envelope.EventID,
+		From:            contracts.StatusProcessing,
+		To:              contracts.StatusNoFinancialImpact,
+		ExpectedVersion: item.Version,
+		FencingToken:    item.FencingToken,
+	}
+	if _, err := lifecycle.Transition(context.Background(), transition); err != nil {
+		t.Fatalf("transition first convoy item to NO_FINANCIAL_IMPACT: %v", err)
+	}
+
+	item, ok, err = lifecycle.ClaimNext(context.Background(), "worker-p1-after-no-impact", time.Minute)
+	if err != nil || !ok || item.Envelope.EventID != second.EventID {
+		t.Fatalf("ClaimNext later convoy item = %#v, %v, %v", item, ok, err)
+	}
 }
 
 func TestMappingStoreChecksAuthorizationAndEffectiveWindow(t *testing.T) {
