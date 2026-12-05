@@ -1,18 +1,21 @@
 # بحث مرجعي من المصادر الرسمية الموثوقة — الأولوية (4): منظومة الموصلات وإدارة `connected_systems` (`Connector Framework & System Lifecycle`)
 
+> [!NOTE]
+> **وثيقة بحث مؤرشفة (منتهية):** هذا البحث التمهيدي أُنجز واستُخدم كمرجع لمرحلة التنفيذ المقابلة. الخطة المنفذة: [../../archive/plans/P12-connector-framework-system-admin.md](../plans/P12-connector-framework-and-system-admin.md)، ودليل الإغلاق: [../../ard/P12-completion-report.md](../../ard/P12-completion-report.md). للحالة الحالية المعتمدة راجع [../../CURRENT_PROJECT_STATUS.md](../../../CURRENT_PROJECT_STATUS.md).
+
 - **تاريخ الإعداد:** 2026-12-03
-- **الأولوية المستهدفة:** الأولوية رقم (4) في [POST_P8_EVALUATION_REVIEW_AR.md](../archive/analysis/POST_P8_EVALUATION_REVIEW_AR.md)
+- **الأولوية المستهدفة:** الأولوية رقم (4) في [POST_P8_EVALUATION_REVIEW_AR.md](./POST_P8_EVALUATION_REVIEW_AR.md)
 - **الملفات المعنية في المشروع:**
-  - [internal/connectors/webhook.go](../../internal/connectors/webhook.go)
-  - [internal/admin/](../../internal/admin/) و[cmd/admin/main.go](../../cmd/admin/main.go)
-  - جدول `connected_systems` في [migrations/000001_init_integration_core.up.sql](../../migrations/000001_init_integration_core.up.sql)
-- **امتداد مرجعي في المشروع:** يبني على [SOURCE_CONNECTORS_OFFICIAL_RESEARCH_AR.md](./SOURCE_CONNECTORS_OFFICIAL_RESEARCH_AR.md) ويركز على الفجوة التنفيذية الحالية (Pull / Batch / OAuth2 / Admin Lifecycle).
+  - [internal/connectors/webhook.go](../../../internal/connectors/webhook.go)
+  - [internal/admin/](../../../internal/admin/) و[cmd/admin/main.go](../../../cmd/admin/main.go)
+  - جدول `connected_systems` في [migrations/000001_init_integration_core.up.sql](../../../migrations/000001_init_integration_core.up.sql)
+- **امتداد مرجعي في المشروع:** يبني على [SOURCE_CONNECTORS_OFFICIAL_RESEARCH_AR.md](../../analysis/SOURCE_CONNECTORS_OFFICIAL_RESEARCH_AR.md) ويركز على الفجوة التنفيذية الحالية (Pull / Batch / OAuth2 / Admin Lifecycle).
 
 ---
 
 ## 1. الخلاصة التنفيذية
 
-لا يزال المكون الخارجي للموصلات في [internal/connectors/webhook.go](../../internal/connectors/webhook.go) يقتصر على استقبال `Webhook` موقع بـ `HMAC-SHA256`. كما أن `P7` أضافت واجهات إدارة `UFIS Rules/Mappings` في `cmd/admin`، لكنها لم تضف واجهات إدارة `connected_systems` (تسجيل الأنظمة القطاعية، ربطها بالمستأجر والشركة والدفاتر المسموحة، تدوير الأسرار، إيقاف الاتصال، ومراقبة صحته).
+لا يزال المكون الخارجي للموصلات في [internal/connectors/webhook.go](../../../internal/connectors/webhook.go) يقتصر على استقبال `Webhook` موقع بـ `HMAC-SHA256`. كما أن `P7` أضافت واجهات إدارة `UFIS Rules/Mappings` في `cmd/admin`، لكنها لم تضف واجهات إدارة `connected_systems` (تسجيل الأنظمة القطاعية، ربطها بالمستأجر والشركة والدفاتر المسموحة، تدوير الأسرار، إيقاف الاتصال، ومراقبة صحته).
 
 ---
 

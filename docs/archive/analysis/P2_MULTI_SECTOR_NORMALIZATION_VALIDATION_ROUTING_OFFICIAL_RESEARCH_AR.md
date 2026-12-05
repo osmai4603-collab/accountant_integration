@@ -1,12 +1,15 @@
 # بحث مرجعي من المصادر الرسمية الموثوقة — الأولوية (2): فتح بوابة الدخول للأحداث المتعددة والقطاعات (`Normalization`, `Validation`, `Routing`)
 
+> [!NOTE]
+> **وثيقة بحث مؤرشفة (منتهية):** هذا البحث التمهيدي أُنجز واستُخدم كمرجع لمرحلة التنفيذ المقابلة. الخطة المنفذة: [../../archive/plans/P10-multi-sector-normalization-validation-routing.md](../../archive/plans/P10-multi-sector-normalization-validation-routing.md)، ودليل الإغلاق: [../../ard/P10-completion-report.md](../../ard/P10-completion-report.md). للحالة الحالية المعتمدة راجع [../../CURRENT_PROJECT_STATUS.md](../../../CURRENT_PROJECT_STATUS.md).
+
 - **تاريخ الإعداد:** 2026-12-03
-- **الأولوية المستهدفة:** الأولوية رقم (2) في [POST_P8_EVALUATION_REVIEW_AR.md](../archive/analysis/POST_P8_EVALUATION_REVIEW_AR.md)
+- **الأولوية المستهدفة:** الأولوية رقم (2) في [POST_P8_EVALUATION_REVIEW_AR.md](./POST_P8_EVALUATION_REVIEW_AR.md)
 - **الملفات المعنية في المشروع:**
-  - [internal/normalization/normalizer.go](../../internal/normalization/normalizer.go)
-  - [internal/validation/validator.go](../../internal/validation/validator.go)
-  - [internal/routing/selector.go](../../internal/routing/selector.go)
-- **امتداد مرجعي في المشروع:** يبني على [NORMALIZATION_OFFICIAL_RESEARCH_AR.md](./NORMALIZATION_OFFICIAL_RESEARCH_AR.md) و[VALIDATION_OFFICIAL_RESEARCH_AR.md](./VALIDATION_OFFICIAL_RESEARCH_AR.md) و[CANONICAL_CONTRACTS_OFFICIAL_RESEARCH_AR.md](./CANONICAL_CONTRACTS_OFFICIAL_RESEARCH_AR.md) ويوجهها لمرحلة التوسع متعدد القطاعات بعد `P8`.
+  - [internal/normalization/normalizer.go](../../../internal/normalization/normalizer.go)
+  - [internal/validation/validator.go](../../../internal/validation/validator.go)
+  - [internal/routing/selector.go](../../../internal/routing/selector.go)
+- **امتداد مرجعي في المشروع:** يبني على [NORMALIZATION_OFFICIAL_RESEARCH_AR.md](../../analysis/NORMALIZATION_OFFICIAL_RESEARCH_AR.md) و[VALIDATION_OFFICIAL_RESEARCH_AR.md](../../analysis/VALIDATION_OFFICIAL_RESEARCH_AR.md) و[CANONICAL_CONTRACTS_OFFICIAL_RESEARCH_AR.md](../../analysis/CANONICAL_CONTRACTS_OFFICIAL_RESEARCH_AR.md) ويوجهها لمرحلة التوسع متعدد القطاعات بعد `P8`.
 
 ---
 

@@ -5,7 +5,7 @@
 - **الفرع:** `main`
 - **Commit:** لم يُنشأ commit؛ التغييرات باقية في شجرة العمل.
 - **الخطة:** [P10-multi-sector-normalization-validation-routing](../archive/plans/P10-multi-sector-normalization-validation-routing.md)
-- **السياق:** بُني التنفيذ على اعتماد `P9` الموثق في [تقرير P9](./P9-completion-report.md) وعلى البحث المرجعي متعدد القطاعات [P2 research](../analysis/P2_MULTI_SECTOR_NORMALIZATION_VALIDATION_ROUTING_OFFICIAL_RESEARCH_AR.md).
+- **السياق:** بُني التنفيذ على اعتماد `P9` الموثق في [تقرير P9](./P9-completion-report.md) وعلى البحث المرجعي متعدد القطاعات [P2 research](../archive/analysis/P2_MULTI_SECTOR_NORMALIZATION_VALIDATION_ROUTING_OFFICIAL_RESEARCH_AR.md).
 
 ## نتيجة المرحلة
 

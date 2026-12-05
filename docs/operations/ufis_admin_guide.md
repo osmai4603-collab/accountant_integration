@@ -1,5 +1,11 @@
 # دليل إدارة إصدارات UFIS
 
+- **الحالة:** نشط
+- **المالك:** Operations/SRE Owner
+- **آخر مراجعة:** 2026-12-05
+- **المصدر المعتمد (Canonical Source):** ./ufis_admin_guide.md
+- **النطاق:** دليل إدارة UFIS التشغيلية.
+
 ## دورة الإصدار
 
 تُدار إصدارات `ufis_financial_rules` و`ufis_accounting_mappings` عبر واجهات

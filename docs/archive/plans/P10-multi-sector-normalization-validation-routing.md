@@ -4,7 +4,7 @@
 > هذه الوثيقة خطة تنفيذ تاريخية مكتملة. الحالة المعتمدة الحالية في [CURRENT_PROJECT_STATUS.md](../../../CURRENT_PROJECT_STATUS.md) وسجلات الإغلاق في [docs/ard/](../../ard/).
 
 - **الحالة:** مكتملة ومتحقق منها بتاريخ 2026-12-04.
-- **المرجع البحثي:** [P2_MULTI_SECTOR_NORMALIZATION_VALIDATION_ROUTING_OFFICIAL_RESEARCH_AR.md](../../analysis/P2_MULTI_SECTOR_NORMALIZATION_VALIDATION_ROUTING_OFFICIAL_RESEARCH_AR.md)
+- **المرجع البحثي:** [P2_MULTI_SECTOR_NORMALIZATION_VALIDATION_ROUTING_OFFICIAL_RESEARCH_AR.md](../analysis/P2_MULTI_SECTOR_NORMALIZATION_VALIDATION_ROUTING_OFFICIAL_RESEARCH_AR.md)
 - **هدف المرحلة:** إزالة القيد الصلب على حدث `commerce.sale.completed` في بوابة الدخول (`Normalization -> Validation -> Routing`) لتفعيل محرك `UFIS (0/1/N)` عبر قطاعات المبيعات والمرتجعات والمشتريات والمخزون والتصنيع والخدمات.
 - **الاعتماد على المرحلة السابقة:** `P8` (معتمدة)؛ يُنصح بتنفيذها بعد `P9` أو بالتوازي معها في حزم مستقلة.
 

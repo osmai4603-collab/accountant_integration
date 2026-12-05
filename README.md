@@ -2,13 +2,13 @@
 
 طبقة تكامل مستقلة بلغة Go تربط الأنظمة القطاعية (POS / ERP / التصنيع / الزراعة / الخدمات) بالمحرك المحاسبي `accountant_engine` عبر واجهاته العامة المنشورة فقط (`pkg/sdk`, `pkg/api/v1`, `pkg/spi/*`).
 
-يعتمد `go.mod` على `accountant_engine v1.0.0` بصورة مستقلة (دون توجيه `replace`). للتطوير المتزامن محلياً مع المستودع الشقيق فقط، يمكن استخدام `go work init . ../accountant_engine` كخيار تطويري اختياري لا يغيّر تبعية البناء المعتمدة. التفاصيل في [تقرير P13](docs/ard/P13-completion-report.md).
+يعتمد `go.mod` على `accountant_engine v1.0.0` بصورة مستقلة (دون توجيه `replace`). للتطوير المتزامن محلياً مع المستودع الشقيق فقط، يمكن استخدام `go work init . ../accountant_engine` كخيار تطويري اختياري لا يغيّر تبعية البناء المعتمدة. التفاصيل في [ARD-P14-01](docs/ard/ARD-P14-01.md).
 
 ## البنية والتوثيق
 
 - [مواصفة المكونات والحدود السياقية](docs/architecture/INTEGRATION_COMPONENTS_AND_BOUNDARIES_SPEC_AR.md)
 - [دراسة التصميم الموجّه بالمجال (DDD)](docs/references/ddd-study-ar.md)
-- [تحليل التكامل والمحرك المحاسبي](docs/archive/analysis/INTEGRATION_AND_ENGINE_ANALYSIS_AR.md)
+- [تحليل التكامل والمحرك المحاسبي](docs/archive/analysis/INTEGRATION_AND_ENGINE_ANALYSIS_AR.md) (مؤرشف)
 - [تحليل المكونات بـ DDD (الاستراتيجي 100% + التكتيكي الانتقائي 20–30%)](docs/analysis/ddd-components/README.md)
 
 ## حالة التنفيذ
@@ -98,9 +98,9 @@ go test -race ./...
 - فعّل REST Pull بضبط `CONNECTOR_PULL_INTERVAL` وبإنشاء موصل `REST_PULL` ذي `base_url` و`allowed_hosts` صريحة وHTTPS إلزامي؛ تمر جميع السجلات إلى `Inbox` عبر `ingestion.InboundPort`، ويحفظ الـcheckpoint بعد قبول الدفعة فقط.
 - تدعم استيرادات الملفات CSV/JSONL وتسجيل checksum، وتشفّر رموز OAuth2 المخزنة؛ لا تدعم Parquet في P12. إعداد OAuth2 يتطلب مرجع سر العميل، ومراجع تدوير refresh token عند استخدام `refresh_token`.
 - مسار P2 الحالي يدعم حدث `commerce.sale.completed` للإصدار `1.0`، ويشترط أن تطابق عملة الحدث العملة الوظيفية وأن يكون سعر الصرف `1`؛ إعدادات الربط الفعالة تُحفظ في `mapping_configs`.
-- مسار UFIS يدعم في P10 أنواع الأحداث المسجلة `pos/commerce.sale.completed`, `pos/commerce.return.completed`, `pos/commerce.proforma.issued`, `erp/procurement.invoice.posted`, `wms/inventory.movement.posted`, و`mes/manufacturing.order.completed`، جميعها بعقد `1.0`. تستخدم المحولات القطاعية الحقول المالية المشتركة (`currency`, `lines`, `taxes`, `discounts`, `totals`) وتنتج `EconomicEvent`؛ يرفض السجل المصدر/النوع/الإصدار غير المسجل، ويرفض المدقق نوع الحدث غير المسجل أو غلافاً بلا `occurred_at` و`effective_at`. تفاصيل خطة التوسع وإغلاقها في [خطة P10](docs/archive/plans/P10-multi-sector-normalization-validation-routing.md) و[تقرير الإتمام](docs/ard/P10-completion-report.md).
+- مسار UFIS يدعم في P10 أنواع الأحداث المسجلة `pos/commerce.sale.completed`, `pos/commerce.return.completed`, `pos/commerce.proforma.issued`, `erp/procurement.invoice.posted`, `wms/inventory.movement.posted`, و`mes/manufacturing.order.completed`، جميعها بعقد `1.0`. تستخدم المحولات القطاعية الحقول المالية المشتركة (`currency`, `lines`, `taxes`, `discounts`, `totals`) وتنتج `EconomicEvent`؛ يرفض السجل المصدر/النوع/الإصدار غير المسجل، ويرفض المدقق نوع الحدث غير المسجل أو غلافاً بلا `occurred_at` و`effective_at`. تفاصيل خطة التوسع وإغلاقها في [خطة P10](docs/archive/plans/P10-multi-sector-normalization-validation-routing.md) (مؤرشفة) و[تقرير الإتمام](docs/ard/P10-completion-report.md).
 
-تفاصيل التهيئة والعقد والأدلة في [خطة المرحلة P2](docs/archive/plans/P2-vertical-slice-mvp.md) و[تقرير إتمامها](docs/ard/P2-completion-report.md).
+تفاصيل التهيئة والعقد والأدلة في [خطة المرحلة P2](docs/archive/plans/P2-vertical-slice-mvp.md) (مؤرشفة) و[تقرير إتمامها](docs/ard/P2-completion-report.md).
 
 ## تشغيل الاعتمادية والتحكم الإداري `P4`
 
@@ -110,7 +110,7 @@ go test -race ./...
 - يضيف العامل تسليم `outbox_messages` عند ضبط `OUTBOX_HMAC_SECRET` (32 بايت على الأقل). عرّف `connected_systems.notification_url` لوجهة HTTPS الموثوقة. يرسل العامل `X-Integration-Signature: sha256=...` و`Idempotency-Key`؛ وعند غياب السر يبقى outbox محفوظاً لكن relay لا يعمل.
 - يحتفظ `RetryBudget` و`CircuitBreaker` بالعدادات في ذاكرة كل عملية عامل؛ اضبط حد الميزانية ونافذتها وعتبة الدائرة من المتغيرات أعلاه، وفعّل `WORKER_HEALTH_ADDR` لنقاط الصحة والمقاييس.
 
-التفاصيل وسجلات قرارات كل مهمة في [تقرير P4](docs/ard/P4-completion-report.md) و[الخطة التفصيلية](docs/archive/plans/P4-reliability-and-governance.md).
+التفاصيل وسجلات قرارات كل مهمة في [تقرير P4](docs/ard/P4-completion-report.md) و[الخطة التفصيلية](docs/archive/plans/P4-reliability-and-governance.md) (مؤرشفة).
 
 ## تشغيل UFIS والترحيل الجزئي `P6`
 

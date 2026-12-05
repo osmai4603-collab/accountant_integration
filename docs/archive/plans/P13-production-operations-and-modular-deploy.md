@@ -4,7 +4,7 @@
 > هذه الوثيقة خطة تنفيذ تاريخية مكتملة. الحالة المعتمدة الحالية في [CURRENT_PROJECT_STATUS.md](../../../CURRENT_PROJECT_STATUS.md) وسجلات الإغلاق في [docs/ard/](../../ard/).
 
 - **الحالة:** تنفيذ جزئي؛ `P13-01` معلّقة على نشر إصدار المحرك والتحقق من البناء المعزول، و`P13-02` مكتملة تقنياً ومتحقق منها محلياً؛ يبقى soak مراقب أطول قبل اعتماد الإنتاج. التفاصيل في [تقرير حالة P13](../../ard/P13-completion-report.md).
-- **المرجع البحثي:** [P5_PRODUCTION_OPERATIONS_AND_MODULAR_DEPLOY_OFFICIAL_RESEARCH_AR.md](../../analysis/P5_PRODUCTION_OPERATIONS_AND_MODULAR_DEPLOY_OFFICIAL_RESEARCH_AR.md)
+- **المرجع البحثي:** [P5_PRODUCTION_OPERATIONS_AND_MODULAR_DEPLOY_OFFICIAL_RESEARCH_AR.md](../analysis/P5_PRODUCTION_OPERATIONS_AND_MODULAR_DEPLOY_OFFICIAL_RESEARCH_AR.md)
 - **هدف المرحلة:** جعل بناء ونشر `accountant_integration` مستقلاً وقابلاً للتكرار في `CI/CD`، ومواءمة آليات الاعتمادية لتشغيل عدة نسخ `Worker`، وإثبات الجاهزية التشغيلية عبر المقاييس واختبارات الضغط والتعافي.
 - **الاعتماد على المرحلة السابقة:** `P8` (معتمدة).
 

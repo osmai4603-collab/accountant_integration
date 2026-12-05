@@ -1,5 +1,11 @@
 # وثيقة مواصفات وخصائص الطبقة التكاملية مع المحرك المحاسبي
 
+- **الحالة:** معتمد
+- **المالك:** Architecture/Domain Owner
+- **آخر مراجعة:** 2026-12-05
+- **المصدر المعتمد (Canonical Source):** ./INTEGRATION_LAYER_SPECIFICATIONS_AND_PROPERTIES_AR.md
+- **النطاق:** خصائص ومواصفات طبقة التكامل التشغيلية والمعمارية.
+
 - **نوع الوثيقة:** مواصفة خصائص ومعايير معمارية (Integration Layer Specifications & Properties)
 - **النطاق:** العلاقة التعاقدية والسلوكية بين طبقة التكامل (`accountant-integration`) والمحرك المحاسبي (`accountant_engine`)
 - **تاريخ الإعداد:** 2026-12-02

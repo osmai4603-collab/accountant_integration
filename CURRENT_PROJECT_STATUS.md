@@ -57,7 +57,7 @@ A component is considered **COMPLETE** only when its implementation, unit/integr
 
 ## 3. Actual Implementation Inventory
 
-This inventory is populated from direct repository inspection, plan reconciliation ([post_evaluation_remediation_impl_plan.md](docs/archive/plans/post_evaluation_remediation_impl_plan.md), [production_hardening_and_scale_impl_plan.md](docs/archive/plans/production_hardening_and_scale_impl_plan.md), [PROJECT_EVALUATION_P21_AR.md](docs/analysis/evaluation/PROJECT_EVALUATION_P21_AR.md)), and verification runs through `2026-12-05` at commit `3c39011`.
+This inventory is populated from direct repository inspection, ARD closure evidence ([ARD-P18-01.md](docs/ard/ARD-P18-01.md)..[ARD-P21-03.md](docs/ard/ARD-P21-03.md)), evaluation reference ([PROJECT_EVALUATION_P21_AR.md](docs/analysis/evaluation/PROJECT_EVALUATION_P21_AR.md)), and verification runs through `2026-12-05` at commit `3c39011`. (Historical planning context: [post_evaluation_remediation_impl_plan.md](docs/archive/plans/post_evaluation_remediation_impl_plan.md) (مؤرشف), [production_hardening_and_scale_impl_plan.md](docs/archive/plans/production_hardening_and_scale_impl_plan.md) (مؤرشف).)
 
 ### 3.1 Fully Implemented Components
 
@@ -85,7 +85,7 @@ Components with existing code where formal phase sign-off or remaining operation
 
 | Component | Implemented Scope | Missing Scope | Remaining Tests / Fixes | Status |
 | --- | --- | --- | --- | --- |
-| *None* | All `P1`–`P21` components are implemented, verified, and formally approved in [production_hardening_and_scale_impl_plan.md](docs/archive/plans/production_hardening_and_scale_impl_plan.md) | — | — | `IMPLEMENTED & VERIFIED` |
+| *None* | All `P1`–`P21` components are implemented, verified, and formally approved (closure evidence: [ARD-P18-01.md](docs/ard/ARD-P18-01.md)..[ARD-P21-03.md](docs/ard/ARD-P21-03.md); current state authority: this document) | — | — | `IMPLEMENTED & VERIFIED` |
 
 ### 3.3 Not Implemented Components
 
@@ -287,7 +287,7 @@ A project is considered **PRODUCTION READY** only when all mandatory phases and 
 
 **Reason:**
 
-- All phases `P18`–`P21` are implemented, verified, and formally approved in [production_hardening_and_scale_impl_plan.md](docs/archive/plans/production_hardening_and_scale_impl_plan.md) with complete ARD records ([ARD-P18-01.md](docs/ard/ARD-P18-01.md)..[ARD-P21-03.md](docs/ard/ARD-P21-03.md)).
+- All phases `P18`–`P21` are implemented, verified, and formally approved based on active closure evidence in ARD records ([ARD-P18-01.md](docs/ard/ARD-P18-01.md)..[ARD-P21-03.md](docs/ard/ARD-P21-03.md)); historical planning context remains archived at [production_hardening_and_scale_impl_plan.md](docs/archive/plans/production_hardening_and_scale_impl_plan.md) (مؤرشف).
 - Final verification on `6c684a4` (live PostgreSQL 16 + `docker-smoke`) and `3c39011` (`gofmt`, `git diff --check`, `go vet ./...`, `go build ./...`, `go test -race -count=1 ./...` across all 29 tested packages) passed cleanly.
 - Deployment templates (`deploy/k8s/`, `deploy/compose/`), Prometheus alerting and Grafana dashboard (`deploy/monitoring/`), and the production runbook ([production-runbook-ar.md](docs/operations/production-runbook-ar.md)) are complete and validated, with all `EV-01`–`EV-10` evidence satisfied.
 

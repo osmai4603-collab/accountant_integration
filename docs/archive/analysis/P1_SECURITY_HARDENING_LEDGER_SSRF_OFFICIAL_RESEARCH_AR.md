@@ -1,12 +1,15 @@
 # بحث مرجعي من المصادر الرسمية الموثوقة — الأولوية (1): إغلاق الثغرات الأمنية المباشرة (`LedgerID` BOLA و`Outbox SSRF`)
 
+> [!NOTE]
+> **وثيقة بحث مؤرشفة (منتهية):** هذا البحث التمهيدي أُنجز واستُخدم كمرجع لمرحلة التنفيذ المقابلة. الخطة المنفذة: [../../archive/plans/P9-security-hardening-ledger-and-ssrf.md](../../archive/plans/P9-security-hardening-ledger-and-ssrf.md)، ودليل الإغلاق: [../../ard/P9-completion-report.md](../../ard/P9-completion-report.md). للحالة الحالية المعتمدة راجع [../../CURRENT_PROJECT_STATUS.md](../../../CURRENT_PROJECT_STATUS.md).
+
 - **تاريخ الإعداد:** 2026-12-03
-- **الأولوية المستهدفة:** الأولوية رقم (1) في [POST_P8_EVALUATION_REVIEW_AR.md](../archive/analysis/POST_P8_EVALUATION_REVIEW_AR.md)
+- **الأولوية المستهدفة:** الأولوية رقم (1) في [POST_P8_EVALUATION_REVIEW_AR.md](./POST_P8_EVALUATION_REVIEW_AR.md)
 - **الملفات المعنية في المشروع:**
-  - [internal/identity/resolver.go](../../internal/identity/resolver.go)
-  - [internal/persistence/postgres/mapping_store.go](../../internal/persistence/postgres/mapping_store.go)
-  - [internal/reliability/outbox.go](../../internal/reliability/outbox.go)
-- **امتداد مرجعي في المشروع:** يبني هذا البحث على الأساس الموثق في [RECONCILIATION_SECURITY_AND_CONTROL_OFFICIAL_RESEARCH_AR.md](./RECONCILIATION_SECURITY_AND_CONTROL_OFFICIAL_RESEARCH_AR.md) ويعالج الثغرتين المفتوحتين تحديداً بعد `P8`.
+  - [internal/identity/resolver.go](../../../internal/identity/resolver.go)
+  - [internal/persistence/postgres/mapping_store.go](../../../internal/persistence/postgres/mapping_store.go)
+  - [internal/reliability/outbox.go](../../../internal/reliability/outbox.go)
+- **امتداد مرجعي في المشروع:** يبني هذا البحث على الأساس الموثق في [RECONCILIATION_SECURITY_AND_CONTROL_OFFICIAL_RESEARCH_AR.md](../../analysis/RECONCILIATION_SECURITY_AND_CONTROL_OFFICIAL_RESEARCH_AR.md) ويعالج الثغرتين المفتوحتين تحديداً بعد `P8`.
 
 ---
 
@@ -33,8 +36,8 @@
 
 ### 2.2 الفجوة الفعلية في الشيفرة الحالية
 
-- في [internal/identity/resolver.go](../../internal/identity/resolver.go)، يستدعي `Resolver.Resolve` دالة `ActiveBinding(ctx, sourceSystem, tenantID, companyID)` ثم يُسند القيمة الواردة من الحدث مباشرة: `resolved.LedgerID = ledgerID`.
-- في [internal/persistence/postgres/mapping_store.go](../../internal/persistence/postgres/mapping_store.go)، يقرأ استعلام `ActiveBinding` من جدول `connected_systems` الأعمدة `(tenant_id, company_id, source_system)` فقط، ولا يتحقق من قائمة أو حقل الدفاتر المسموحة لهذا الاتصال.
+- في [internal/identity/resolver.go](../../../internal/identity/resolver.go)، يستدعي `Resolver.Resolve` دالة `ActiveBinding(ctx, sourceSystem, tenantID, companyID)` ثم يُسند القيمة الواردة من الحدث مباشرة: `resolved.LedgerID = ledgerID`.
+- في [internal/persistence/postgres/mapping_store.go](../../../internal/persistence/postgres/mapping_store.go)، يقرأ استعلام `ActiveBinding` من جدول `connected_systems` الأعمدة `(tenant_id, company_id, source_system)` فقط، ولا يتحقق من قائمة أو حقل الدفاتر المسموحة لهذا الاتصال.
 
 ### 2.3 الضوابط المطلوبة للإغلاق
 
@@ -62,7 +65,7 @@
 
 ### 3.2 الفجوة الفعلية في الشيفرة الحالية
 
-- في [internal/reliability/outbox.go](../../internal/reliability/outbox.go)، يكتفي `SigningPublisher.Publish` بـ `url.Parse` والتحقق من أن البروتوكول `http` أو `https` وأن `User == nil`، مع تعطيل التوجيه عبر `CheckRedirect` (`http.ErrUseLastResponse`).
+- في [internal/reliability/outbox.go](../../../internal/reliability/outbox.go)، يكتفي `SigningPublisher.Publish` بـ `url.Parse` والتحقق من أن البروتوكول `http` أو `https` وأن `User == nil`، مع تعطيل التوجيه عبر `CheckRedirect` (`http.ErrUseLastResponse`).
 - لا يوجد `net.Dialer.Control`، ولا حظر لنطاقات IP الداخلية/المحلية/Metadata، ولا إلزام لـ `HTTPS` في الإنتاج، ولا تحقق من `Allowlist` لنطاقات الوجهات.
 
 ### 3.3 الضوابط المطلوبة للإغلاق

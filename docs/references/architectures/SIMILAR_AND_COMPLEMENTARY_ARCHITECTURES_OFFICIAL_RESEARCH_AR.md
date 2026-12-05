@@ -3,7 +3,7 @@
 - **تاريخ الإعداد:** 2026-12-04
 - **نوع الوثيقة:** بحث معماري معمّق في الأنماط المشابهة والمكملة والبديلة للمعماريات المتمركزة حول المجال (`Clean`, `Onion`, `Hexagonal`)
 - **المصادر الأولية المعتمدة:** Ivar Jacobson (*OOSE* 1992)، Trygve Reenskaug & James Coplien (*DCI* 2009)، Robert C. Martin (*Screaming Architecture* 2011)، Gary Bernhardt (*Functional Core, Imperative Shell* 2012)، Herberto Graça (*Explicit Architecture* 2017)، Jimmy Bogard (*Vertical Slice Architecture* 2018)، Martin Fowler (*PresentationDomainDataLayering*), Mark Richards & Neal Ford (*Fundamentals of Software Architecture* 2020)
-- **وثائق ذات صلة في المشروع:** [ARCHITECTURES_COMPARISON_AND_UNIFIED_GUIDE_AR.md](ARCHITECTURES_COMPARISON_AND_UNIFIED_GUIDE_AR.md)، [CLEAN_ARCHITECTURE_OFFICIAL_RESEARCH_AR.md](CLEAN_ARCHITECTURE_OFFICIAL_RESEARCH_AR.md)، [ONION_ARCHITECTURE_OFFICIAL_RESEARCH_AR.md](ONION_ARCHITECTURE_OFFICIAL_RESEARCH_AR.md)، [HEXAGONAL_ARCHITECTURE_OFFICIAL_RESEARCH_AR.md](HEXAGONAL_ARCHITECTURE_OFFICIAL_RESEARCH_AR.md)، [modular-monolith-guide-ar.md](../references/modular-monolith-guide-ar.md)
+- **وثائق ذات صلة في المشروع:** [ARCHITECTURES_COMPARISON_AND_UNIFIED_GUIDE_AR.md](../../analysis/ARCHITECTURES_COMPARISON_AND_UNIFIED_GUIDE_AR.md)، [CLEAN_ARCHITECTURE_OFFICIAL_RESEARCH_AR.md](CLEAN_ARCHITECTURE_OFFICIAL_RESEARCH_AR.md)، [ONION_ARCHITECTURE_OFFICIAL_RESEARCH_AR.md](ONION_ARCHITECTURE_OFFICIAL_RESEARCH_AR.md)، [HEXAGONAL_ARCHITECTURE_OFFICIAL_RESEARCH_AR.md](HEXAGONAL_ARCHITECTURE_OFFICIAL_RESEARCH_AR.md)، [modular-monolith-guide-ar.md](../modular-monolith-guide-ar.md)
 
 ---
 
@@ -204,7 +204,7 @@ flowchart TD
 
 ## 8. الوحدة المتراصة المعيارية (`Modular Monolith` — المستوى الكلي المكمل)
 
-- **الموقع المرجعي في المشروع:** موثق بالتفصيل في [modular-monolith-guide-ar.md](../references/modular-monolith-guide-ar.md).
+- **الموقع المرجعي في المشروع:** موثق بالتفصيل في [modular-monolith-guide-ar.md](../modular-monolith-guide-ar.md).
 - **الدور مقارنة بالثلاثي الأساسي:** بينما تجيب المعماريات النظيفة والبصلية والسداسية عن سؤال **«كيف نرتّب الداخل ونعزله عن البنية التحتية في وحدة/خدمة واحدة؟» (`Micro-Architecture`)**، يجيب نمط `Modular Monolith` عن سؤال **«كيف نقسم النظام الكلي إلى وحدات مجال مستقلة (`Bounded Contexts`) في مستودع ونشر موحد؟» (`Macro-Architecture`)**.
 - **التكامل العملي:** كل وحدة (`Module`) في `Modular Monolith` قد تتبنى داخلياً **المعمارية السداسية** أو **البصلية** أو **النظيفة** أو **الشرائح الرأسية** حسب تعقيد مجالها، بينما تحفظ حدود `Modular Monolith` عدم تداخل جداول وواجهات الوحدات مع بعضها.
 

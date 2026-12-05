@@ -4,7 +4,7 @@
 > هذه الوثيقة خطة تنفيذ تاريخية مكتملة. الحالة المعتمدة الحالية في [CURRENT_PROJECT_STATUS.md](../../../CURRENT_PROJECT_STATUS.md) وسجلات الإغلاق في [docs/ard/](../../ard/).
 
 - **الحالة:** مكتملة ومتحقق منها بعد P10
-- **المرجع البحثي:** [P3_MULTI_CURRENCY_FX_ACCOUNTING_OFFICIAL_RESEARCH_AR.md](../../analysis/P3_MULTI_CURRENCY_FX_ACCOUNTING_OFFICIAL_RESEARCH_AR.md)
+- **المرجع البحثي:** [P3_MULTI_CURRENCY_FX_ACCOUNTING_OFFICIAL_RESEARCH_AR.md](../analysis/P3_MULTI_CURRENCY_FX_ACCOUNTING_OFFICIAL_RESEARCH_AR.md)
 - **هدف المرحلة:** إزالة قيد العملة الواحدة (`1:1`) في مسار `UFIS` ودعم ترجمة المعاملات بالعملات الأجنبية وفق `IAS 21` و`ISO 4217` مع حفظ التوازن والدقة وتوثيق مصدر سعر الصرف.
 - **الاعتماد على المرحلة السابقة:** `P8` (معتمدة).
 

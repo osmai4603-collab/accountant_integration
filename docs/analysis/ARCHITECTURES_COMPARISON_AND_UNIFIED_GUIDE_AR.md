@@ -3,10 +3,10 @@
 - **تاريخ الإعداد:** 2026-12-04
 - **نوع الوثيقة:** مرجع معماري موحّد يجمع ويقارن بين الدراسات المستقلة المعتمدة على المصادر الرسمية
 - **الدراسات المستقلة المرجعية:**
-  - المعمارية النظيفة: [CLEAN_ARCHITECTURE_OFFICIAL_RESEARCH_AR.md](CLEAN_ARCHITECTURE_OFFICIAL_RESEARCH_AR.md)
-  - المعمارية البصلية: [ONION_ARCHITECTURE_OFFICIAL_RESEARCH_AR.md](ONION_ARCHITECTURE_OFFICIAL_RESEARCH_AR.md)
-  - المعمارية السداسية: [HEXAGONAL_ARCHITECTURE_OFFICIAL_RESEARCH_AR.md](HEXAGONAL_ARCHITECTURE_OFFICIAL_RESEARCH_AR.md)
-  - المعماريات المشابهة والبديلة: [SIMILAR_AND_COMPLEMENTARY_ARCHITECTURES_OFFICIAL_RESEARCH_AR.md](SIMILAR_AND_COMPLEMENTARY_ARCHITECTURES_OFFICIAL_RESEARCH_AR.md)
+  - المعمارية النظيفة: [CLEAN_ARCHITECTURE_OFFICIAL_RESEARCH_AR.md](../references/architectures/CLEAN_ARCHITECTURE_OFFICIAL_RESEARCH_AR.md)
+  - المعمارية البصلية: [ONION_ARCHITECTURE_OFFICIAL_RESEARCH_AR.md](../references/architectures/ONION_ARCHITECTURE_OFFICIAL_RESEARCH_AR.md)
+  - المعمارية السداسية: [HEXAGONAL_ARCHITECTURE_OFFICIAL_RESEARCH_AR.md](../references/architectures/HEXAGONAL_ARCHITECTURE_OFFICIAL_RESEARCH_AR.md)
+  - المعماريات المشابهة والبديلة: [SIMILAR_AND_COMPLEMENTARY_ARCHITECTURES_OFFICIAL_RESEARCH_AR.md](../references/architectures/SIMILAR_AND_COMPLEMENTARY_ARCHITECTURES_OFFICIAL_RESEARCH_AR.md)
 - **مراجع سياقية ذات صلة في المشروع:** [ddd-study-ar.md](../references/ddd-study-ar.md)، [modular-monolith-guide-ar.md](../references/modular-monolith-guide-ar.md)، [architecture-verification-guide-ar.md](../references/architecture-verification-guide-ar.md)
 
 ---
@@ -206,7 +206,7 @@ flowchart TD
 
 ## 10. موقع المعماريات المشابهة والبديلة في الصورة الكاملة
 
-لفهم الصورة الكاملة دون تحيز أعمى للثلاثي الكلاسيكي (المفصل في [SIMILAR_AND_COMPLEMENTARY_ARCHITECTURES_OFFICIAL_RESEARCH_AR.md](SIMILAR_AND_COMPLEMENTARY_ARCHITECTURES_OFFICIAL_RESEARCH_AR.md)):
+لفهم الصورة الكاملة دون تحيز أعمى للثلاثي الكلاسيكي (المفصل في [SIMILAR_AND_COMPLEMENTARY_ARCHITECTURES_OFFICIAL_RESEARCH_AR.md](../references/architectures/SIMILAR_AND_COMPLEMENTARY_ARCHITECTURES_OFFICIAL_RESEARCH_AR.md)):
 
 - **`BCE / EBI` و`DCI`:** يمثلان الجذور الفكرية والتكتيكية لفصل الكيانات عن سياق حالات الاستخدام.
 - **`Screaming Architecture`:** قاعدة إضافية تلزم **كل** المعماريات السابقة بتسمية هيكل المشروع باسم المجال (`Accounting`, `Ingestion`) لا باسم الإطار.

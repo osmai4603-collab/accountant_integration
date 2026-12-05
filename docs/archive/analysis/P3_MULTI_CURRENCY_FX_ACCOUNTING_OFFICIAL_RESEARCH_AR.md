@@ -1,17 +1,20 @@
 # بحث مرجعي من المصادر الرسمية الموثوقة — الأولوية (3): دعم العملات المتعددة وأسعار الصرف (`Multi-Currency & FX`)
 
+> [!NOTE]
+> **وثيقة بحث مؤرشفة (منتهية):** هذا البحث التمهيدي أُنجز واستُخدم كمرجع لمرحلة التنفيذ المقابلة. الخطة المنفذة: [../../archive/plans/P11-multi-currency-fx-and-accounting.md](../plans/P11-multi-currency-and-fx-accounting.md)، ودليل الإغلاق: [../../ard/P11-completion-report.md](../../ard/P11-completion-report.md). للحالة الحالية المعتمدة راجع [../../CURRENT_PROJECT_STATUS.md](../../../CURRENT_PROJECT_STATUS.md).
+
 - **تاريخ الإعداد:** 2026-12-03
-- **الأولوية المستهدفة:** الأولوية رقم (3) في [POST_P8_EVALUATION_REVIEW_AR.md](../archive/analysis/POST_P8_EVALUATION_REVIEW_AR.md)
+- **الأولوية المستهدفة:** الأولوية رقم (3) في [POST_P8_EVALUATION_REVIEW_AR.md](./POST_P8_EVALUATION_REVIEW_AR.md)
 - **الملفات المعنية في المشروع:**
-  - [internal/mapping/derived.go](../../internal/mapping/derived.go) (الأسطر 178–190)
-  - [internal/mapping/mapper.go](../../internal/mapping/mapper.go) (الأسطر 110–125)
-  - [internal/contracts/money.go](../../internal/contracts/money.go)
+  - [internal/mapping/derived.go](../../../internal/mapping/derived.go) (الأسطر 178–190)
+  - [internal/mapping/mapper.go](../../../internal/mapping/mapper.go) (الأسطر 110–125)
+  - [internal/contracts/money.go](../../../internal/contracts/money.go)
 
 ---
 
 ## 1. الخلاصة التنفيذية
 
-ما زال كل من المسار القديم [mapper.go](../../internal/mapping/mapper.go) والمسار الجديد المشتق [derived.go](../../internal/mapping/derived.go) يفرضان قيداً صريحاً (`Fail-Closed`) يشترط أن تطابق العملة الوظيفية (`FunctionalCurrency`) عملة الحدث (`event.Currency`)، مع تثبيت سعر الصرف على `1` ورفض أي `ExchangeRateSource` غير فارغ. يمثل هذا القيد عائقاً أساسياً أمام الشركات متعددة العملات وقطاعات التجارة والتصنيع العابرة للعملات.
+ما زال كل من المسار القديم [mapper.go](../../../internal/mapping/mapper.go) والمسار الجديد المشتق [derived.go](../../../internal/mapping/derived.go) يفرضان قيداً صريحاً (`Fail-Closed`) يشترط أن تطابق العملة الوظيفية (`FunctionalCurrency`) عملة الحدث (`event.Currency`)، مع تثبيت سعر الصرف على `1` ورفض أي `ExchangeRateSource` غير فارغ. يمثل هذا القيد عائقاً أساسياً أمام الشركات متعددة العملات وقطاعات التجارة والتصنيع العابرة للعملات.
 
 ---
 

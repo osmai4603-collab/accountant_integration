@@ -1,11 +1,14 @@
 # تقرير حالة المرحلة `P13` — تهيئة النشر والتشغيل واسع النطاق
 
+> [!NOTE]
+> **تنبيه لقطة تاريخية (تم التجاوز):** يوثق هذا التقرير حالة المرحلة `P13` بتاريخ `2026-12-04` قبل إغلاق اعتماد المحرك واختبارات `soak` الحية. أُغلقت جميع المعلقات الواردة هنا لاحقاً في [ARD-P14-01.md](ARD-P14-01.md) (عزل `go.mod` ونشر `v1.0.0`) و[ARD-P18-03.md](ARD-P18-03.md)، والمرجع المعتمد للحالة الحالية هو [CURRENT_PROJECT_STATUS.md](../../CURRENT_PROJECT_STATUS.md).
+
 - **التاريخ:** 2026-12-04
 - **الحالة:** **غير مكتملة — متوقفة على اعتماد خارجي وsoak إنتاجي أطول.**
 - **الفرع:** `main`
 - **Commit:** `738963d` (`2.5 P13 workspace`)؛ شجرة العمل نظيفة.
 - **الخطة:** [P13-production-operations-and-modular-deploy](../archive/plans/P13-production-operations-and-modular-deploy.md)
-- **البحث المرجعي:** [P5 production operations](../analysis/P5_PRODUCTION_OPERATIONS_AND_MODULAR_DEPLOY_OFFICIAL_RESEARCH_AR.md)
+- **البحث المرجعي:** [P5 production operations](../archive/analysis/P5_PRODUCTION_OPERATIONS_AND_MODULAR_DEPLOY_OFFICIAL_RESEARCH_AR.md)
 
 ## حالة المهام
 

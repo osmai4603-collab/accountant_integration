@@ -5,7 +5,7 @@
 
 - **الحالة:** مكتملة ومتحقق منها بتاريخ 2026-12-04؛ اكتملت `P12-01` و`P12-02`.
 - **تقرير الإغلاق:** [P12-completion-report.md](../../ard/P12-completion-report.md)
-- **المرجع البحثي:** [P4_CONNECTOR_FRAMEWORK_AND_SYSTEM_ADMIN_OFFICIAL_RESEARCH_AR.md](../../analysis/P4_CONNECTOR_FRAMEWORK_AND_SYSTEM_ADMIN_OFFICIAL_RESEARCH_AR.md)
+- **المرجع البحثي:** [P4_CONNECTOR_FRAMEWORK_AND_SYSTEM_ADMIN_OFFICIAL_RESEARCH_AR.md](../analysis/P4_CONNECTOR_FRAMEWORK_AND_SYSTEM_ADMIN_OFFICIAL_RESEARCH_AR.md)
 - **هدف المرحلة:** بناء إطار موحد للموصلات (`Webhook`, `API Pull`, `Batch Import`, `OAuth2`) وتمكين إدارة دورة حياة الأنظمة المتصلة (`connected_systems`) وأسرارها وحالتها من `cmd/admin` بحوكمة `RBAC/SoD/Audit`.
 - **الاعتماد على المرحلة السابقة:** `P8` (معتمدة) و`P9-01` (تقييد `allowed_ledger_ids` في `connected_systems`).
 

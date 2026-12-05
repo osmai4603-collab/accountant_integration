@@ -5,7 +5,7 @@
 
 - **الحالة:** معتمدة؛ اكتملت `P9-01` و`P9-02` بتاريخ 2026-12-04.
 - **تقرير الإغلاق:** [P9-completion-report.md](../../ard/P9-completion-report.md)
-- **المرجع البحثي:** [P1_SECURITY_HARDENING_LEDGER_SSRF_OFFICIAL_RESEARCH_AR.md](../../analysis/P1_SECURITY_HARDENING_LEDGER_SSRF_OFFICIAL_RESEARCH_AR.md)
+- **المرجع البحثي:** [P1_SECURITY_HARDENING_LEDGER_SSRF_OFFICIAL_RESEARCH_AR.md](../analysis/P1_SECURITY_HARDENING_LEDGER_SSRF_OFFICIAL_RESEARCH_AR.md)
 - **هدف المرحلة:** إغلاق ثغرتي التفويض على مستوى الدفتر (`BOLA`) وتزوير الطلب من جانب الخادم (`SSRF` / `DNS Rebinding`) قبل فتح المنصة لأنظمة خارجية جديدة.
 - **الاعتماد على المرحلة السابقة:** اكتمال واعتماد `P8` ([P8-completion-report.md](../../ard/P8-completion-report.md)).
 

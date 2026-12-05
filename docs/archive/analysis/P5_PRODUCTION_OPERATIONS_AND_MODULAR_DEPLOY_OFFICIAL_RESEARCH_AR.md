@@ -1,12 +1,15 @@
 # بحث مرجعي من المصادر الرسمية الموثوقة — الأولوية (5): تهيئة النشر والتشغيل واسع النطاق (`Go Modules / Workspaces`, `Distributed Reliability`, `Load Testing`)
 
+> [!NOTE]
+> **وثيقة بحث مؤرشفة (منتهية):** هذا البحث التمهيدي أُنجز واستُخدم كمرجع لمرحلة التنفيذ المقابلة. الخطة المنفذة: [../../archive/plans/P13-production-operations-and-modular-deploy.md](../../archive/plans/P13-production-operations-and-modular-deploy.md)، ودليل الإغلاق: [../../ard/P13-completion-report.md](../../ard/P13-completion-report.md). للحالة الحالية المعتمدة راجع [../../CURRENT_PROJECT_STATUS.md](../../../CURRENT_PROJECT_STATUS.md).
+
 - **تاريخ الإعداد:** 2026-12-03
-- **الأولوية المستهدفة:** الأولوية رقم (5) في [POST_P8_EVALUATION_REVIEW_AR.md](../archive/analysis/POST_P8_EVALUATION_REVIEW_AR.md)
+- **الأولوية المستهدفة:** الأولوية رقم (5) في [POST_P8_EVALUATION_REVIEW_AR.md](./POST_P8_EVALUATION_REVIEW_AR.md)
 - **الملفات المعنية في المشروع:**
-  - [go.mod](../../go.mod)
-  - [internal/reliability/retry.go](../../internal/reliability/retry.go)
-  - [internal/observability/](../../internal/observability/)
-- **امتداد مرجعي في المشروع:** يبني على [RELIABILITY_AND_RECOVERY_OFFICIAL_RESEARCH_AR.md](./RELIABILITY_AND_RECOVERY_OFFICIAL_RESEARCH_AR.md) ويعالج فجوات التشغيل متعدد النسخ وبناء CI/CD.
+  - [go.mod](../../../go.mod)
+  - [internal/reliability/retry.go](../../../internal/reliability/retry.go)
+  - [internal/observability/](../../../internal/observability/)
+- **امتداد مرجعي في المشروع:** يبني على [RELIABILITY_AND_RECOVERY_OFFICIAL_RESEARCH_AR.md](../../analysis/RELIABILITY_AND_RECOVERY_OFFICIAL_RESEARCH_AR.md) ويعالج فجوات التشغيل متعدد النسخ وبناء CI/CD.
 
 ---
 
@@ -15,7 +18,7 @@
 تغطي الأولوية الخامسة ثلاث قضايا تشغيلية وهندسية متبقية بعد `P8`:
 
 1. **الاعتماد المحلي في `go.mod`:** وجود `replace github.com/osmai4603-collab/accounting_engine => ../accountant_engine` يربط بناء المشروع بمسار مجاور محلي، وهو غير مناسب لبناء `CI/CD` مستقل أو نشر حاويات منفصلة.
-2. **محلية عدادات الاعتمادية:** `RetryBudget` و`CircuitBreaker` في [internal/reliability/retry.go](../../internal/reliability/retry.go) يعملان بذاكرة كل عملية `Worker` على حدة، ما يعني انقسام الميزانية ودائرة الحماية عند تشغيل عدة نسخ (`Replicas`).
+2. **محلية عدادات الاعتمادية:** `RetryBudget` و`CircuitBreaker` في [internal/reliability/retry.go](../../../internal/reliability/retry.go) يعملان بذاكرة كل عملية `Worker` على حدة، ما يعني انقسام الميزانية ودائرة الحماية عند تشغيل عدة نسخ (`Replicas`).
 3. **إثبات الجاهزية تحت الضغط والتعافي:** الحاجة لاختبارات ضغط طويلة الأمد (`Soak / Load Tests`) ومحاكاة الأعطال (`Fault Injection`) لقياس سلوك الـ `Lease` وتراكم `Outbox` و`DLQ`.
 
 ---

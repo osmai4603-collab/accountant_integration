@@ -1,5 +1,11 @@
 # دليل التشغيل والاسترداد الإنتاجي (`Production Runbook`)
 
+- **الحالة:** نشط
+- **المالك:** Operations/SRE Owner
+- **آخر مراجعة:** 2026-12-05
+- **المصدر المعتمد (Canonical Source):** ./production-runbook-ar.md
+- **النطاق:** دليل تشغيل واسترداد وإجراءات الإنتاج.
+
 - **النظام:** `accountant_integration`
 - **المرجع التنظيمي:** [CURRENT_PROJECT_STATUS.md](../../CURRENT_PROJECT_STATUS.md)
 - **قوالب النشر:** [README.md](../../deploy/k8s/README.md) | [docker-compose.prod.yml](../../deploy/compose/docker-compose.prod.yml)

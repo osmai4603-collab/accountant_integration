@@ -1,5 +1,11 @@
 # وثيقة مكونات طبقة التكامل ومسؤولياتها وحدودها السياقية
 
+- **الحالة:** معتمد
+- **المالك:** Architecture/Domain Owner
+- **آخر مراجعة:** 2026-12-05
+- **المصدر المعتمد (Canonical Source):** ./INTEGRATION_COMPONENTS_AND_BOUNDARIES_SPEC_AR.md
+- **النطاق:** مكونات طبقة التكامل وحدودها والسياقات المقيّدة.
+
 - **نوع الوثيقة:** مواصفة معمارية مجردة من التقنيات (Technology-Agnostic Architecture Specification)
 - **النطاق:** طبقة التكامل المحاسبي (`accountant-integration`) بوصفها سياقاً محدوداً مستقلاً (Bounded Context)
 - **تاريخ الإعداد:** 2026-12-02
