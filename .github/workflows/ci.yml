@@ -83,6 +83,9 @@ jobs:
       - name: Build
         run: go build ./...
 
+      - name: Run architecture boundary contract tests
+        run: go test -race -count=1 ./tests/contract
+
       - name: Run race-enabled tests with coverage
         run: |
           go test -race -count=1 -coverprofile=coverage.out ./...
@@ -116,4 +119,3 @@ jobs:
 
       - name: Verify non-root user and binary health
         run: make docker-smoke IMAGE_TAG=${{ github.sha }}
-

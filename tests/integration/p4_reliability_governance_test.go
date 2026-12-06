@@ -12,7 +12,9 @@ import (
 	"github.com/osmai4603-collab/accountant_integration/internal/contracts"
 	"github.com/osmai4603-collab/accountant_integration/internal/engine/port"
 	"github.com/osmai4603-collab/accountant_integration/internal/orchestration"
-	postgresstore "github.com/osmai4603-collab/accountant_integration/internal/persistence/postgres"
+	adminpostgres "github.com/osmai4603-collab/accountant_integration/internal/persistence/postgres/admin"
+	ingestionpostgres "github.com/osmai4603-collab/accountant_integration/internal/persistence/postgres/ingestion"
+	orchestrationpostgres "github.com/osmai4603-collab/accountant_integration/internal/persistence/postgres/orchestration"
 	"github.com/osmai4603-collab/accountant_integration/internal/reconciliation"
 	"github.com/osmai4603-collab/accountant_integration/internal/reliability"
 	"github.com/osmai4603-collab/accountant_integration/internal/security"
@@ -232,7 +234,7 @@ func TestP4ReplayChecksPostedStatusBeforeUpdatingLifecycle(t *testing.T) {
 	}
 	entryID := uuid.NewString()
 	status := &fixedStatusReader{result: port.EngineResult{Status: port.StatusPosted, EntryID: entryID}}
-	replayStore, err := postgresstore.NewReplayStore(fixture.Integration)
+	replayStore, err := adminpostgres.NewReplayStore(fixture.Integration)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -278,7 +280,7 @@ func TestP4OutboxRelayPersistsRetryAndCompletesDelivery(t *testing.T) {
 	if worked, err := processor.ProcessOne(ctx); err != nil || !worked {
 		t.Fatalf("terminal processing worked=%v err=%v", worked, err)
 	}
-	store, err := postgresstore.NewOutboxStore(fixture.Integration)
+	store, err := ingestionpostgres.NewOutboxStore(fixture.Integration)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -331,7 +333,7 @@ func TestP4ReconciliationPersistsRunAndRequiresEvidenceToResolve(t *testing.T) {
 	if worked, err := processor.ProcessOne(context.Background()); err != nil || !worked {
 		t.Fatalf("post reconciliation sample sale worked=%v err=%v", worked, err)
 	}
-	store, err := postgresstore.NewReconciliationStore(fixture.Integration)
+	store, err := orchestrationpostgres.NewReconciliationStore(fixture.Integration)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -389,7 +391,7 @@ func TestP4ReconciliationPersistsRunAndRequiresEvidenceToResolve(t *testing.T) {
 
 func TestP4AuditStoreIsAppendOnlyAndMaintainsTenantHashChain(t *testing.T) {
 	fixture := testsupport.NewSaleFixture(t)
-	store, err := postgresstore.NewAuditStore(fixture.Integration)
+	store, err := orchestrationpostgres.NewAuditStore(fixture.Integration)
 	if err != nil {
 		t.Fatal(err)
 	}

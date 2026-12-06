@@ -15,7 +15,10 @@ import (
 	"github.com/osmai4603-collab/accountant_integration/internal/connectors"
 	"github.com/osmai4603-collab/accountant_integration/internal/ingestion"
 	"github.com/osmai4603-collab/accountant_integration/internal/observability"
-	postgresstore "github.com/osmai4603-collab/accountant_integration/internal/persistence/postgres"
+	adminpostgres "github.com/osmai4603-collab/accountant_integration/internal/persistence/postgres/admin"
+	connectorpostgres "github.com/osmai4603-collab/accountant_integration/internal/persistence/postgres/connectors"
+	ingestionpostgres "github.com/osmai4603-collab/accountant_integration/internal/persistence/postgres/ingestion"
+	schemapostgres "github.com/osmai4603-collab/accountant_integration/internal/persistence/postgres/schema"
 	"github.com/osmai4603-collab/accountant_integration/internal/server"
 	"github.com/osmai4603-collab/accountant_integration/internal/tracecontext"
 )
@@ -47,11 +50,11 @@ func run() error {
 		integrationPool.Close()
 		return errors.New("API could not connect to the integration database")
 	}
-	if err := postgresstore.CheckIntegrationSchema(startupCtx, integrationPool); err != nil {
+	if err := schemapostgres.CheckIntegrationSchema(startupCtx, integrationPool); err != nil {
 		integrationPool.Close()
 		return errors.New("API integration schema is unavailable; apply the documented migrations")
 	}
-	inboxStore, err := postgresstore.NewInboxStore(integrationPool)
+	inboxStore, err := ingestionpostgres.NewInboxStore(integrationPool)
 	if err != nil {
 		integrationPool.Close()
 		return err
@@ -61,8 +64,8 @@ func run() error {
 		integrationPool.Close()
 		return err
 	}
-	secretProvider, err := postgresstore.NewPostgresWebhookSecretProvider(
-		integrationPool, postgresstore.EnvSecretRefResolver{}, connectors.EnvSecretProvider{})
+	secretProvider, err := connectorpostgres.NewPostgresWebhookSecretProvider(
+		integrationPool, connectorpostgres.EnvSecretRefResolver{}, connectors.EnvSecretProvider{})
 	if err != nil {
 		integrationPool.Close()
 		return err
@@ -72,7 +75,7 @@ func run() error {
 		integrationPool.Close()
 		return err
 	}
-	statusStore, err := postgresstore.NewStatusStore(integrationPool)
+	statusStore, err := adminpostgres.NewStatusStore(integrationPool)
 	if err != nil {
 		integrationPool.Close()
 		return err
@@ -85,7 +88,7 @@ func run() error {
 	readinessCheck := func(ctx context.Context) error {
 		checkCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
 		defer cancel()
-		return errors.Join(integrationPool.Ping(checkCtx), postgresstore.CheckIntegrationSchema(checkCtx, integrationPool))
+		return errors.Join(integrationPool.Ping(checkCtx), schemapostgres.CheckIntegrationSchema(checkCtx, integrationPool))
 	}
 	health := server.NewHealthRegistry(cfg.ServiceName, readinessCheck)
 

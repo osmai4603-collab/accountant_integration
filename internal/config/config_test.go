@@ -6,6 +6,27 @@ import (
 	"time"
 )
 
+func TestLoadEngineAdminReadOnlyDSNFallback(t *testing.T) {
+	clearLifecycleEnv(t)
+	t.Setenv("ENGINE_DB_DSN", "postgres://worker@engine/accountant_engine")
+	cfg, err := Load("accountant-integration-admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.EngineAdminReadOnlyDSN != "postgres://worker@engine/accountant_engine" {
+		t.Fatalf("fallback admin DSN = %q", cfg.EngineAdminReadOnlyDSN)
+	}
+
+	t.Setenv("ENGINE_ADMIN_READONLY_DB_DSN", "postgres://admin_readonly@engine/accountant_engine")
+	cfg, err = Load("accountant-integration-admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.EngineAdminReadOnlyDSN != "postgres://admin_readonly@engine/accountant_engine" {
+		t.Fatalf("dedicated admin DSN = %q", cfg.EngineAdminReadOnlyDSN)
+	}
+}
+
 // clearLifecycleEnv removes every variable that Load reads so each test sees
 // deterministic defaults instead of the developer's shell environment.
 func clearLifecycleEnv(t *testing.T) {
@@ -15,6 +36,7 @@ func clearLifecycleEnv(t *testing.T) {
 		"HTTP_ADDR",
 		"INTEGRATION_DB_DSN",
 		"ENGINE_DB_DSN",
+		"ENGINE_ADMIN_READONLY_DB_DSN",
 		"OUTBOX_HMAC_SECRET",
 		"OUTBOX_ALLOWED_HOSTS",
 		"SHUTDOWN_GRACE_PERIOD",

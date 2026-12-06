@@ -30,7 +30,8 @@ import (
 	"github.com/osmai4603-collab/accountant_integration/internal/mapping"
 	"github.com/osmai4603-collab/accountant_integration/internal/normalization"
 	"github.com/osmai4603-collab/accountant_integration/internal/orchestration"
-	postgresstore "github.com/osmai4603-collab/accountant_integration/internal/persistence/postgres"
+	ingestionpostgres "github.com/osmai4603-collab/accountant_integration/internal/persistence/postgres/ingestion"
+	orchestrationpostgres "github.com/osmai4603-collab/accountant_integration/internal/persistence/postgres/orchestration"
 	"github.com/osmai4603-collab/accountant_integration/internal/routing"
 	"github.com/osmai4603-collab/accountant_integration/internal/validation"
 )
@@ -63,8 +64,8 @@ type Runtime struct {
 	Fixture    *SaleFixture
 	Engine     sdk.Engine
 	Gateway    port.EngineGateway
-	Inbox      *postgresstore.InboxStore
-	Lifecycle  *postgresstore.LifecycleStore
+	Inbox      *ingestionpostgres.InboxStore
+	Lifecycle  *ingestionpostgres.LifecycleStore
 	Identity   *identity.Resolver
 	Mapper     *mapping.Service
 	Normalizer normalization.Normalizer
@@ -141,15 +142,15 @@ func (f *SaleFixture) NewRuntime(t *testing.T) *Runtime {
 
 func (f *SaleFixture) NewRuntimeWithGateway(t *testing.T, engine sdk.Engine, engineGateway port.EngineGateway) *Runtime {
 	t.Helper()
-	inbox, err := postgresstore.NewInboxStore(f.Integration)
+	inbox, err := ingestionpostgres.NewInboxStore(f.Integration)
 	if err != nil {
 		t.Fatal(err)
 	}
-	lifecycle, err := postgresstore.NewLifecycleStore(f.Integration)
+	lifecycle, err := ingestionpostgres.NewLifecycleStore(f.Integration)
 	if err != nil {
 		t.Fatal(err)
 	}
-	identityStore, err := postgresstore.NewIdentityMappingStore(f.Integration)
+	identityStore, err := orchestrationpostgres.NewIdentityMappingStore(f.Integration)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -242,7 +243,7 @@ func (f *SaleFixture) AcceptSale(ctx context.Context, body []byte, idempotencyKe
 }
 
 func (f *SaleFixture) AcceptSaleWithTraceparent(ctx context.Context, body []byte, idempotencyKey, traceparent string) (ingestion.AcceptResult, error) {
-	inbox, err := postgresstore.NewInboxStore(f.Integration)
+	inbox, err := ingestionpostgres.NewInboxStore(f.Integration)
 	if err != nil {
 		return ingestion.AcceptResult{}, err
 	}

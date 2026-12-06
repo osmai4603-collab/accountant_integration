@@ -15,7 +15,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/osmai4603-collab/accountant_integration/internal/orchestration"
-	postgresstore "github.com/osmai4603-collab/accountant_integration/internal/persistence/postgres"
+	ingestionpostgres "github.com/osmai4603-collab/accountant_integration/internal/persistence/postgres/ingestion"
 	"github.com/osmai4603-collab/accountant_integration/internal/reliability"
 	"github.com/osmai4603-collab/accountant_integration/tests/testsupport"
 )
@@ -98,7 +98,7 @@ func TestP15SoakOutboxMultiWorker(t *testing.T) {
 	}
 	acceptDuration := time.Since(acceptStarted)
 
-	outboxStore, err := postgresstore.NewOutboxStore(fixture.Integration)
+	outboxStore, err := ingestionpostgres.NewOutboxStore(fixture.Integration)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -16,7 +16,13 @@ data:
   HTTP_READ_HEADER_TIMEOUT: "2s"
   HTTP_WRITE_TIMEOUT: "10s"
   HTTP_IDLE_TIMEOUT: "120s"
-  # Per-replica fallback rate limiting; enforce global limits at Ingress/API Gateway.
+  # HTTP_RATE_LIMIT_RPS/BURST are in-process token buckets for cmd/api and cmd/admin:
+  # state is local to each Pod, so the limiter does NOT distribute across replicas.
+  # This is a per-Pod backstop only; the distributed edge limit is configured in
+  # deploy/k8s/ingress.yaml (nginx.ingress.kubernetes.io/limit-rps). For N replicas,
+  # the approximate local ceiling scales as N * HTTP_RATE_LIMIT_RPS.
+  # Keep the values enabled behind Nginx; without edge rate limiting, traffic is
+  # shared across Pods and protected only by the sum of their local backstops.
   HTTP_RATE_LIMIT_RPS: "20"
   HTTP_RATE_LIMIT_BURST: "40"
   # Set to cluster Ingress / LoadBalancer CIDRs so X-Forwarded-For is trusted.

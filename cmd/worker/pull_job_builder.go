@@ -13,7 +13,8 @@ import (
 	"github.com/osmai4603-collab/accountant_integration/internal/config"
 	"github.com/osmai4603-collab/accountant_integration/internal/connectors"
 	"github.com/osmai4603-collab/accountant_integration/internal/ingestion"
-	postgresstore "github.com/osmai4603-collab/accountant_integration/internal/persistence/postgres"
+	connectorpostgres "github.com/osmai4603-collab/accountant_integration/internal/persistence/postgres/connectors"
+	ingestionpostgres "github.com/osmai4603-collab/accountant_integration/internal/persistence/postgres/ingestion"
 )
 
 type connectorRuntimeSettings struct {
@@ -36,14 +37,14 @@ type connectorRuntimeSettings struct {
 }
 
 func buildConnectorPullJobs(ctx context.Context, cfg config.Config, pool *pgxpool.Pool) ([]connectorPullJob, error) {
-	active, err := postgresstore.ListActivePullConfigs(ctx, pool)
+	active, err := connectorpostgres.ListActivePullConfigs(ctx, pool)
 	if err != nil {
 		return nil, err
 	}
 	if len(active) == 0 {
 		return nil, nil
 	}
-	inboxStore, err := postgresstore.NewInboxStore(pool)
+	inboxStore, err := ingestionpostgres.NewInboxStore(pool)
 	if err != nil {
 		return nil, err
 	}
@@ -51,11 +52,11 @@ func buildConnectorPullJobs(ctx context.Context, cfg config.Config, pool *pgxpoo
 	if err != nil {
 		return nil, err
 	}
-	checkpoints, err := postgresstore.NewConnectorCheckpointStore(pool)
+	checkpoints, err := connectorpostgres.NewConnectorCheckpointStore(pool)
 	if err != nil {
 		return nil, err
 	}
-	leases, err := postgresstore.NewConnectorPullLeaseStore(pool)
+	leases, err := connectorpostgres.NewConnectorPullLeaseStore(pool)
 	if err != nil {
 		return nil, err
 	}
@@ -66,9 +67,9 @@ func buildConnectorPullJobs(ctx context.Context, cfg config.Config, pool *pgxpoo
 		checkpoints,
 		ingestionConnectorAcceptor(inbound),
 		leases,
-		postgresstore.EnvSecretRefResolver{},
+		connectorpostgres.EnvSecretRefResolver{},
 		func(cipher connectors.TokenCipher) (connectors.OAuthTokenStore, error) {
-			return postgresstore.NewPostgresOAuthTokenStore(pool, cipher)
+			return connectorpostgres.NewPostgresOAuthTokenStore(pool, cipher)
 		},
 	), nil
 }
@@ -98,11 +99,11 @@ func ingestionInboundMessage(raw connectors.RawInboundMessage) ingestion.Inbound
 func buildConnectorPullJobsFromActive(
 	ctx context.Context,
 	cfg config.Config,
-	active []postgresstore.ActivePullConfig,
+	active []connectorpostgres.ActivePullConfig,
 	checkpoints connectors.CheckpointStore,
 	acceptor connectors.AcceptFunc,
 	leases connectors.PullLeaseStore,
-	secretResolver postgresstore.SecretRefResolver,
+	secretResolver connectorpostgres.SecretRefResolver,
 	newTokenStore func(connectors.TokenCipher) (connectors.OAuthTokenStore, error),
 ) []connectorPullJob {
 	jobs := make([]connectorPullJob, 0, len(active))

@@ -16,9 +16,12 @@ import (
 )
 
 type fakeLifecycleStore struct {
-	item        WorkItem
-	available   bool
-	transitions []EventTransition
+	item            WorkItem
+	available       bool
+	transitions     []EventTransition
+	canonicalEvent  *contracts.EconomicEvent
+	canonicalOK     bool
+	canonicalErrors []byte
 }
 
 func (s *fakeLifecycleStore) ClaimNext(context.Context, string, time.Duration) (WorkItem, bool, error) {
@@ -40,6 +43,13 @@ func (s *fakeLifecycleStore) Transition(_ context.Context, transition EventTrans
 	s.item.Status = transition.To
 	s.item.Version++
 	return s.item.Version, nil
+}
+
+func (s *fakeLifecycleStore) SaveCanonicalEvent(_ context.Context, event contracts.EconomicEvent, validationOK bool, validationErrors []byte) error {
+	s.canonicalEvent = &event
+	s.canonicalOK = validationOK
+	s.canonicalErrors = append([]byte(nil), validationErrors...)
+	return nil
 }
 
 type fakeNormalizer struct{ event contracts.EconomicEvent }
@@ -112,6 +122,50 @@ func processorFixture(t *testing.T, itemStatus contracts.EventStatus, report val
 		t.Fatal(err)
 	}
 	return processor, store
+}
+
+func TestPrepareClaimedAcceptsExplicitNilCanonicalStore(t *testing.T) {
+	company := uuid.New()
+	envelope := contracts.EventEnvelope{
+		EventID: "event-nil-store", EventType: "commerce.sale.completed", SchemaVersion: "1.0",
+		TenantID: "tenant-a", CompanyID: company.String(), LedgerID: "ledger-a",
+		SourceSystem: "pos", SourceEventID: "sale-nil", CorrelationID: "corr-nil",
+		IdempotencyKey: "idem-nil",
+	}
+	item := WorkItem{Envelope: envelope, Status: contracts.StatusProcessing, Version: 1}
+	canonical := contracts.EconomicEvent{Envelope: envelope}
+
+	got, _, _, handled, err := prepareClaimed(
+		context.Background(),
+		item,
+		fakeNormalizer{event: canonical},
+		fakeValidator{report: validation.ValidationReport{}},
+		nil,
+		fakeIdentityResolver{tenant: identity.TenantContext{TenantID: "tenant-a", CompanyID: company, LedgerID: "ledger-a", SourceSystem: "pos"}},
+		routing.NewSelector(),
+		func(context.Context, WorkItem, string, string, string) error { return nil },
+	)
+	if err != nil || handled {
+		t.Fatalf("prepareClaimed() with nil canonical store = handled %v, err %v", handled, err)
+	}
+	if got.Envelope.EventID != envelope.EventID {
+		t.Fatalf("prepareClaimed() canonical event = %#v", got)
+	}
+}
+
+func TestProcessOnePersistsCanonicalEvent(t *testing.T) {
+	engine := &fakeEngine{submitResult: port.EngineResult{Status: port.StatusPosted, EntryID: uuid.NewString()}}
+	processor, store := processorFixture(t, contracts.StatusProcessing, validation.ValidationReport{}, engine, nil)
+	worked, err := processor.ProcessOne(context.Background())
+	if err != nil || !worked {
+		t.Fatalf("ProcessOne() = %v, %v", worked, err)
+	}
+	if store.canonicalEvent == nil || store.canonicalEvent.Envelope.EventID != store.item.Envelope.EventID {
+		t.Fatalf("canonical event was not persisted: %#v", store.canonicalEvent)
+	}
+	if !store.canonicalOK || string(store.canonicalErrors) != "[]" {
+		t.Fatalf("valid canonical event provenance = valid:%v errors:%s", store.canonicalOK, store.canonicalErrors)
+	}
 }
 
 func TestProcessOneMarksPostedOnlyAfterConfirmedEngineResult(t *testing.T) {

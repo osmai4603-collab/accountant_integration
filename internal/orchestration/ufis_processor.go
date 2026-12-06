@@ -35,24 +35,25 @@ type UFISProcessorOptions struct {
 // owner of claiming work and delegates here only for enabled or persisted UFIS
 // events.
 type UFISProcessor struct {
-	lifecycle   LifecycleStore
-	normalizer  normalization.Normalizer
-	validator   validation.Validator
-	identity    identity.IdentityResolver
-	router      routing.RouteSelector
-	planner     DerivationPlanner
-	deriver     derivation.Deriver
-	derivations UFISDerivationStore
-	evaluator   rules.Evaluator
-	ruleStore   UFISRuleStore
-	mapper      mapping.DerivedMultiMapper
-	posting     UFISPostingStore
-	engine      port.EngineGateway
-	reversal    port.ReversalGateway
-	engineWait  time.Duration
-	retryPolicy reliability.RetryPolicy
-	retryBudget *reliability.RetryBudget
-	circuit     *reliability.CircuitBreaker
+	lifecycle      LifecycleStore
+	canonicalStore CanonicalEventStore
+	normalizer     normalization.Normalizer
+	validator      validation.Validator
+	identity       identity.IdentityResolver
+	router         routing.RouteSelector
+	planner        DerivationPlanner
+	deriver        derivation.Deriver
+	derivations    UFISDerivationStore
+	evaluator      rules.Evaluator
+	ruleStore      UFISRuleStore
+	mapper         mapping.DerivedMultiMapper
+	posting        UFISPostingStore
+	engine         port.EngineGateway
+	reversal       port.ReversalGateway
+	engineWait     time.Duration
+	retryPolicy    reliability.RetryPolicy
+	retryBudget    *reliability.RetryBudget
+	circuit        *reliability.CircuitBreaker
 }
 
 func NewUFISProcessor(lifecycle LifecycleStore, normalizer normalization.Normalizer, validator validation.Validator,
@@ -77,8 +78,13 @@ func NewUFISProcessor(lifecycle LifecycleStore, normalizer normalization.Normali
 	if options.CircuitBreaker == nil {
 		options.CircuitBreaker, _ = reliability.NewCircuitBreaker(5, 30*time.Second)
 	}
+	var canonicalStore CanonicalEventStore
+	if store, ok := lifecycle.(CanonicalEventStore); ok {
+		canonicalStore = store
+	}
 	return &UFISProcessor{lifecycle: lifecycle, normalizer: normalizer, validator: validator,
-		identity: identityResolver, router: selector, planner: planner, deriver: deriver,
+		canonicalStore: canonicalStore,
+		identity:       identityResolver, router: selector, planner: planner, deriver: deriver,
 		derivations: derivationStore, evaluator: evaluator, ruleStore: ruleStore,
 		mapper: mapper, posting: postingStore, engine: engine, reversal: reversal,
 		engineWait: options.EngineTimeout, retryPolicy: options.RetryPolicy,
@@ -120,7 +126,7 @@ func (p *UFISProcessor) ProcessClaimed(ctx context.Context, item WorkItem) error
 		item.Status != contracts.StatusPartiallyPosted && item.Status != contracts.StatusReconciliationRequired {
 		return fmt.Errorf("orchestration: UFIS event %s has unsupported state %s", item.Envelope.EventID, item.Status)
 	}
-	canonical, tenant, route, handled, err := prepareClaimed(ctx, item, p.normalizer, p.validator, p.lifecycle,
+	canonical, tenant, route, handled, err := prepareClaimed(ctx, item, p.normalizer, p.validator, p.canonicalStore,
 		p.identity, p.router, func(failCtx context.Context, failItem WorkItem, code, class, message string) error {
 			return p.fail(failCtx, failItem, code, class, message)
 		})

@@ -16,7 +16,11 @@ import (
 	"github.com/osmai4603-collab/accountant_integration/internal/config"
 	"github.com/osmai4603-collab/accountant_integration/internal/engine/gateway"
 	"github.com/osmai4603-collab/accountant_integration/internal/observability"
-	postgresstore "github.com/osmai4603-collab/accountant_integration/internal/persistence/postgres"
+	adminpostgres "github.com/osmai4603-collab/accountant_integration/internal/persistence/postgres/admin"
+	connectorpostgres "github.com/osmai4603-collab/accountant_integration/internal/persistence/postgres/connectors"
+	orchestrationpostgres "github.com/osmai4603-collab/accountant_integration/internal/persistence/postgres/orchestration"
+	schemapostgres "github.com/osmai4603-collab/accountant_integration/internal/persistence/postgres/schema"
+	ufispostgres "github.com/osmai4603-collab/accountant_integration/internal/persistence/postgres/ufis"
 	"github.com/osmai4603-collab/accountant_integration/internal/reconciliation"
 	"github.com/osmai4603-collab/accountant_integration/internal/reliability"
 	"github.com/osmai4603-collab/accountant_integration/internal/security"
@@ -40,8 +44,8 @@ func run() error {
 		return err
 	}
 	logger := observability.NewLogger(cfg.ServiceName, cfg.LogLevel)
-	if strings.TrimSpace(cfg.IntegrationDSN) == "" || strings.TrimSpace(cfg.EngineDSN) == "" {
-		return errors.New("admin requires INTEGRATION_DB_DSN and ENGINE_DB_DSN")
+	if strings.TrimSpace(cfg.IntegrationDSN) == "" || strings.TrimSpace(cfg.EngineAdminReadOnlyDSN) == "" {
+		return errors.New("admin requires INTEGRATION_DB_DSN and ENGINE_ADMIN_READONLY_DB_DSN (or legacy ENGINE_DB_DSN)")
 	}
 	if len(cfg.AdminTokenHMACSecret) < 32 {
 		return errors.New("admin requires ADMIN_TOKEN_HMAC_SECRET with at least 32 bytes")
@@ -52,14 +56,14 @@ func run() error {
 	if err != nil {
 		return errors.New("admin could not initialize the integration database pool")
 	}
-	engineStatus, err := gateway.OpenEngineStatusSource(startupCtx, cfg.EngineDSN)
+	engineStatus, err := gateway.OpenEngineStatusSource(startupCtx, cfg.EngineAdminReadOnlyDSN)
 	if err != nil {
 		integrationPool.Close()
 		return err
 	}
 	if err := errors.Join(integrationPool.Ping(startupCtx), engineStatus.Ping(startupCtx),
-		postgresstore.CheckIntegrationSchema(startupCtx, integrationPool),
-		postgresstore.CheckUFISAdminSchema(startupCtx, integrationPool)); err != nil {
+		schemapostgres.CheckIntegrationSchema(startupCtx, integrationPool),
+		ufispostgres.CheckUFISAdminSchema(startupCtx, integrationPool)); err != nil {
 		integrationPool.Close()
 		engineStatus.Close()
 		return errors.New("admin database or integration schema is unavailable")
@@ -70,43 +74,43 @@ func run() error {
 		engineStatus.Close()
 		return err
 	}
-	eventStore, err := postgresstore.NewAdminStore(integrationPool)
+	eventStore, err := adminpostgres.NewAdminStore(integrationPool)
 	if err != nil {
 		integrationPool.Close()
 		engineStatus.Close()
 		return err
 	}
-	ufisAdminStore, err := postgresstore.NewUFISAdminStore(integrationPool)
+	ufisAdminStore, err := ufispostgres.NewUFISAdminStore(integrationPool)
 	if err != nil {
 		integrationPool.Close()
 		engineStatus.Close()
 		return err
 	}
-	replayStore, err := postgresstore.NewReplayStore(integrationPool)
+	replayStore, err := adminpostgres.NewReplayStore(integrationPool)
 	if err != nil {
 		integrationPool.Close()
 		engineStatus.Close()
 		return err
 	}
-	reconciliationStore, err := postgresstore.NewReconciliationStore(integrationPool)
+	reconciliationStore, err := orchestrationpostgres.NewReconciliationStore(integrationPool)
 	if err != nil {
 		integrationPool.Close()
 		engineStatus.Close()
 		return err
 	}
-	auditStore, err := postgresstore.NewAuditStore(integrationPool)
+	auditStore, err := orchestrationpostgres.NewAuditStore(integrationPool)
 	if err != nil {
 		integrationPool.Close()
 		engineStatus.Close()
 		return err
 	}
-	connectorStore, err := postgresstore.NewConnectorAdminStore(integrationPool)
+	connectorStore, err := connectorpostgres.NewConnectorAdminStore(integrationPool)
 	if err != nil {
 		integrationPool.Close()
 		engineStatus.Close()
 		return err
 	}
-	connectorChecker, err := postgresstore.NewPostgresConnectorChecker(integrationPool, cfg.ConnectorTokenEncryptionKey)
+	connectorChecker, err := connectorpostgres.NewPostgresConnectorChecker(integrationPool, cfg.ConnectorTokenEncryptionKey)
 	if err != nil {
 		integrationPool.Close()
 		engineStatus.Close()
@@ -141,8 +145,8 @@ func run() error {
 		checkCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
 		defer cancel()
 		return errors.Join(integrationPool.Ping(checkCtx), engineStatus.Ping(checkCtx),
-			postgresstore.CheckIntegrationSchema(checkCtx, integrationPool),
-			postgresstore.CheckUFISAdminSchema(checkCtx, integrationPool))
+			schemapostgres.CheckIntegrationSchema(checkCtx, integrationPool),
+			ufispostgres.CheckUFISAdminSchema(checkCtx, integrationPool))
 	}
 	health := server.NewHealthRegistry(cfg.ServiceName, readinessCheck)
 

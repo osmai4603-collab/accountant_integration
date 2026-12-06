@@ -47,9 +47,38 @@
 تُحمّل الإعدادات عبر [config.go](../../internal/config/config.go) مع فصل الأسرار (`Secret`) عن الإعدادات غير الحساسة (`ConfigMap`) كما في [configmap.yaml](../../deploy/k8s/configmap.yaml) و[secret.example.yaml](../../deploy/k8s/secret.example.yaml):
 
 - **أسرار إلزامية:** `INTEGRATION_DB_DSN`، `ENGINE_DB_DSN`، `ADMIN_TOKEN_HMAC_SECRET`، `OUTBOX_HMAC_SECRET`، `CONNECTOR_TOKEN_ENCRYPTION_KEY`، إضافة إلى متغيرات أسرار الموصلات `CONNECTOR_SECRET_REF_*` عند تفعيل موصلات Webhook أو OAuth/REST Pull (تُدار في Kubernetes عبر `accountant-integration-connector-secrets`).
+- **فصل قاعدة المحرك حسب مستوى التشغيل:** يُخصص `ENGINE_DB_DSN` لدور/سرّ `worker` الذي يحتاج قراءة وكتابة حالة المحرك وتطبيق الهجرات عند التشغيل المصرح به. يستخدم `cmd/admin` فقط `ENGINE_ADMIN_READONLY_DB_DSN` عند توفره، ويعود إلى `ENGINE_DB_DSN` بالتوافق الخلفي في البيئات القديمة. في الإنتاج يجب أن يكون مفتاح `admin` لمستخدم PostgreSQL منفصل ومقيّداً بصلاحية قراءة الجدول المطلوب لحالة Idempotency، وهو `public.public_event_ingestions`.
 - **ترحيل قاعدة البيانات:** تُطبّق هجرات التكامل (`000001`–`000014`) عبر `make migrate-up` (أو `cmd/migrate up`) الذي يتتبع الإصدارات في `schema_migrations` ويمنع التنفيذ المتوازي.
 - **إعدادات الشبكة والمهل:** `APP_ENV=production`، `SHUTDOWN_GRACE_PERIOD`، `DRAIN_DELAY`، `HTTP_READ_TIMEOUT`، `HTTP_READ_HEADER_TIMEOUT`، `HTTP_WRITE_TIMEOUT`، `HTTP_IDLE_TIMEOUT`.
 - **إعدادات الحماية والموثوقية:** `HTTP_RATE_LIMIT_RPS`، `HTTP_RATE_LIMIT_BURST`، `HTTP_TRUSTED_PROXY_CIDRS`، `OUTBOX_ALLOWED_HOSTS`، `RETRY_BUDGET_LIMIT`، `RETRY_BUDGET_WINDOW`، `CIRCUIT_BREAKER_THRESHOLD`، `CIRCUIT_BREAKER_COOLDOWN`.
+
+---
+
+### 2.3 تقييد دور قاعدة بيانات `cmd/admin`
+
+أنشئ دور PostgreSQL مخصصاً لـ Control Plane ولا تمنحه عضوية في مجموعة ذات صلاحيات كتابية أو حقوق ملكية للهجرة:
+
+```sql
+CREATE ROLE accountant_admin_readonly LOGIN PASSWORD '<استبدل بمفتاح آمن>';
+
+GRANT CONNECT ON DATABASE accountant_engine TO accountant_admin_readonly;
+GRANT USAGE ON SCHEMA public TO accountant_admin_readonly;
+GRANT SELECT ON TABLE public.public_event_ingestions TO accountant_admin_readonly;
+```
+
+عند ترقية القالب النموذجي أو تدوير السر، خزّن DSN للدور أعلاه في `ENGINE_ADMIN_READONLY_DB_DSN` ضمن [secret.example.yaml](../../deploy/k8s/secret.example.yaml). يجب ألا يظهر هذا الدور في `ENGINE_DB_DSN` المستخدم من `cmd/worker`، ولا يجب أن يملك أي من صلاحيات `INSERT` أو `UPDATE` أو `DELETE` أو `TRUNCATE` أو `CREATE` أو `ALTER` أو `DROP`.
+
+تحقق دورياً بالاستعلام التالي وأنشئ تنبيهاً إذا ظهر دور `admin` بصلاحية كتابة أو تعديل مخطط:
+
+```sql
+SELECT grantee, table_name, privilege_type
+FROM information_schema.role_table_grants
+WHERE table_schema = 'public'
+  AND grantee = 'accountant_admin_readonly'
+ORDER BY table_name, privilege_type;
+```
+
+اختبار قبول واحد قبل نشر السر: افشل عمداً عملية كتابة بإنهاء صيغة كتابة داخل جلسة الدور، ويجب أن يرفضها PostgreSQL بصلاحية غير كافية. لا تخزن مستخدماً أو كلمة مرور حقيقية في أي YAML أو سجل أو نسخة من دليل التشغيل.
 
 ---
 
@@ -148,4 +177,3 @@
 | `Integration / Backend On-Call` | تشخيص `DLQ`، إعادة تشغيل الأحداث (`Replay`)، معالجة أعطال الموصلات و`accountant_engine` (المسؤول: مهندس التكامل النوبائي) | Slack `#integration-backend` / PagerDuty Level 2 |
 | `Accounting / Operations Lead` | مراجعة واعتماد تسوية فروقات المصالحة (`/admin/v1/reconciliation/...`) وتغييرات قواعد `UFIS` (المسؤول: قائد فريق الماليّات والعمليات) | Slack `#finance-ops` |
 | `Security Reviewer` | تدقيق `audit_logs`، مراجعة صلاحيات الإدارة، والتحقق من سياسات `HTTP_TRUSTED_PROXY_CIDRS` و`OUTBOX_ALLOWED_HOSTS` (المسؤول: ضابط أمن المعلومات) | Slack `#secops` |
-

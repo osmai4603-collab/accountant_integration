@@ -29,7 +29,8 @@ import (
 	"github.com/osmai4603-collab/accountant_integration/internal/mapping"
 	"github.com/osmai4603-collab/accountant_integration/internal/normalization"
 	"github.com/osmai4603-collab/accountant_integration/internal/orchestration"
-	postgresstore "github.com/osmai4603-collab/accountant_integration/internal/persistence/postgres"
+	ingestionpostgres "github.com/osmai4603-collab/accountant_integration/internal/persistence/postgres/ingestion"
+	orchestrationpostgres "github.com/osmai4603-collab/accountant_integration/internal/persistence/postgres/orchestration"
 	"github.com/osmai4603-collab/accountant_integration/internal/routing"
 	"github.com/osmai4603-collab/accountant_integration/internal/validation"
 	"github.com/osmai4603-collab/accountant_integration/tests/testsupport"
@@ -141,7 +142,7 @@ func TestP2VerticalSlicePostsSignedSaleThroughSDK(t *testing.T) {
 		t.Fatalf("seed effective mapping: %v", err)
 	}
 
-	inboxStore, err := postgresstore.NewInboxStore(integrationPool)
+	inboxStore, err := ingestionpostgres.NewInboxStore(integrationPool)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -196,11 +197,11 @@ func TestP2VerticalSlicePostsSignedSaleThroughSDK(t *testing.T) {
 		t.Fatalf("unexpected inbound response: %#v", accepted)
 	}
 
-	lifecycle, err := postgresstore.NewLifecycleStore(integrationPool)
+	lifecycle, err := ingestionpostgres.NewLifecycleStore(integrationPool)
 	if err != nil {
 		t.Fatal(err)
 	}
-	identityStore, err := postgresstore.NewIdentityMappingStore(integrationPool)
+	identityStore, err := orchestrationpostgres.NewIdentityMappingStore(integrationPool)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -14,7 +14,7 @@ import (
 	"github.com/osmai4603-collab/accountant_integration/internal/config"
 	"github.com/osmai4603-collab/accountant_integration/internal/connectors"
 	"github.com/osmai4603-collab/accountant_integration/internal/ingestion"
-	postgresstore "github.com/osmai4603-collab/accountant_integration/internal/persistence/postgres"
+	connectorpostgres "github.com/osmai4603-collab/accountant_integration/internal/persistence/postgres/connectors"
 )
 
 type fakeOutboxBatchProcessor struct {
@@ -324,7 +324,7 @@ func (r staticSecretResolver) Resolve(context.Context, string) ([]byte, error) {
 func TestBuildConnectorPullJobsIsolatesBrokenConnector(t *testing.T) {
 	brokenID := uuid.New()
 	healthyID := uuid.New()
-	active := []postgresstore.ActivePullConfig{
+	active := []connectorpostgres.ActivePullConfig{
 		{
 			System: connectors.ConnectedSystem{
 				ID:               brokenID,

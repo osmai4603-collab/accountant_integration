@@ -150,7 +150,7 @@
 - **Affected components:** `cmd/worker/main.go`, `cmd/worker/outbox_runner.go`, `internal/orchestration/processor.go`
 - **Quality attribute / boundary affected:** Performance, Scalability, & Operational Isolation (Inbox vs Outbox)
 - **Observed condition (facts, not interpretation):** في `cmd/worker/main.go` تُحصر المعالجة في قناة بسعة واحد (`batchSlot := make(chan struct{}, 1)`). داخل `processBatch` (`cmd/worker/outbox_runner.go`), تُنفَّذ `processor.ProcessOne(ctx)` تسلسلياً حتى `batchSize` (الافتراضي `50`)، ولا يبدأ `processOutboxBatch` إلا بعد انتهاء حلقة `inbox_events` بالكامل، وكلاهما يعمل تسلسلياً حدثاً تلو الآخر بينما مهلة المحرك `30s` ومهلة Outbox `10s`.
-- **Evidence:** [cmd/worker/main.go](file:///home/osm/StudioProjects/cashflow_system/accountant_platform/accountant_integration/cmd/worker/main.go#L108-L143), [cmd/worker/outbox_runner.go](file:///home/osm/StudioProjects/cashflow_system/accountant_platform/accountant_integration/cmd/worker/outbox_runner.go#L16-L69), [cmd/worker/bootstrap.go](file:///home/osm/StudioProjects/cashflow_system/accountant_platform/accountant_integration/cmd/worker/bootstrap.go#L142-L157)
+- **Evidence:** [cmd/worker/main.go](../../cmd/worker/main.go#L108-L143), [cmd/worker/outbox_runner.go](../../cmd/worker/outbox_runner.go#L16-L69), [cmd/worker/bootstrap.go](../../cmd/worker/bootstrap.go#L142-L157)
 - **Counter-evidence considered:** فحص `deploy/k8s/worker-deployment.yaml` و`deploy/k8s/hpa.yaml` يؤكد وجود 2–8 نسخ عامل، والتعليق في `cmd/worker/main.go:108-110` يوضح أن القيد مقصود لمنع تراكم الـ goroutines. ومع ذلك، يظل اقتران Outbox بـ Inbox داخل نفس الحلقة المتسلسلة يسبب حرمان Outbox في كل نسخة مشغولة.
 - **Exclusions / limitations / unresolved assumptions:** لم يُجرَ اختبار حمل لقياس زمن الانتظار الفعلي تحت التوزيع الإنتاجي.
 - **Failure or change scenario:** عند استقبال دفعة من 50 حدثاً مع استغراق المحرك 2 ثانية للحدث الواحد (أو مهلة 30 ثانية لحدث عالق)، يتوقف إرسال جميع رسائل `outbox_messages` في تلك النسخة لمدة 100 ثانية إلى عدة دقائق.
@@ -183,7 +183,7 @@
 - **Affected components:** `internal/engine/port/port.go`, `internal/engine/gateway/gateway.go`, `internal/orchestration/ufis_posting.go`
 - **Quality attribute / boundary affected:** Security / Trust Boundary & Reliability (UFIS Atomic Compensation)
 - **Observed condition (facts, not interpretation):** دالة `SDKGateway.Submit` تبني `publicapplication.Principal{ActorID, TenantID, CompanyIDs}` وتضعه في `ctx` عبر `publicapplication.WithPrincipal`. في المقابل، لا تقبل `ReversalGateway.ReverseEntry` سوى `(ctx, companyID, entryID, reason)` ولا ترفق `Principal` في `gateway.go` قبل استدعاء `g.engine.Ledger().ReverseEntry`.
-- **Evidence:** [internal/engine/gateway/gateway.go](file:///home/osm/StudioProjects/cashflow_system/accountant_platform/accountant_integration/internal/engine/gateway/gateway.go#L78-L85), [internal/engine/gateway/gateway.go](file:///home/osm/StudioProjects/cashflow_system/accountant_platform/accountant_integration/internal/engine/gateway/gateway.go#L124-L148), [internal/engine/port/port.go](file:///home/osm/StudioProjects/cashflow_system/accountant_platform/accountant_integration/internal/engine/port/port.go#L89-L91), [internal/orchestration/ufis_posting.go](file:///home/osm/StudioProjects/cashflow_system/accountant_platform/accountant_integration/internal/orchestration/ufis_posting.go#L210)
+- **Evidence:** [internal/engine/gateway/gateway.go](../../internal/engine/gateway/gateway.go#L78-L85), [internal/engine/gateway/gateway.go](../../internal/engine/gateway/gateway.go#L124-L148), [internal/engine/port/port.go](../../internal/engine/port/port.go#L89-L91), [internal/orchestration/ufis_posting.go](../../internal/orchestration/ufis_posting.go#L210)
 - **Counter-evidence considered:** فحص `tests/contract/engine_gateway_contract_test.go` أظهر تغطية `Submit` و`GetStatus` فقط، دون اختبار عقد لـ `ReverseEntry` يثبت وجود أو غياب `Principal`.
 - **Exclusions / limitations / unresolved assumptions:** لم تُفحص شيفرة `accountant_engine` للتحقق مما إذا كان `Ledger().ReverseEntry` يتطلب `Principal` حالياً.
 - **Failure or change scenario:** يفشل العضو الثاني في مجموعة `ATOMIC` بعد ترحيل العضو الأول؛ تستدعي `compensateSet` دالة `ReverseEntry` فتُرفض لغياب سياق الفاعل (`ActorID`/`TenantID`).
@@ -214,7 +214,7 @@
 - **Affected components:** `internal/server/rate_limit.go`, `cmd/api/main.go`, `deploy/k8s/api-deployment.yaml`, `deploy/k8s/hpa.yaml`
 - **Quality attribute / boundary affected:** Security (DoS/Rate Control) & Scalability
 - **Observed condition (facts, not interpretation):** `RateLimiter` يحفظ الدلاء في خريطة محلية `buckets map[string]*bucket` بحد أقصى `10_000` داخل كل عملية، بينما `api-deployment.yaml` يحدد `replicas: 2` و`hpa.yaml` يضبط `minReplicas: 2, maxReplicas: 10`.
-- **Evidence:** [internal/server/rate_limit.go](file:///home/osm/StudioProjects/cashflow_system/accountant_platform/accountant_integration/internal/server/rate_limit.go#L24-L35), [deploy/k8s/api-deployment.yaml](file:///home/osm/StudioProjects/cashflow_system/accountant_platform/accountant_integration/deploy/k8s/api-deployment.yaml#L11), [deploy/k8s/hpa.yaml](file:///home/osm/StudioProjects/cashflow_system/accountant_platform/accountant_integration/deploy/k8s/hpa.yaml#L14-L15)
+- **Evidence:** [internal/server/rate_limit.go](../../internal/server/rate_limit.go#L24-L35), [deploy/k8s/api-deployment.yaml](../../deploy/k8s/api-deployment.yaml#L11), [deploy/k8s/hpa.yaml](../../deploy/k8s/hpa.yaml#L14-L15)
 - **Counter-evidence considered:** `README.md:88` يوثق السلوك المحلي لـ `RetryBudget` و`CircuitBreaker` في `worker`، ما يدل على وعي التصميم بحالة الـ Pod المحلية، لكن التوثيق لم يذكر نفس القاعدة لـ `HTTP_RATE_LIMIT_RPS` في `api`.
 - **Exclusions / limitations / unresolved assumptions:** لم يُفحص `deploy/k8s/ingress.yaml` للتحقق مما إذا كان هناك تحديد معدل على مستوى Ingress.
 - **Failure or change scenario:** عند توسع `api` إلى 10 نسخ تحت ضغط، يتمكن عميل واحد من إرسال أضعاف الحد المعلن قبل حصوله على `429`.
@@ -243,7 +243,7 @@
 - **Affected components:** `internal/persistence/postgres/*`
 - **Quality attribute / boundary affected:** Modifiability & Build/Test Isolation
 - **Observed condition (facts, not interpretation):** تضم `internal/persistence/postgres` 25 ملف Go إنتاجياً وتستورد 14 حزمة داخلية (`Instability = 0.74`)، مع عدم وجود دورات اعتمادية.
-- **Evidence:** مخرجات `go list -json ./...` (قسم المقاييس)، [internal/persistence/postgres/lifecycle_store.go](file:///home/osm/StudioProjects/cashflow_system/accountant_platform/accountant_integration/internal/persistence/postgres/lifecycle_store.go#L1-L16)
+- **Evidence:** مخرجات `go list -json ./...` (قسم المقاييس)، [internal/persistence/postgres/lifecycle_store.go](../../internal/persistence/postgres/lifecycle_store.go#L1-L16)
 - **Counter-evidence considered:** اتجاه التبعية صحيح معمارياً (`Ports & Adapters`)، وتم تفكيك الملفات داخلياً في `P20-03`؛ لذا فالمشكلة محصورة في التغليف على مستوى الحزمة الواحدة وليس في خرق الطبقات.
 - **Exclusions / limitations / unresolved assumptions:** لا توجد قيود معروفة تمنع التقسيم التدريجي عند الحاجة.
 - **Failure or change scenario:** تعديل واجهة في `internal/rules` أو `internal/admin` يجبر جميع مستهلكي `persistence/postgres` (بما فيهم `cmd/api`) على إعادة ترجمة الحزمة الكاملة.
@@ -272,7 +272,7 @@
 - **Affected components:** `internal/engine/gateway/runtime.go`, `internal/engine/gateway/status_source.go`, `cmd/worker/bootstrap.go`, `cmd/admin/main.go`
 - **Quality attribute / boundary affected:** Deployability, Evolutionary Independence, & Security (Least Privilege)
 - **Observed condition (facts, not interpretation):** رغم عزل استيرادات Go في `internal/engine/gateway`، يتصل كل من `cmd/worker` (لتشغيل SDK وتطبيق مخطط المحرك) و`cmd/admin` (لقراءة جدول idempotency) مباشرةً بـ `ENGINE_DB_DSN`.
-- **Evidence:** [internal/engine/gateway/runtime.go](file:///home/osm/StudioProjects/cashflow_system/accountant_platform/accountant_integration/internal/engine/gateway/runtime.go#L35-L59), [internal/engine/gateway/status_source.go](file:///home/osm/StudioProjects/cashflow_system/accountant_platform/accountant_integration/internal/engine/gateway/status_source.go#L25-L40), [README.md](file:///home/osm/StudioProjects/cashflow_system/accountant_platform/accountant_integration/README.md#L93)
+- **Evidence:** [internal/engine/gateway/runtime.go](../../internal/engine/gateway/runtime.go#L35-L59), [internal/engine/gateway/status_source.go](../../internal/engine/gateway/status_source.go#L25-L40), [README.md](../../README.md#L93)
 - **Counter-evidence considered:** تضمين SDK داخل العملية خيار معماري مقصود لتفادي قفزة شبكة وضمان الكمون المنخفض في v1.0.
 - **Exclusions / limitations / unresolved assumptions:** صلاحيات مستخدم PostgreSQL في `ENGINE_DB_DSN` في البيئة الفعلية غير مرئية في المستودع.
 - **Failure or change scenario:** تغيير داخلي في جدول idempotency الخاص بـ `accountant_engine` أو ترقية غير متوافقة يؤدي إلى فشل جاهزية `cmd/admin` و`cmd/worker` معاً.
@@ -301,7 +301,7 @@
 - **Affected components:** `tests/contract/`, `.github/workflows/ci.yml`
 - **Quality attribute / boundary affected:** Architecture Fitness & Maintainability
 - **Observed condition (facts, not interpretation):** تعتمد قواعد العزل (مثل حصر `accountant_engine` في `internal/engine/gateway` وخلو `internal/contracts` و`internal/engine/port` من التبعيات الداخلية) على الانضباط البشري والتعليقات التوثيقية دون اختبار آلي في CI.
-- **Evidence:** [.github/workflows/ci.yml](file:///home/osm/StudioProjects/cashflow_system/accountant_platform/accountant_integration/.github/workflows/ci.yml#L80-L95), [internal/engine/gateway/gateway.go](file:///home/osm/StudioProjects/cashflow_system/accountant_platform/accountant_integration/internal/engine/gateway/gateway.go#L1-L13)
+- **Evidence:** [.github/workflows/ci.yml](../../.github/workflows/ci.yml#L80-L95), [internal/engine/gateway/gateway.go](../../internal/engine/gateway/gateway.go#L1-L13)
 - **Counter-evidence considered:** وجود `tests/contract/engine_gateway_contract_test.go` يختبر السلوك التعاقدي للـ Gateway لكنه لا يفحص رسم الاستيرادات.
 - **Failure or change scenario:** مطوّر يضيف استيراداً سريعاً من `accountant_engine/pkg/api/v1/types` داخل `internal/mapping` أو `cmd/worker` ويمر من CI بنجاح.
 - **Architectural consequence / impact:** تآكل تدريجي لحدود طبقة مكافحة الفساد (`ACL`) مع الزمن.
@@ -329,7 +329,7 @@
 - **Affected components:** `internal/orchestration/prepare.go`
 - **Quality attribute / boundary affected:** Type Safety & Boundary Clarity
 - **Observed condition (facts, not interpretation):** تقبل الدالة `canonicalStore interface{}` وتجري `canonicalStore.(CanonicalEventStore)`.
-- **Evidence:** [internal/orchestration/prepare.go](file:///home/osm/StudioProjects/cashflow_system/accountant_platform/accountant_integration/internal/orchestration/prepare.go#L23-L47)
+- **Evidence:** [internal/orchestration/prepare.go](../../internal/orchestration/prepare.go#L23-L47)
 - **Counter-evidence considered:** التعليق في `processor.go:39-40` يذكر أن ذلك لتفادي تغيير منفذ `LifecycleStore`، لكن تمرير `CanonicalEventStore` صراحةً كمعامل مستقل أو في `ProcessorOptions` يحقق نفس الغرض بأمان نوعي.
 - **Failure or change scenario:** استبدال `LifecycleStore` في سياق جديد يؤدي إلى فقدان حفظ الأحداث القياسية للمطابقة دون خطأ ترجمة.
 - **Architectural consequence / impact:** اعتمادية ضمنية غير مرئية في توقيع المنفذ.
@@ -348,7 +348,7 @@
 - **Likelihood / Impact / Risk Index:** `Not scored` — مقايضة تشغيلية موثقة ومقبولة صراحةً؛ السلوك الموزع غير مطلوب ما دام المشغّل يضبط الحد لكل نسخة.
 - **Affected components:** `cmd/worker/bootstrap.go`, `internal/reliability/`
 - **Observed condition (facts, not interpretation):** يتم إنشاء `RetryBudget` و`CircuitBreaker` في الذاكرة المحلية لكل نسخة عامل، وتوضح `README.md:88` معادلة التحجيم `RETRY_BUDGET_LIMIT = floor(G / N)` وطبيعة القاطع المحلي لكل عملية.
-- **Evidence:** [cmd/worker/bootstrap.go](file:///home/osm/StudioProjects/cashflow_system/accountant_platform/accountant_integration/cmd/worker/bootstrap.go#L95-L102), [README.md](file:///home/osm/StudioProjects/cashflow_system/accountant_platform/accountant_integration/README.md#L88)
+- **Evidence:** [cmd/worker/bootstrap.go](../../cmd/worker/bootstrap.go#L95-L102), [README.md](../../README.md#L88)
 - **Recommendation:** الإبقاء على التصميم الحالي؛ لا يلزم تعديل ما لم تتطلب المرحلة القادمة تنسيقاً عالمياً لفتح القاطع عبر النسخ.
 
 ---

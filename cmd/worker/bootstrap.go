@@ -17,7 +17,9 @@ import (
 	"github.com/osmai4603-collab/accountant_integration/internal/mapping"
 	"github.com/osmai4603-collab/accountant_integration/internal/normalization"
 	"github.com/osmai4603-collab/accountant_integration/internal/orchestration"
-	postgresstore "github.com/osmai4603-collab/accountant_integration/internal/persistence/postgres"
+	ingestionpostgres "github.com/osmai4603-collab/accountant_integration/internal/persistence/postgres/ingestion"
+	orchestrationpostgres "github.com/osmai4603-collab/accountant_integration/internal/persistence/postgres/orchestration"
+	schemapostgres "github.com/osmai4603-collab/accountant_integration/internal/persistence/postgres/schema"
 	"github.com/osmai4603-collab/accountant_integration/internal/reliability"
 	"github.com/osmai4603-collab/accountant_integration/internal/routing"
 	"github.com/osmai4603-collab/accountant_integration/internal/rules"
@@ -57,7 +59,7 @@ func initWorkerRuntime(ctx context.Context, cfg config.Config, logger *slog.Logg
 	if err := integrationPool.Ping(ctx); err != nil {
 		return fail(errors.New("worker could not connect to the integration database"))
 	}
-	if err := postgresstore.CheckIntegrationSchema(ctx, integrationPool); err != nil {
+	if err := schemapostgres.CheckIntegrationSchema(ctx, integrationPool); err != nil {
 		return fail(errors.New("worker integration schema is unavailable; apply the documented migrations"))
 	}
 
@@ -68,11 +70,11 @@ func initWorkerRuntime(ctx context.Context, cfg config.Config, logger *slog.Logg
 	}
 	cleanup = append(cleanup, engineRuntime.Close)
 
-	lifecycleStore, err := postgresstore.NewLifecycleStore(integrationPool)
+	lifecycleStore, err := ingestionpostgres.NewLifecycleStore(integrationPool)
 	if err != nil {
 		return fail(err)
 	}
-	identityMappingStore, err := postgresstore.NewIdentityMappingStore(integrationPool)
+	identityMappingStore, err := orchestrationpostgres.NewIdentityMappingStore(integrationPool)
 	if err != nil {
 		return fail(err)
 	}
@@ -84,7 +86,7 @@ func initWorkerRuntime(ctx context.Context, cfg config.Config, logger *slog.Logg
 	if err != nil {
 		return fail(err)
 	}
-	fxStore, err := postgresstore.NewFXRateStore(integrationPool)
+	fxStore, err := orchestrationpostgres.NewFXRateStore(integrationPool)
 	if err != nil {
 		return fail(err)
 	}
@@ -102,7 +104,7 @@ func initWorkerRuntime(ctx context.Context, cfg config.Config, logger *slog.Logg
 	}
 	var ufisProcessor *orchestration.UFISProcessor
 	if len(cfg.UFISEventTypes) > 0 {
-		planStore, storeErr := postgresstore.NewDerivationPlanStore(integrationPool)
+		planStore, storeErr := orchestrationpostgres.NewDerivationPlanStore(integrationPool)
 		if storeErr != nil {
 			return fail(storeErr)
 		}
@@ -110,11 +112,11 @@ func initWorkerRuntime(ctx context.Context, cfg config.Config, logger *slog.Logg
 		if planErr != nil {
 			return fail(planErr)
 		}
-		derivationStore, storeErr := postgresstore.NewDerivationStore(integrationPool)
+		derivationStore, storeErr := orchestrationpostgres.NewDerivationStore(integrationPool)
 		if storeErr != nil {
 			return fail(storeErr)
 		}
-		rulesStore, storeErr := postgresstore.NewRulesStore(integrationPool)
+		rulesStore, storeErr := orchestrationpostgres.NewRulesStore(integrationPool)
 		if storeErr != nil {
 			return fail(storeErr)
 		}
@@ -122,7 +124,7 @@ func initWorkerRuntime(ctx context.Context, cfg config.Config, logger *slog.Logg
 		if evalErr != nil {
 			return fail(evalErr)
 		}
-		postingStore, storeErr := postgresstore.NewPostingSetStore(integrationPool)
+		postingStore, storeErr := orchestrationpostgres.NewPostingSetStore(integrationPool)
 		if storeErr != nil {
 			return fail(storeErr)
 		}
@@ -148,7 +150,7 @@ func initWorkerRuntime(ctx context.Context, cfg config.Config, logger *slog.Logg
 	}
 	var outboxRelay *reliability.OutboxRelay
 	if cfg.OutboxHMACSecret != "" {
-		outboxStore, storeErr := postgresstore.NewOutboxStore(integrationPool)
+		outboxStore, storeErr := ingestionpostgres.NewOutboxStore(integrationPool)
 		if storeErr != nil {
 			return fail(storeErr)
 		}
@@ -172,7 +174,7 @@ func initWorkerRuntime(ctx context.Context, cfg config.Config, logger *slog.Logg
 		logger.Warn("outbox relay is disabled; set OUTBOX_HMAC_SECRET to deliver configured notifications")
 	}
 	readinessCheck := func(checkCtx context.Context) error {
-		return errors.Join(integrationPool.Ping(checkCtx), postgresstore.CheckIntegrationSchema(checkCtx, integrationPool), engineRuntime.HealthCheck(checkCtx))
+		return errors.Join(integrationPool.Ping(checkCtx), schemapostgres.CheckIntegrationSchema(checkCtx, integrationPool), engineRuntime.HealthCheck(checkCtx))
 	}
 	return &workerRuntime{
 		processor: processor, outbox: outboxRelay, integrationPool: integrationPool,

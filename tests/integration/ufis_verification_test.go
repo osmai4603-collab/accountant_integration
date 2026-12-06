@@ -12,7 +12,7 @@ import (
 	"github.com/osmai4603-collab/accountant_integration/internal/derivation"
 	"github.com/osmai4603-collab/accountant_integration/internal/engine/port"
 	"github.com/osmai4603-collab/accountant_integration/internal/orchestration"
-	postgresstore "github.com/osmai4603-collab/accountant_integration/internal/persistence/postgres"
+	orchestrationpostgres "github.com/osmai4603-collab/accountant_integration/internal/persistence/postgres/orchestration"
 	"github.com/osmai4603-collab/accountant_integration/internal/routing"
 	"github.com/osmai4603-collab/accountant_integration/internal/rules"
 	"github.com/osmai4603-collab/accountant_integration/tests/testsupport"
@@ -163,7 +163,7 @@ func buildUFISProcessor(t *testing.T, fixture *testsupport.SaleFixture, runtime 
 	if len(overrides) > 0 && overrides[0] != nil {
 		engine = overrides[0]
 	}
-	planStore, err := postgresstore.NewDerivationPlanStore(fixture.Integration)
+	planStore, err := orchestrationpostgres.NewDerivationPlanStore(fixture.Integration)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -171,11 +171,11 @@ func buildUFISProcessor(t *testing.T, fixture *testsupport.SaleFixture, runtime 
 	if err != nil {
 		t.Fatal(err)
 	}
-	derivationStore, err := postgresstore.NewDerivationStore(fixture.Integration)
+	derivationStore, err := orchestrationpostgres.NewDerivationStore(fixture.Integration)
 	if err != nil {
 		t.Fatal(err)
 	}
-	rulesStore, err := postgresstore.NewRulesStore(fixture.Integration)
+	rulesStore, err := orchestrationpostgres.NewRulesStore(fixture.Integration)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -183,7 +183,7 @@ func buildUFISProcessor(t *testing.T, fixture *testsupport.SaleFixture, runtime 
 	if err != nil {
 		t.Fatal(err)
 	}
-	postingStore, err := postgresstore.NewPostingSetStore(fixture.Integration)
+	postingStore, err := orchestrationpostgres.NewPostingSetStore(fixture.Integration)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -7,13 +7,13 @@ import (
 	"time"
 
 	"github.com/osmai4603-collab/accountant_integration/internal/identity"
-	postgresstore "github.com/osmai4603-collab/accountant_integration/internal/persistence/postgres"
+	orchestrationpostgres "github.com/osmai4603-collab/accountant_integration/internal/persistence/postgres/orchestration"
 	"github.com/osmai4603-collab/accountant_integration/tests/testsupport"
 )
 
 func TestP9IdentityResolverRejectsLedgerNotAllowedForConnectedSystem(t *testing.T) {
 	fixture := testsupport.NewSaleFixture(t)
-	store, err := postgresstore.NewIdentityMappingStore(fixture.Integration)
+	store, err := orchestrationpostgres.NewIdentityMappingStore(fixture.Integration)
 	if err != nil {
 		t.Fatal(err)
 	}

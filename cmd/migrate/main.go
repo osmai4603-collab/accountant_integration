@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
-	postgresstore "github.com/osmai4603-collab/accountant_integration/internal/persistence/postgres"
+	schemapostgres "github.com/osmai4603-collab/accountant_integration/internal/persistence/postgres/schema"
 )
 
 func main() {
@@ -39,7 +39,7 @@ func run(args []string) error {
 		return errors.New("INTEGRATION_DB_DSN is required")
 	}
 
-	migrations, err := postgresstore.LoadUpMigrations(*dir)
+	migrations, err := schemapostgres.LoadUpMigrations(*dir)
 	if err != nil {
 		return err
 	}
@@ -58,7 +58,7 @@ func run(args []string) error {
 
 	switch cmd {
 	case "up":
-		applied, err := postgresstore.ApplyUpMigrations(ctx, pool, migrations)
+		applied, err := schemapostgres.ApplyUpMigrations(ctx, pool, migrations)
 		if err != nil {
 			return err
 		}
@@ -69,7 +69,7 @@ func run(args []string) error {
 		fmt.Printf("applied %d migration(s): %s\n", len(applied), strings.Join(applied, ", "))
 		return nil
 	case "status":
-		status, err := postgresstore.InspectMigrationStatus(ctx, pool, migrations)
+		status, err := schemapostgres.InspectMigrationStatus(ctx, pool, migrations)
 		if err != nil {
 			return err
 		}

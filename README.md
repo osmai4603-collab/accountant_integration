@@ -63,6 +63,7 @@ docker run --rm -p 8080:8080 -e INTEGRATION_DB_DSN='...' -e ENGINE_DB_DSN='...' 
 | `HTTP_READ_HEADER_TIMEOUT` | `2s` | حماية من Slowloris. |
 | `HTTP_WRITE_TIMEOUT` | `10s` | مهلة كتابة الاستجابة. |
 | `HTTP_IDLE_TIMEOUT` | `120s` | مهلة إبقاء الاتصال الخامل. |
+| `HTTP_RATE_LIMIT_RPS` / `HTTP_RATE_LIMIT_BURST` | `20` / `40` | حد token bucket داخل كل نسخة لـ `cmd/api` و`cmd/admin`; لا يوزع تلقائياً بين النسخ وهو backstop فقط، بينما حد Ingress الموزع يُضبط في `deploy/k8s/ingress.yaml`. |
 | `DRAIN_DELAY` | `5s` إنتاج / `0s` محلي | انتظار إزالة الـ Load Balancer قبل `Shutdown`. |
 | `SHUTDOWN_GRACE_PERIOD` | `15s` | سقف زمن `Shutdown` وانتظار مهام العامل. |
 | `WORKER_HEALTH_ADDR` | فارغ (معطّل) | عنوان خادم فحوص العامل الاختياري، مثل `:8081`. |
@@ -86,6 +87,8 @@ go test -race ./...
 اختبارات PostgreSQL تحتاج `INTEGRATION_DB_DSN` و`ENGINE_DB_DSN` إلى قواعد اختبار. عند توفيرهما، شغّل `go test ./... -count=1`؛ تنشئ اختبارات التكامل مخططات معزولة وتنظفها عند الإغلاق. يشمل ذلك اختبارات دورة حياة P4 وهجرات P6–P13.
 
 تُصدّر مقاييس التشغيل من `/metrics` في خادم صحة العامل عند ضبط `WORKER_HEALTH_ADDR`، ويجب حصر العنوان على شبكة المراقبة. `RetryBudget` و`CircuitBreaker` محليان لكل عملية: عند حد عالمي مستهدف `G` و`N` نسخ عامل، اضبط `RETRY_BUDGET_LIMIT = floor(G / N)` لكل نسخة (مع هامش للنسخ الاحتياطية/التوسع)، وراقب حاصل `N × RETRY_BUDGET_LIMIT` أثناء التوسع. فتح الدائرة محلي ويُظهر القياس حالة كل نسخة، وليس قاطعاً عالمياً.
+
+حماية HTTP ذات مستويين: حد Ingress الموزع في `deploy/k8s/ingress.yaml` (`nginx.ingress.kubernetes.io/limit-rps: "100"` افتراضياً) يحد حركة كل النسخ معاً، بينما `HTTP_RATE_LIMIT_RPS` و`HTTP_RATE_LIMIT_BURST` موجودان داخل كل Pod وتعملان كـ backstop محلي لـ `cmd/api` و`cmd/admin`. عند تشغيل `N` نسخ، يكون السقف المحلي التقريبي `N × HTTP_RATE_LIMIT_RPS`؛ مثلاً، افتراضياً تتراوح السعة المحلية من `40 RPS` عند نسختي `api` إلى `200 RPS` عند عشر نسخ. لا يعد حاصل التحجيم بدلاً عن سياسة Ingress الموزعة. عند تشغيل خلف Load Balancer دون Ingress rate-limiting، يبقى كل Pod محدوداً بقيمته المحلية فقط ويكون إجمالي حركة الطلبات أقرب إلى مجموع الحدود المحلية، لا إلى حد موزع. عرّف دائماً `HTTP_TRUSTED_PROXY_CIDRS` وفق شبكة Nginx أو الـ LB حتى يستخرج المُحدِّد عنوان العميل الصحيح بدلاً من معاملته كعنوان مصدر موحد.
 
 ## تشغيل مسار P2
 

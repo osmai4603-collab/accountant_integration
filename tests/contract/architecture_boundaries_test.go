@@ -1,0 +1,169 @@
+package contract
+
+import (
+	"fmt"
+	"go/parser"
+	"go/token"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+	"testing"
+)
+
+const integrationModule = "github.com/osmai4603-collab/accountant_integration"
+const engineModule = "github.com/osmai4603-collab/accountant_engine"
+
+type architectureViolation struct {
+	file       string
+	importPath string
+	rule       string
+}
+
+func (v architectureViolation) String() string {
+	return fmt.Sprintf("%s: %s (forbidden import %q)", v.file, v.rule, v.importPath)
+}
+
+func TestArchitectureImportBoundaries(t *testing.T) {
+	_, testFile, _, ok := runtime.Caller(0)
+	if !ok {
+		t.Fatal("determine architecture test location")
+	}
+	repositoryRoot := filepath.Clean(filepath.Join(filepath.Dir(testFile), "..", ".."))
+
+	violations, err := findArchitectureViolations(repositoryRoot)
+	if err != nil {
+		t.Fatalf("scan architecture boundaries: %v", err)
+	}
+	if len(violations) > 0 {
+		lines := make([]string, 0, len(violations))
+		for _, violation := range violations {
+			lines = append(lines, violation.String())
+		}
+		t.Fatalf("architecture boundary violations:\n%s", strings.Join(lines, "\n"))
+	}
+}
+
+func TestArchitectureImportBoundariesRejectsForbiddenFixture(t *testing.T) {
+	root := t.TempDir()
+	fixtureDir := filepath.Join(root, "cmd", "api")
+	if err := os.MkdirAll(fixtureDir, 0o755); err != nil {
+		t.Fatalf("create fixture directory: %v", err)
+	}
+	fixtureFile := filepath.Join(fixtureDir, "main.go")
+	fixture := `package api
+
+import "github.com/osmai4603-collab/accountant_integration/internal/orchestration"
+
+var _ = orchestration.Prepare
+`
+	if err := os.WriteFile(fixtureFile, []byte(fixture), 0o644); err != nil {
+		t.Fatalf("write forbidden fixture: %v", err)
+	}
+
+	violations, err := findArchitectureViolations(root)
+	if err != nil {
+		t.Fatalf("scan forbidden fixture: %v", err)
+	}
+	if len(violations) == 0 {
+		t.Fatal("forbidden cmd/api -> internal/orchestration import was not detected")
+	}
+
+	found := false
+	for _, violation := range violations {
+		if strings.Contains(violation.rule, "cmd/api") &&
+			violation.importPath == integrationModule+"/internal/orchestration" {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("fixture violations did not include cmd/api orchestration rule: %v", violations)
+	}
+}
+
+func findArchitectureViolations(root string) ([]architectureViolation, error) {
+	var violations []architectureViolation
+
+	for _, topLevelDir := range []string{"cmd", "internal"} {
+		rootDir := filepath.Join(root, topLevelDir)
+		err := filepath.WalkDir(rootDir, func(path string, entry os.DirEntry, walkErr error) error {
+			if walkErr != nil {
+				return walkErr
+			}
+			if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".go") || strings.HasSuffix(entry.Name(), "_test.go") {
+				return nil
+			}
+
+			fileSet := token.NewFileSet()
+			syntax, err := parser.ParseFile(fileSet, path, nil, parser.ImportsOnly)
+			if err != nil {
+				return fmt.Errorf("parse %s: %w", path, err)
+			}
+
+			relativePath, err := filepath.Rel(root, path)
+			if err != nil {
+				return err
+			}
+			relativeDir := filepath.ToSlash(filepath.Dir(relativePath))
+			packagePath := integrationModule
+			if relativeDir != "." {
+				packagePath += "/" + relativeDir
+			}
+
+			for _, spec := range syntax.Imports {
+				importPath, err := strconv.Unquote(spec.Path.Value)
+				if err != nil {
+					return fmt.Errorf("parse import in %s: %w", path, err)
+				}
+
+				relativeFile := filepath.ToSlash(relativePath)
+				if importPath == engineModule || strings.HasPrefix(importPath, engineModule+"/") {
+					if packagePath != integrationModule+"/internal/engine/gateway" {
+						violations = append(violations, architectureViolation{
+							file: relativeFile, importPath: importPath,
+							rule: "accountant_engine imports are restricted to internal/engine/gateway",
+						})
+					}
+				}
+
+				if packagePath == integrationModule+"/internal/contracts" ||
+					packagePath == integrationModule+"/internal/engine/port" {
+					if strings.HasPrefix(importPath, integrationModule+"/internal/") {
+						violations = append(violations, architectureViolation{
+							file: relativeFile, importPath: importPath,
+							rule: "contracts and engine/port must not import internal packages",
+						})
+					}
+				}
+
+				if packagePath == integrationModule+"/internal/ingestion" &&
+					importPath == integrationModule+"/internal/connectors" {
+					violations = append(violations, architectureViolation{
+						file: relativeFile, importPath: importPath,
+						rule: "internal/ingestion must not import internal/connectors",
+					})
+				}
+
+				if packagePath == integrationModule+"/cmd/api" &&
+					(importPath == integrationModule+"/internal/orchestration" ||
+						importPath == integrationModule+"/internal/engine/gateway") {
+					violations = append(violations, architectureViolation{
+						file: relativeFile, importPath: importPath,
+						rule: "cmd/api must not import internal/orchestration or internal/engine/gateway",
+					})
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			if os.IsNotExist(err) {
+				continue
+			}
+			return nil, err
+		}
+	}
+
+	return violations, nil
+}

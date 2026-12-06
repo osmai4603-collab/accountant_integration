@@ -44,11 +44,11 @@ spec:
                 secretKeyRef:
                   name: accountant-integration-secrets
                   key: INTEGRATION_DB_DSN
-            - name: ENGINE_DB_DSN
+            - name: ENGINE_ADMIN_READONLY_DB_DSN
               valueFrom:
                 secretKeyRef:
                   name: accountant-integration-secrets
-                  key: ENGINE_DB_DSN
+                  key: ENGINE_ADMIN_READONLY_DB_DSN
             - name: ADMIN_TOKEN_HMAC_SECRET
               valueFrom:
                 secretKeyRef:

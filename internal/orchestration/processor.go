@@ -65,6 +65,7 @@ type EventTransition struct {
 
 type Processor struct {
 	store          LifecycleStore
+	canonicalStore CanonicalEventStore
 	normalizer     normalization.Normalizer
 	validator      validation.Validator
 	identity       identity.IdentityResolver
@@ -122,9 +123,14 @@ func NewProcessor(store LifecycleStore, normalizer normalization.Normalizer, val
 	if options.CircuitBreaker == nil {
 		options.CircuitBreaker, _ = reliability.NewCircuitBreaker(5, 30*time.Second)
 	}
+	var canonicalStore CanonicalEventStore
+	if store, ok := store.(CanonicalEventStore); ok {
+		canonicalStore = store
+	}
 	return &Processor{
 		store: store, normalizer: normalizer, validator: validator,
-		identity: identityResolver, router: selector, mapper: mapper,
+		canonicalStore: canonicalStore,
+		identity:       identityResolver, router: selector, mapper: mapper,
 		engine: engine, workerID: options.WorkerID,
 		lease: options.LeaseDuration, engineWait: options.EngineTimeout,
 		retryPolicy: options.RetryPolicy, retryBudget: options.RetryBudget,
@@ -181,7 +187,7 @@ func (p *Processor) ProcessOne(ctx context.Context) (bool, error) {
 		return true, fmt.Errorf("orchestration: claimed event %s in unexpected state %s", item.Envelope.EventID, item.Status)
 	}
 
-	canonical, tenant, route, handled, err := prepareClaimed(ctx, item, p.normalizer, p.validator, p.store,
+	canonical, tenant, route, handled, err := prepareClaimed(ctx, item, p.normalizer, p.validator, p.canonicalStore,
 		p.identity, p.router, func(failCtx context.Context, failItem WorkItem, code, class, message string) error {
 			return p.fail(failCtx, failItem, contracts.StatusTerminalFailed, code, class, message)
 		})

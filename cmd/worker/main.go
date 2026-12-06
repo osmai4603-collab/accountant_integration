@@ -14,7 +14,7 @@ import (
 
 	"github.com/osmai4603-collab/accountant_integration/internal/config"
 	"github.com/osmai4603-collab/accountant_integration/internal/observability"
-	postgresstore "github.com/osmai4603-collab/accountant_integration/internal/persistence/postgres"
+	reliabilitypostgres "github.com/osmai4603-collab/accountant_integration/internal/persistence/postgres/reliability"
 	"github.com/osmai4603-collab/accountant_integration/internal/server"
 )
 
@@ -51,7 +51,7 @@ func run() error {
 	health := server.NewHealthRegistry(cfg.ServiceName, runtime.readinessCheck)
 	healthMux := http.NewServeMux()
 	health.Register(healthMux, "/livez", "/readyz", "/startupz")
-	metricsStore, err := postgresstore.NewOperationalMetricsStore(runtime.integrationPool)
+	metricsStore, err := reliabilitypostgres.NewOperationalMetricsStore(runtime.integrationPool)
 	if err != nil {
 		return err
 	}

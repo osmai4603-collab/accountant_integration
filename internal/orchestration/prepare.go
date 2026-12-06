@@ -20,7 +20,7 @@ func prepareClaimed(
 	item WorkItem,
 	normalizer normalization.Normalizer,
 	validator validation.Validator,
-	canonicalStore interface{},
+	canonicalStore CanonicalEventStore,
 	identityResolver identity.IdentityResolver,
 	selector routing.RouteSelector,
 	fail preparationFailure,
@@ -33,7 +33,7 @@ func prepareClaimed(
 		return contracts.EconomicEvent{}, identity.TenantContext{}, "", true, fail(ctx, item, "NORMALIZATION_FAILED", "normalization", err.Error())
 	}
 	report := validator.Validate(ctx, canonical)
-	if store, ok := canonicalStore.(CanonicalEventStore); ok {
+	if canonicalStore != nil {
 		validationErrors := []byte("[]")
 		if !report.Valid() {
 			validationErrors, err = json.Marshal(report.Issues)
@@ -41,7 +41,7 @@ func prepareClaimed(
 				return contracts.EconomicEvent{}, identity.TenantContext{}, "", false, err
 			}
 		}
-		if err := store.SaveCanonicalEvent(ctx, canonical, report.Valid(), validationErrors); err != nil {
+		if err := canonicalStore.SaveCanonicalEvent(ctx, canonical, report.Valid(), validationErrors); err != nil {
 			return contracts.EconomicEvent{}, identity.TenantContext{}, "", false, err
 		}
 	}

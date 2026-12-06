@@ -5,7 +5,7 @@
 
 ---
 
-### `P3-01` — استبدال `interface{}` في `prepareClaimed` بمنفذ `CanonicalEventStore` صريح (`ARCH-007`)
+## `P3-01` — استبدال `interface{}` في `prepareClaimed` بمنفذ `CanonicalEventStore` صريح (`ARCH-007`)
 
 1. **المشكلة التي تحلها:** تقبل دالة `prepareClaimed` في [internal/orchestration/prepare.go](../../internal/orchestration/prepare.go) معامل `canonicalStore interface{}` وتجري `canonicalStore.(CanonicalEventStore)` وقت التشغيل، مما يخفي الاعتمادية عن توقيع الدالة ويسمح بتخطي حفظ الحدث القياسي بصمت.
 2. **الهدف الذي تحققه:** استبدال `interface{}` بواجهة `CanonicalEventStore` الصريحة لتحقيق أمان الأنواع وقت الترجمة (`compile-time type safety`).
@@ -19,6 +19,7 @@
 6. **معايير القبول:**
    - [ ] لا تحتوي `internal/orchestration/prepare.go` على أي `interface{}` أو `any` لتمرير المخزن.
    - [ ] تنجح اختبارات `go test -race -count=1 ./internal/orchestration`.
+
 - **ملاحظة التوازي:** تتوازى مع `P3-02` ضمن المجموعة `C`؛ يُمنع تعديل `internal/persistence/postgres/*` أو `cmd/*`.
 
 ---
@@ -39,6 +40,7 @@
    - [ ] تنقسم `internal/persistence/postgres` إلى حزم فرعية متماسكة مع `0` دورات اعتمادية (`0 SCCs`).
    - [ ] ينخفض `Ce` الأقصى لأي حزمة تخزين فرعية عن القيمة السابقة (`14`).
    - [ ] ينجح `go build ./...` و`go vet ./...` وجميع اختبارات الحزم الفرعية.
+
 - **ملاحظة التوازي:** تتوازى مع `P3-01` ضمن المجموعة `C`؛ تملك حصرياً `internal/persistence/postgres/*` وتحديث استيراداتها في `cmd/*` و`tests/testsupport/*`.
 
 ---
