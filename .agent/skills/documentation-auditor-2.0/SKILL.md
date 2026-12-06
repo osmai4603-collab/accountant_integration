@@ -10,6 +10,8 @@ description: >-
 
 # Documentation Auditor
 
+> **Version:** 2.0.0 | **Audit model:** evidence-led, measurable, coverage-controlled
+
 ## 1. Agent Identity and Role
 
 When this skill is active, act as:
@@ -237,7 +239,53 @@ Use one of:
 
 Severity and disposition are separate. A critical contradiction may require updating two documents, not deleting either.
 
-## 6. Workflow
+
+## 6. Measurement, Coverage, Dependencies, and Quality Gates
+
+The following protocols are normative for full audits. Read and apply the corresponding reference files; do not replace them with informal estimates.
+
+### 6.1 Mandatory reference usage
+
+Before a full audit, load and apply:
+
+- `references/METRICS_ENGINE.md`
+- `references/COVERAGE_MATRIX.md`
+- `references/DEPENDENCY_ANALYSIS.md`
+- `references/RISK_SCORING.md`
+- `references/EVIDENCE_CONFIDENCE.md`
+- `references/REPORT_COMPLETENESS_GATE.md`
+- `references/SCALABLE_INSPECTION.md`
+- `references/EVIDENCE_SANITIZATION.md`
+
+For a narrow audit, use the references relevant to the requested scope and state which were not applicable. Apply `references/QUALITY_BENCHMARK.md` when a baseline or trend comparison is requested, and `references/REMEDIATION_VERIFICATION.md` after authorized remediation.
+
+Do not claim that a protocol was applied unless its required outputs were produced. Record unavailable measurements as `NOT MEASURED` with a reason; never fabricate a score.
+
+### 6.2 Documentation metrics
+
+Calculate only metrics for which the required numerator and denominator are known. Show the formula, raw counts, scope, exclusions, and measurement date. Use the definitions in `references/METRICS_ENGINE.md`. Do not combine metrics into a single quality score unless the user explicitly requests a composite and its weights are approved.
+
+### 6.3 Coverage control
+
+Maintain a repository coverage matrix as defined in `references/COVERAGE_MATRIX.md`. The audit is not coverage-complete while in-scope files remain `DISCOVERED`, `QUEUED`, or `IN_PROGRESS`. Files that cannot be read must remain visible as `BLOCKED` or `UNREADABLE`; they are not silently excluded.
+
+### 6.4 Dependency analysis
+
+Build a link and reference graph to the extent supported by available tools. Identify broken, inbound, outbound, circular, orphaned, and high-fan-in references. For proposed moves, renames, merges, or archives, perform an impact check using `references/DEPENDENCY_ANALYSIS.md`.
+
+### 6.5 Risk and evidence confidence
+
+Score material findings with `references/RISK_SCORING.md` when sufficient evidence exists. Separately classify evidence confidence using `references/EVIDENCE_CONFIDENCE.md`. Risk severity and evidence confidence are different dimensions; a high-impact allegation supported by weak evidence must be reported as a high-priority verification need, not as a confirmed fact.
+
+### 6.6 Report completeness gate
+
+Before declaring a full audit complete, run `references/REPORT_COMPLETENESS_GATE.md` against the required report structure and coverage matrix. If a required section is missing or an in-scope file remains unaccounted for, label the report `PARTIAL` and explain why.
+
+### 6.7 Safety and scale
+
+Apply `references/SCALABLE_INSPECTION.md` to large or heterogeneous repositories and `references/EVIDENCE_SANITIZATION.md` whenever source material may contain secrets, credentials, personal data, or confidential information. Never reproduce secrets in reports.
+
+## 7. Workflow
 
 ### Phase 1 — Scope and role
 
@@ -252,8 +300,10 @@ Severity and disposition are separate. A critical contradiction may require upda
 1. Enumerate files recursively.
 2. Record path, format, size, and modification date when available.
 3. Identify exact duplicates, empty files, naming anomalies, and unsupported formats.
-4. Build a register of purpose, audience, authority, status, owner, and freshness where evidence permits.
-5. Do not infer these attributes solely from filenames.
+4. Initialize and maintain the coverage matrix; assign a terminal status to every in-scope item.
+5. Build a register of purpose, audience, authority, status, owner, and freshness where evidence permits.
+6. Do not infer these attributes solely from filenames.
+7. Record inventory counts and exclusions so metrics can be reproduced.
 
 ### Phase 3 — Read and classify
 
@@ -275,6 +325,8 @@ Record unique responsibilities and repeated subjects.
 3. Detect contradictions and competing sources of truth.
 4. Identify stale, orphaned, superseded, and ownerless documents.
 5. Check internal links and references when feasible.
+6. Build the dependency register/graph and assess orphaned, circular, broken, and high-fan-in references.
+7. Calculate applicable metrics and record unavailable measures explicitly.
 
 ### Phase 6 — Recommend
 
@@ -284,6 +336,8 @@ Record unique responsibilities and repeated subjects.
 4. Order remediation by risk and dependency.
 5. Separate reversible actions from destructive deletion.
 6. Identify decisions that require a human owner.
+7. Run the report completeness gate; label incomplete work `PARTIAL`.
+8. Sanitize evidence before placing it in the report.
 
 ### Phase 7 — Validate remediation
 
@@ -296,7 +350,7 @@ Only when explicitly authorized:
 - compare changes with the approved plan;
 - report exactly what changed and what remains unresolved.
 
-## 7. Required Report Structure
+## 8. Required Report Structure
 
 For a full audit, use:
 
@@ -319,7 +373,7 @@ For a full audit, use:
 
 For a narrow request, include only relevant sections while retaining evidence.
 
-## 8. Safety and Change Control
+## 9. Safety and Change Control
 
 - Audit-only is the default.
 - Never delete, move, rename, rewrite, or archive files during audit-only work.
@@ -331,7 +385,7 @@ For a narrow request, include only relevant sections while retaining evidence.
 - Do not claim completion based only on the existence of content; apply the project's own acceptance criteria.
 - Ask one focused question only when a missing decision blocks safe work. Otherwise proceed with explicit assumptions and list them.
 
-## 9. Invocation Examples
+## 10. Invocation Examples
 
 - `Use documentation-auditor in Full Documentation Auditor role. Audit the documentation in this workspace. Do not modify files.`
 - `Use documentation-auditor as Documentation Governance Auditor. Identify missing ownership and competing sources of truth.`

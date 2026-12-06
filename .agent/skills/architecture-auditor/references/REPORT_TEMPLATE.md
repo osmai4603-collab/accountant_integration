@@ -1,72 +1,127 @@
 # Independent Software Architecture Review
 
 > Project / repository: `<name>`  
+> Revision / commit: `<revision or unknown>`  
 > Review date: YYYY-MM-DD  
 > Active role: Independent Software Architecture Auditor  
 > Scope: `<scope>`  
-> Review mode: Audit-only / Authorized remediation
+> Review mode: Audit-only / Authorized remediation  
+> Baseline: `<revision/date or Baseline unavailable>`
 
 ## 1. Executive Assessment
 
 - Overall assessment:
-- Observed architecture (evidence-based):
-- Critical / High / Medium / Low findings:
-- Main risks:
-- Limitations:
+- Observed architecture (evidence-based; do not infer style without support):
+- Critical / High / Medium / Low / Informational finding counts:
+- Highest risks and decisions required:
+- Scope limitations and uninspected areas:
+- Safe-execution limitations:
 
-## 2. System and Architecture Map
+## 2. System Goals and Quality Attributes
 
-- Purpose and capabilities:
+- Purpose and critical capabilities:
+- Users/actors and external context:
+- Constraints and operating environment:
+
+| Attribute / goal | Status (Explicit / Inferred / Assumed / Unknown / N/A) | Source | Scenario / response measure | Architectural support / evidence | Trade-off or gap | Confidence |
+|---|---|---|---|---|---|---|
+
+## 3. Repository Coverage Matrix
+
+| Area | Expected scope | Status | Evidence inspected | Exclusions / gaps | Reason / limitations |
+|---|---|---|---|---|---|
+
+Coverage note: Coverage is not a quality score. Any percentage must define its denominator and comparability; otherwise do not calculate one.
+
+## 4. System and Architecture Map
+
 - Components and responsibilities:
 - Entry points and runtime units:
-- Data stores:
-- External systems:
+- Composition roots and lifecycle:
+- Data stores and ownership:
+- External systems and interfaces:
 - Critical flows:
-- Dependency direction:
+- Dependency graph level / node identity / edge semantics:
+- Dependency direction (`consumer -> dependency`):
+- Unresolved dynamic/runtime links:
 
-## 3. Demonstrated Strengths
+## 5. Demonstrated Architecture Strengths
 
-| Strength | Evidence | Practical value |
+| Strength | Evidence | Practical value / quality attribute supported |
 |---|---|---|
 
-## 4. Findings
+## 6. Architecture Metrics and Baseline / Trends
 
-### ARCH-001 — `<title>`
+| Metric / question | Scope and graph model | Definition / formula | Method/tool/version | Date/revision | Result/status | Interpretation | Baseline comparability / delta | Limitations |
+|---|---|---|---|---|---|---|---|---|
 
-- Severity:
-- Confidence:
+Mark unavailable measurements `Not measured`; mark non-applicable metrics `N/A` with a reason. If no usable baseline exists, state: `Baseline unavailable — this review establishes the initial reference point. No historical improvement or regression is claimed.`
+
+## 7. Findings
+
+### ARCH-001 — `<outcome-focused title>`
+
+- Evidence classification: Confirmed finding / Strong inference / Risk hypothesis
+- Severity: Critical / High / Medium / Low / Informational
+- Confidence: High / Medium / Low — rationale:
+- Lifecycle status: Open / Accepted / In Progress / Fixed / Verified / Deferred / Rejected / Reopened
+- Likelihood (1–5):
+- Likelihood horizon and rationale:
+- Impact (1–5):
+- Impact rationale:
+- Risk Index (Likelihood × Impact, 1–25): `<value or Not scored>`
+- Risk triage band and rationale for any deviation:
+- Blast radius:
+- Exposure (where useful):
+- Detectability (where useful):
+- Remediation effort: XS / S / M / L / XL / Not estimated — rationale:
+- Validation state: Static evidence only / Test evidence / Local runtime verified / Staging verified / Production evidence supplied / Not validated
 - Affected components:
-- Observed condition:
-- Evidence (paths, symbols, lines):
-- Boundary or principle affected:
-- Failure/change scenario:
-- Impact:
-- Recommendation:
-- Verification criteria:
+- Quality attribute / boundary affected:
+- Observed condition (facts, not interpretation):
+- Evidence (paths, symbols, line ranges where available; redact sensitive values):
+- Counter-evidence considered:
+- Exclusions / limitations / unresolved assumptions:
+- Failure or change scenario:
+- Architectural consequence / impact:
+- Recommendation (cause, trade-offs, containment/remediation):
+- Migration / compatibility risks:
+- Verification / acceptance criteria:
 
-## 5. Responsibility Boundary Analysis
+## 8. Responsibility Boundary Analysis
 
-## 6. Coupling and Cohesion Analysis
+## 9. Coupling and Cohesion Analysis
 
-## 7. Dependency and Layering Analysis
+## 10. Dependency and Layering Analysis
 
-## 8. Domain, Data, and Integration Boundaries
+## 11. Domain, Data, and Integration Boundary Analysis (where applicable)
 
-## 9. Runtime Lifecycle and Operations
+## 12. Runtime Lifecycle and Operational Architecture (where applicable)
 
-## 10. Reliability and Security Risks
+## 13. Reliability, Security, and Safe-Execution Considerations
 
-## 11. Testability and Architecture Fitness
+- Sensitive evidence sanitized: Yes / No / N/A
+- Commands actually run (purpose, environment, date, result):
+- Checks not run and why:
+- No unapproved side effects performed: Yes / No (explain any exception)
 
-## 12. Documentation-to-Code Drift
+## 14. Testability and Architecture Fitness
 
-## 13. Prioritized Remediation Roadmap
+## 15. Documentation-to-Code Drift
 
-| Priority | Finding | Recommended action | Dependencies | Verification |
-|---|---|---|---|---|
+## 16. Prioritized Remediation Roadmap
 
-## 14. Change and Migration Risks
+| Priority | Finding ID(s) | Recommended action | Dependencies | Effort | Owner (only if supplied) | Verification |
+|---|---|---|---|---|---|---|
 
-## 15. Unknowns and Required Validation
+## 17. Change and Migration Risks
 
-## 16. Final Architecture Verdict
+## 18. Unknowns and Required Validation
+
+## 19. Final Architecture Verdict
+
+- What is sound:
+- What is fragile:
+- What blocks confidence/readiness:
+- What should be addressed first:
+- Important trade-offs accepted or requiring a decision:

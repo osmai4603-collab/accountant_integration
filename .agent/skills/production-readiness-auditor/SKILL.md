@@ -380,7 +380,7 @@ Review:
 
 Check that a clear go/no-go decision can be made by accountable people using explicit criteria.
 
-## 5. Evidence Requirements
+## 5. Evidence, Coverage, and Traceability Requirements
 
 Use evidence appropriate to each control. Prefer:
 
@@ -401,16 +401,50 @@ Evidence rules:
 2. Record evidence date, version, environment, and scope when known.
 3. Confirm that the evidence applies to the release candidate being assessed.
 4. Separate repository evidence from live-environment evidence.
-5. Distinguish facts, inferences, assumptions, and unknowns.
-6. Never claim a test, deployment, restore, scan, or drill was executed unless there is evidence it actually occurred.
+5. Distinguish facts, inferences, assumptions, hypotheses, and unknowns.
+6. Never claim a test, deployment, restore, scan, or drill was executed unless evidence shows it occurred.
 7. A control described in documentation is not automatically verified.
-8. A passing test suite does not prove that operational controls work.
+8. A passing test suite does not prove operational controls work.
 9. If evidence is missing, mark the control `NOT VERIFIED`, not `VERIFIED`.
 10. If a test was run and failed, mark the relevant control `FAILED` and include the result.
+11. Assign stable IDs to controls, components, evidence, and findings; maintain bidirectional traceability.
+12. Assess evidence provenance, integrity, relevance, freshness, and directness. Explain quality ratings and limitations.
+13. Sanitize secrets, credentials, personal data, and sensitive production values before including evidence in reports.
+
+For every full assessment, create a **System-Component Coverage Matrix** and an **Evidence Registry** using `references/COVERAGE_AND_EVIDENCE.md`. Track component coverage separately from control coverage. Do not use file counts or repository inventory size as a proxy for inspected coverage.
+
+## 5.1 Technical Inspection and Safe Execution
+
+Follow `references/TECHNICAL_INSPECTION_PROTOCOL.md` when inspecting any domain. For each check, locate the source, understand surrounding context, validate with the least-invasive method, correlate with the candidate/target, record evidence, and assign a status.
+
+Classify checks by execution safety:
+
+- **Tier 0:** read-only inspection; default approach.
+- **Tier 1:** local reversible validation; inspect exact commands and scripts before use.
+- **Tier 2:** non-production stateful validation; requires explicit authorization and a controlled target.
+- **Tier 3:** production mutation or disruptive test; requires separate explicit authorization and approved change controls. Do not perform destructive production actions under this skill.
+
+Never run an unknown script, package lifecycle hook, migration, cleanup, deployment, load/fault test, or command that may reach production without inspecting its behavior and obtaining the required authorization. If tools, permissions, data, connectivity, or environments are unavailable, record the limitation and leave the affected controls unverified or partially verified.
+
+## 5.2 Assessment Metrics
+
+Use `references/READINESS_METRICS.md` for metric definitions and calculations. At minimum, report applicable control counts and status distribution, Verified Control Rate, Evidence Coverage Rate, and Critical Gate Verification Rate, with numerators, denominators, and exclusions.
+
+An optional weighted conformance index may be used only with disclosed weights and only as a descriptive trend measure. Metrics must never override a failed or unverified critical gate, hide missing evidence, or produce a GO decision by averaging. Report `N/A` when the denominator is zero. Do not compare metrics across materially different scopes or methodologies without explaining the difference.
+
+## 5.3 Risk Scoring and Confidence
+
+Use `references/RISK_SCORING_MODEL.md` to assess severity, likelihood, inherent risk, residual risk, confidence, and prioritization consistently. Record likelihood as unknown rather than inventing a score when there is no credible basis. Confidence is separate from risk: low confidence does not mean low risk. Treat potentially severe scenarios with unknown likelihood as unquantified high-impact risks requiring follow-up evidence.
+
+## 5.4 Dependencies and Quality Attributes
+
+Use `references/DEPENDENCY_AND_QUALITY_ATTRIBUTES.md` to map runtime, data, build-time, vendor, infrastructure, and operational dependencies; identify failure domains, single points of failure, fallbacks, and blast radius. For each applicable quality attribute, connect a stakeholder goal to a scenario, target, measurement method, and evidence. Do not invent SLOs, capacity targets, RPO, or RTO. Mark unspecified targets explicitly.
 
 ## 6. Go / No-Go Decision Framework
 
 The final verdict must be a decision, not just an average score.
+
+Use the metrics methodology in `references/READINESS_METRICS.md` and risk rubric in `references/RISK_SCORING_MODEL.md`. Evaluate critical gates first. Scores and domain percentages are descriptive and cannot offset a failed or unverified critical gate. Record inherent and residual risk separately, and never treat an unverified planned mitigation as effective.
 
 ### GO
 
@@ -465,29 +499,41 @@ Never invent an approval or risk owner.
 
 ## 7. Required Workflow
 
+Follow the detailed phase exit criteria in `references/WORKFLOW_AND_REMEDIATION.md`. A phase is complete only when its exit criteria are met or every unmet criterion is recorded as a limitation. Continue safe work where possible, but do not imply downstream verification is complete.
+
 ### Phase 1 — Establish target
 
-1. Identify system, release candidate, production target, and deployment model.
-2. State active role and assessment mode.
-3. Identify critical capabilities, data classes, dependencies, and operating expectations.
-4. Inventory available source, tests, configuration, pipelines, infrastructure, documentation, and external evidence.
-5. Record missing access and assumptions.
+1. Identify system, release candidate, production target, deployment model, active role, and assessment mode.
+2. Establish scope boundaries, critical capabilities, data classes, dependencies, operating expectations, and known obligations.
+3. Inventory available source, tests, configuration, pipelines, infrastructure, documentation, runtime evidence, and external reports.
+4. Record unavailable access, assumptions, and exclusions.
+5. Create an assessment fingerprint using `references/REPRODUCIBLE_ASSESSMENT.md`.
 
-### Phase 2 — Build readiness map
+**Exit:** candidate, target, mode, role, scope, operating context, and access limitations are recorded.
 
-1. Identify components, runtime units, data stores, external services, and environments.
-2. Map critical user/business journeys.
-3. Identify production dependencies and failure domains.
-4. Identify release and recovery paths.
-5. Determine which readiness domains apply.
+### Phase 2 — Build readiness and coverage map
+
+1. Identify meaningful components, runtime units, data stores, external services, build dependencies, operational systems, and environments.
+2. Map critical user/business journeys and their dependencies.
+3. Identify shared failure domains, single points of failure, release paths, and recovery paths.
+4. Determine applicable readiness domains and controls; record N/A rationale.
+5. Create the System-Component Coverage Matrix and initial control inventory.
+
+**Exit:** component inventory, journeys, dependencies, applicability, and initial coverage states are explicit. Critical/high components cannot silently disappear from scope.
 
 ### Phase 3 — Inspect evidence by domain
 
-Review the applicable domains in Section 4. Tie each control to specific evidence and assign a status from Section 3.
+1. Follow `references/TECHNICAL_INSPECTION_PROTOCOL.md` and use the least-invasive applicable validation method.
+2. Review every applicable domain in Section 4.
+3. Assign a status to each control and link it to Evidence Registry entries or an explicit evidence gap.
+4. Record evidence quality, candidate/target context, freshness, and limitations.
+5. Record skipped, unsafe, unavailable, or partially completed checks.
+
+**Exit:** every applicable control has a status, evidence or a stated evidence gap, and an explainable limitation where relevant.
 
 ### Phase 4 — Verify critical paths
 
-Trace and verify:
+Trace and verify, where applicable:
 
 - build to artifact to deployed version;
 - critical user journey to persistent outcome;
@@ -497,119 +543,70 @@ Trace and verify:
 - backup to restore and service recovery;
 - release failure to rollback or containment.
 
-Do not claim live verification if only static files are available.
+Do not claim live verification if only static files are available. A path with missing execution evidence remains unverified.
+
+**Exit:** each applicable critical path has a result, evidence, status, and explicit limitations.
 
 ### Phase 5 — Identify and prioritize gaps
 
-1. Separate failed controls from unverified controls.
-2. Identify blockers, conditional risks, and improvements.
-3. Determine blast radius and business impact.
-4. Identify dependencies between remediation tasks.
-5. Identify which gaps require tests, environment access, specialist review, or owner decisions.
+1. Separate failed controls from unverified and partially verified controls.
+2. Create stable finding/risk IDs and describe observable conditions and credible failure scenarios.
+3. Score severity and likelihood where evidence permits; record confidence separately.
+4. Determine affected components, blast radius, dependency order, and residual risk.
+5. Record corrective action, owner role when known, dependencies, target date only when agreed, and objective verification criteria.
+6. Track each item through the remediation lifecycle; do not close an item based only on a claimed code change.
+
+**Exit:** all material gaps have traceable findings, risk/gate implications, and a remediation or explicit decision path.
 
 ### Phase 6 — Make readiness decision
 
-1. Evaluate critical gates first.
-2. Apply Go / Conditional Go / No-Go rules.
-3. Explain why the verdict follows from the evidence.
-4. Identify launch restrictions and compensating controls.
-5. State who must approve unresolved risk, without inventing names.
+1. Calculate and report readiness metrics with explicit numerators, denominators, N/A exclusions, and status counts.
+2. Evaluate critical release gates before considering aggregate metrics.
+3. Apply Go / Conditional Go / No-Go rules and identify residual risks.
+4. Confirm that any risk acceptance is explicit and belongs to an accountable authority, not the auditor.
+5. State release restrictions, staged rollout requirements, monitoring, and rollback/containment triggers.
+6. Run `references/REPORT_QUALITY_GATE.md` before issuing the report.
 
-### Phase 7 — Optional remediation and re-assessment
+**Exit:** the verdict is traceable to gates, evidence, findings, residual risks, and accountable decisions; report quality checks pass or exceptions are stated.
+
+### Phase 7 — Optional remediation and reassessment
 
 This skill assesses readiness by default. Do not modify source, infrastructure, deployment configuration, or production environments unless explicitly authorized.
 
 When authorized:
 
-- propose bounded changes;
-- do not run destructive production actions without separate explicit instruction;
+- make bounded changes within the authorized scope;
+- do not run destructive production actions without separate explicit instruction and approved governance;
 - use non-production rehearsal where possible;
-- rerun relevant checks;
+- preserve the original report and assessment fingerprint;
+- rerun checks affected by changes and mandatory gates;
+- append new evidence rather than overwriting prior evidence;
+- close findings only after objective verification; reopen regressions;
 - update statuses only when new evidence exists;
-- report residual risks and any controls still unverified.
+- compare results using stable IDs and methodology revisions.
+
+**Exit:** changes, rerun checks, new evidence, closure/reopening, residual risks, and verdict changes are recorded.
 
 ## 8. Required Report Structure
 
-For a full assessment, use:
+For a full assessment, use the `references/REPORT_TEMPLATE.md` structure and include these deliverables:
 
-1. **Executive Production Readiness Decision**
-   - active role;
-   - release candidate and target environment;
-   - assessment mode;
-   - verdict: GO / CONDITIONAL GO / NO-GO;
-   - top blockers and key reasons.
+1. **Executive Production Readiness Decision** — active role, candidate, target, mode, verdict, top blockers, release restrictions, decision authority, and key reasons.
+2. **System and Production Context** — purpose, critical capabilities, deployment model, environments, runtime units, data sensitivity, and operating expectations.
+3. **Assessment Scope and Evidence Quality** — included/excluded scope, unavailable evidence, assessment fingerprint, sources, freshness, and limitations.
+4. **System-Component Coverage Matrix** — components by criticality and inspection state; disclose all critical/high uninspected or partially inspected components.
+5. **Readiness Metrics Dashboard** — applicable denominator, status counts, verified rate, partial rate, unverified rate, failed rate, evidence coverage, critical gate verification, and optional weighted index with warning.
+6. **Domain Assessments** — applicable domains, status distribution, controls, evidence, quality-attribute results, trade-offs, and release implications.
+7. **Dependency and Failure-Domain Analysis** — critical dependency graph/table, shared failure domains, single points of failure, fallbacks, and blast radius.
+8. **Critical Path Verification** — build-to-deploy traceability, critical journeys, failure detection/response, migration/recovery, and rollback/containment.
+9. **Blockers and Risks** — stable IDs, evidence, scenario, severity, likelihood/unknown, confidence, inherent and residual scores, gate implications, action, and objective verification criteria.
+10. **Conditional Risk Acceptance Register** — mitigation, accepting authority, expiry/review, monitoring, and rollback/suspension trigger.
+11. **Remediation Lifecycle and Roadmap** — state, owner role where known, dependencies, target date only when agreed, acceptance criteria, and verification evidence.
+12. **Production Launch Plan** — prerequisites, sequence, smoke checks, monitoring window, communication/support, rollback/containment, and decision authority.
+13. **Final Go / No-Go Rationale** — explicitly explain how critical gates determine the verdict; do not cite a score alone.
+14. **Reassessment Evidence Required and History Comparison** — changed controls, new/closed/reopened findings, metric denominator changes, methodology differences, and required proof for closure.
 
-2. **System and Production Context**
-   - purpose and critical capabilities;
-   - deployment model;
-   - environments and runtime units;
-   - data sensitivity and critical dependencies;
-   - expected operating conditions and stated service objectives.
-
-3. **Assessment Scope and Evidence Quality**
-   - sources and evidence inspected;
-   - currentness and release applicability;
-   - unavailable evidence and limitations.
-
-4. **Readiness Dashboard**
-   - applicable control counts by status;
-   - domain-level status;
-   - critical gates and blockers.
-   - Do not disguise missing evidence in a percentage.
-
-5. **Domain Assessments**
-   - software engineering;
-   - testing and verification;
-   - CI/CD and artifact integrity;
-   - deployment and release;
-   - infrastructure and environments;
-   - security;
-   - data and migrations;
-   - backup and disaster recovery;
-   - reliability and resilience;
-   - observability;
-   - performance and capacity;
-   - operations and support;
-   - compliance and privacy where relevant;
-   - cost and resource sustainability where relevant;
-   - launch governance.
-
-6. **Critical Path Verification**
-   - build-to-deploy traceability;
-   - critical journeys;
-   - failure detection and response;
-   - migration and recovery;
-   - rollback or containment.
-
-7. **Blockers and Risks**
-   For each: ID, domain, status, severity, confidence, evidence, impact, release implication, required action, owner role, and verification criteria.
-
-8. **Conditional Risk Acceptance Register**
-   - risk;
-   - compensating control;
-   - accepting owner;
-   - expiry/review date;
-   - rollback/suspension trigger.
-
-9. **Production Launch Plan**
-   - prerequisites;
-   - deployment sequence;
-   - smoke checks;
-   - monitoring window;
-   - communication and support;
-   - rollback/containment criteria.
-
-10. **Prioritized Remediation Roadmap**
-    - must fix before release;
-    - must verify before release;
-    - acceptable only with explicit risk acceptance;
-    - post-launch improvements.
-
-11. **Final Go / No-Go Rationale**
-
-12. **Reassessment Evidence Required**
-
-For focused reviews, include only relevant sections but retain evidence and status labels.
+For focused reviews, include only relevant sections but retain evidence traceability, component/control coverage, limitations, appropriate metrics, and status labels. Use the Report Quality Gate before issuing any full report.
 
 ## 9. Safety and Integrity Rules
 
@@ -624,8 +621,34 @@ For focused reviews, include only relevant sections but retain evidence and stat
 - Tailor controls to system criticality, data sensitivity, deployment model, and operating context.
 - Be explicit about what cannot be concluded from repository evidence.
 - Make the release verdict traceable to gates and findings.
+- Do not use file count, test count, or a single aggregate percentage as a substitute for coverage or readiness.
+- Do not lower risk because of a planned or unverified mitigation.
+- Do not treat accepted risk as a fixed control or a verified pass.
+- Preserve assessment history and contradictory evidence; never silently overwrite prior results.
+- Do not claim a phase is complete when its exit criteria are unmet; record the blocker or limitation.
+- Do not execute commands with unknown side effects or expose secrets while gathering evidence.
 
-## 10. Invocation Examples
+## 10. Reference Modules and Source of Truth
+
+Keep `SKILL.md` as the authoritative role, scope, status, domain, decision, safety, and workflow entry point. Use the following reference modules for detailed procedures; avoid duplicating their formulas or lifecycle definitions in multiple places:
+
+| Reference | Authoritative subject |
+| --- | --- |
+| `references/READINESS_METRICS.md` | Metric definitions, denominators, weighting, and trend rules |
+| `references/COVERAGE_AND_EVIDENCE.md` | Component/control coverage, evidence registry, quality, and traceability |
+| `references/TECHNICAL_INSPECTION_PROTOCOL.md` | Domain inspection, safe execution tiers, and recording checks |
+| `references/RISK_SCORING_MODEL.md` | Severity, likelihood, risk bands, confidence, and residual risk |
+| `references/DEPENDENCY_AND_QUALITY_ATTRIBUTES.md` | Dependency graph, failure domains, and quality-attribute assessment |
+| `references/REPRODUCIBLE_ASSESSMENT.md` | Assessment fingerprint, repeatability, reassessment, and history comparison |
+| `references/WORKFLOW_AND_REMEDIATION.md` | Phase exit criteria and remediation lifecycle |
+| `references/REPORT_QUALITY_GATE.md` | Pre-issue report completeness and consistency checks |
+| `references/READINESS_CHECKLIST.md` | Operational control checklist |
+| `references/AUDIT_CHECKLIST.md` | Evidence and report audit checklist |
+| `references/REPORT_TEMPLATE.md` | Standard report layout |
+
+When references overlap, follow the detailed procedure in the reference named above and preserve the governing rules in this file. If a reference is unavailable, do not silently assume its checks were completed; report the limitation.
+
+## 11. Invocation Examples
 
 - `Use production-readiness-auditor. Act as a Principal Production Readiness Assessor. Evaluate whether this system is ready for production across software, testing, deployment, infrastructure, security, data, reliability, observability, recovery, and operations. Base the verdict on evidence. Do not modify anything.`
 - `Use production-readiness-auditor as an SRE / Operational Readiness Reviewer. Assess monitoring, alerting, incident response, runbooks, service ownership, recovery, and support readiness.`
