@@ -46,6 +46,12 @@ func TestDefaultRegistryNormalizesSectorEventTypes(t *testing.T) {
 	}{
 		{"pos", "commerce.return.completed"},
 		{"pos", "commerce.proforma.issued"},
+		{"sales", "sales.order.confirmed"},
+		{"sales", "sales.delivery.completed"},
+		{"sales", "sales.invoice.posted"},
+		{"sales", "sales.credit_note.issued"},
+		{"sales", "sales.debit_note.issued"},
+		{"sales", "sales.advance.received"},
 		{"erp", "procurement.invoice.posted"},
 		{"wms", "inventory.movement.posted"},
 		{"mes", "manufacturing.order.completed"},

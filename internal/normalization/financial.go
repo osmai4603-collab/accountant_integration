@@ -138,6 +138,18 @@ func documentType(eventType string) string {
 		return "return"
 	case "commerce.proforma.issued":
 		return "proforma"
+	case "sales.order.confirmed":
+		return "sales_order"
+	case "sales.delivery.completed":
+		return "sales_delivery"
+	case "sales.invoice.posted":
+		return "sales_invoice"
+	case "sales.credit_note.issued":
+		return "sales_credit_note"
+	case "sales.debit_note.issued":
+		return "sales_debit_note"
+	case "sales.advance.received":
+		return "sales_advance"
 	case "procurement.invoice.posted":
 		return "invoice"
 	case "inventory.movement.posted":

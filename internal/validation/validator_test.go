@@ -84,6 +84,12 @@ func TestValidatorAcceptsEveryDefaultRegisteredEventType(t *testing.T) {
 		"commerce.sale.completed",
 		"commerce.return.completed",
 		"commerce.proforma.issued",
+		"sales.order.confirmed",
+		"sales.delivery.completed",
+		"sales.invoice.posted",
+		"sales.credit_note.issued",
+		"sales.debit_note.issued",
+		"sales.advance.received",
 		"procurement.invoice.posted",
 		"inventory.movement.posted",
 		"manufacturing.order.completed",
@@ -119,6 +125,17 @@ func TestValidatorRegistersAdditionalEventTypes(t *testing.T) {
 	validator := NewValidator()
 	if err := validator.RegisterEventType("services.work.completed", EventValidationPolicy{}); err != nil {
 		t.Fatal(err)
+	}
+	// sales.advance.received allows header-only advance payments without line items.
+	now := time.Now()
+	advance := contracts.EconomicEvent{
+		Envelope: contracts.EventEnvelope{EventID: "evt-adv", EventType: "sales.advance.received", OccurredAt: now, EffectiveAt: now},
+		Currency: "SAR",
+		Totals:   contracts.EventTotals{Subtotal: money(t, "100.00", "SAR"), Discount: money(t, "0.00", "SAR"), Tax: money(t, "15.00", "SAR"), Total: money(t, "115.00", "SAR")},
+		Taxes:    []contracts.TaxLine{{TaxCode: "VAT15", Rate: decimal.RequireFromString("0.15"), Amount: money(t, "15.00", "SAR")}},
+	}
+	if report := validator.Validate(context.Background(), advance); !report.Valid() {
+		t.Fatalf("sales.advance.received without lines rejected: %#v", report.Issues)
 	}
 	if err := validator.RegisterEventType("services.work.completed", EventValidationPolicy{}); !errors.Is(err, ErrDuplicateEventType) {
 		t.Fatalf("duplicate registration error = %v", err)

@@ -47,7 +47,7 @@
 تُحمّل الإعدادات عبر [config.go](../../internal/config/config.go) مع فصل الأسرار (`Secret`) عن الإعدادات غير الحساسة (`ConfigMap`) كما في [configmap.yaml](../../deploy/k8s/configmap.yaml) و[secret.example.yaml](../../deploy/k8s/secret.example.yaml):
 
 - **أسرار إلزامية:** `INTEGRATION_DB_DSN`، `ENGINE_DB_DSN`، `ADMIN_TOKEN_HMAC_SECRET`، `OUTBOX_HMAC_SECRET`، `CONNECTOR_TOKEN_ENCRYPTION_KEY`، إضافة إلى متغيرات أسرار الموصلات `CONNECTOR_SECRET_REF_*` عند تفعيل موصلات Webhook أو OAuth/REST Pull (تُدار في Kubernetes عبر `accountant-integration-connector-secrets`).
-- **ترحيل قاعدة البيانات:** تُطبّق هجرات التكامل (`000001`–`000013`) عبر `make migrate-up` (أو `cmd/migrate up`) الذي يتتبع الإصدارات في `schema_migrations` ويمنع التنفيذ المتوازي.
+- **ترحيل قاعدة البيانات:** تُطبّق هجرات التكامل (`000001`–`000014`) عبر `make migrate-up` (أو `cmd/migrate up`) الذي يتتبع الإصدارات في `schema_migrations` ويمنع التنفيذ المتوازي.
 - **إعدادات الشبكة والمهل:** `APP_ENV=production`، `SHUTDOWN_GRACE_PERIOD`، `DRAIN_DELAY`، `HTTP_READ_TIMEOUT`، `HTTP_READ_HEADER_TIMEOUT`، `HTTP_WRITE_TIMEOUT`، `HTTP_IDLE_TIMEOUT`.
 - **إعدادات الحماية والموثوقية:** `HTTP_RATE_LIMIT_RPS`، `HTTP_RATE_LIMIT_BURST`، `HTTP_TRUSTED_PROXY_CIDRS`، `OUTBOX_ALLOWED_HOSTS`، `RETRY_BUDGET_LIMIT`، `RETRY_BUDGET_WINDOW`، `CIRCUIT_BREAKER_THRESHOLD`، `CIRCUIT_BREAKER_COOLDOWN`.
 
@@ -57,7 +57,7 @@
 
 ### 3.1 تراكم قائمة الرسائل الميتة (`DLQ`)
 
-عند تفعيل تنبيه `AccountantIntegrationDLQNonEmpty` أو `AccountantIntegrationDLQGrowing` (`accountant_integration_dead_letter_depth > 0`):
+عند تفعيل تنبيه `AccountantIntegrationDeadLetterQueueNonEmpty` أو `AccountantIntegrationDeadLetterQueueGrowing` (`accountant_integration_dead_letter_depth > 0`):
 
 1. استعرض الأحداث الفاشلة عبر واجهة الإدارة باستخدام ترقيم المؤشر الموقّع (`cursor`):
    - `GET /admin/v1/events?company_id=<COMPANY_ID>&limit=50`
@@ -71,7 +71,7 @@
 
 ### 3.2 تأخر أو تراكم `Outbox` و`RETRY_WAIT`
 
-عند تفعيل تنبيهات `Outbox` (`AccountantIntegrationOutboxBacklogHigh` أو `AccountantIntegrationRetryWaitBacklog`):
+عند تفعيل تنبيهات `Outbox` (`AccountantIntegrationOutboxBacklogHigh` أو `AccountantIntegrationOutboxRetryWaitAccumulating`):
 
 1. تحقق من صلاحية المضيفين المسموح بهم في `OUTBOX_ALLOWED_HOSTS` واتصال الشبكة بالوجهات الخارجية.
 2. تحقق من حالة قواطع الدائرة عبر مقياس `accountant_integration_circuit_breaker_state`:

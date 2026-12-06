@@ -70,6 +70,8 @@ func TestP2VerticalSlicePostsSignedSaleThroughSDK(t *testing.T) {
 		"000010_p12_connector_framework.up.sql",
 		"000011_p13_operations.up.sql",
 		"000012_p15_connector_pull_leases.up.sql",
+		"000013_p19_inbox_events_pagination_index.up.sql",
+		"000014_outbox_fencing_and_terminal_status.up.sql",
 	} {
 		migration, err := os.ReadFile(filepath.Join("../../migrations", name))
 		if err != nil {

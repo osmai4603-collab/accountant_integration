@@ -24,6 +24,12 @@ func TestSelectorRoutesRegisteredSectorEvents(t *testing.T) {
 	for _, eventType := range []string{
 		"commerce.return.completed",
 		"commerce.proforma.issued",
+		"sales.order.confirmed",
+		"sales.delivery.completed",
+		"sales.invoice.posted",
+		"sales.credit_note.issued",
+		"sales.debit_note.issued",
+		"sales.advance.received",
 		"procurement.invoice.posted",
 		"inventory.movement.posted",
 		"manufacturing.order.completed",

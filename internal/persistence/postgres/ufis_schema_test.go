@@ -116,6 +116,9 @@ func TestP5MigrationRollsBackAndReappliesCleanly(t *testing.T) {
 	pool := newIsolatedIntegrationDB(t)
 	requireUfisTables(t, pool, true)
 
+	applyMigrationFile(t, pool, "000014_outbox_fencing_and_terminal_status.down.sql")
+	applyMigrationFile(t, pool, "000013_p19_inbox_events_pagination_index.down.sql")
+	applyMigrationFile(t, pool, "000012_p15_connector_pull_leases.down.sql")
 	applyMigrationFile(t, pool, "000011_p13_operations.down.sql")
 	applyMigrationFile(t, pool, "000010_p12_connector_framework.down.sql")
 	applyMigrationFile(t, pool, "000009_p11_fx_rates.down.sql")
@@ -135,6 +138,16 @@ func TestP5MigrationRollsBackAndReappliesCleanly(t *testing.T) {
 	applyMigrationFile(t, pool, "000010_p12_connector_framework.up.sql")
 	applyMigrationFile(t, pool, "000011_p13_operations.up.sql")
 	applyMigrationFile(t, pool, "000012_p15_connector_pull_leases.up.sql")
+	applyMigrationFile(t, pool, "000013_p19_inbox_events_pagination_index.up.sql")
+
+	ctxCheck, cancelCheck := context.WithTimeout(context.Background(), 30*time.Second)
+	if err := CheckIntegrationSchema(ctxCheck, pool); err == nil {
+		cancelCheck()
+		t.Fatal("CheckIntegrationSchema should fail before 000014 is applied")
+	}
+	cancelCheck()
+
+	applyMigrationFile(t, pool, "000014_outbox_fencing_and_terminal_status.up.sql")
 	requireUfisTables(t, pool, true)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)

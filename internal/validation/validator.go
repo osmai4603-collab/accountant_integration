@@ -52,12 +52,18 @@ func NewValidator() *EconomicValidator {
 		"commerce.sale.completed",
 		"commerce.return.completed",
 		"commerce.proforma.issued",
+		"sales.order.confirmed",
+		"sales.delivery.completed",
+		"sales.invoice.posted",
+		"sales.credit_note.issued",
+		"sales.debit_note.issued",
 		"procurement.invoice.posted",
 		"inventory.movement.posted",
 		"manufacturing.order.completed",
 	} {
 		policies[eventType] = EventValidationPolicy{RequireLines: true}
 	}
+	policies["sales.advance.received"] = EventValidationPolicy{RequireLines: false}
 	return &EconomicValidator{policies: policies}
 }
 

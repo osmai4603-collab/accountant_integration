@@ -1,0 +1,62 @@
+# سجل تأهيل واعتماد تكامل قطاع المبيعات (Integration Qualification Record)
+# المرجع: ../INTEGRATION_PLATFORM_PRODUCTION_READINESS.md
+
+integration:
+  id: "sales-omnichannel-v1"
+  name: "Omnichannel & B2B Sales Sector Integration"
+  external_product: "Omnichannel Sales / CRM / E-Invoicing Gateway"
+  vendor: "TBD"
+  product_version: "1.0"
+  sector: "sales" # pos | erp | wms | mes | sales | other
+  environment: "sandbox" # sandbox | pilot | production
+  connector_id: "sales-webhook-v1"
+  connector_type: "webhook" # webhook | rest_pull | file
+  schema_versions:
+    - "1.0"
+  event_types:
+    - "sales.order.confirmed"
+    - "sales.delivery.completed"
+    - "sales.invoice.posted"
+    - "sales.credit_note.issued"
+    - "sales.debit_note.issued"
+    - "sales.advance.received"
+
+scope:
+  tenant_id: "pending-tenant-assignment"
+  company_id: "pending-company-assignment"
+  allowed_ledger_ids: []
+
+security:
+  authentication_method: "hmac-sha256" # hmac-sha256 | oauth2 | other
+  secret_reference: "secret-manager://accountant-integration/sales-omnichannel-v1/webhook-hmac" # مرجع فقط — يُمنع وضع الأسرار الفعلية
+  secret_rotation_tested: false
+  tenant_isolation_tested: false
+  ledger_scope_tested: false
+
+accounting:
+  ufis_ruleset_version: "pending-accounting-ruleset"
+  mapping_version: "pending-chart-of-accounts-mapping"
+  routing_version: "1.0"
+  fx_policy: "ECB / Central Bank Daily Spot Rate"
+  accounting_owner_approval: "PENDING"
+
+verification:
+  contract_tests: "PASS" # NOT_RUN | PASS | FAIL
+  connector_tests: "NOT_RUN"
+  integration_tests: "NOT_RUN"
+  idempotency_tests: "NOT_RUN"
+  failure_recovery_tests: "NOT_RUN"
+  security_tests: "NOT_RUN"
+  reconciliation_tests: "NOT_RUN"
+  pilot: "NOT_RUN"
+
+approval:
+  status: "DEVELOPMENT" # DRAFT | DEVELOPMENT | SANDBOX_VERIFIED | PILOT | APPROVED | SUSPENDED | RETIRED
+  platform_owner: ""
+  integration_owner: ""
+  sector_owner: ""
+  accounting_owner: ""
+  security_owner: ""
+  qa_owner: ""
+  operations_owner: ""
+  approved_at: ""

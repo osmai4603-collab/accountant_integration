@@ -33,7 +33,7 @@
 
 ### `RSK-02`: التحقق من المراقبة واختبارات التنبيهات
 - **النتيجة:** `PASSED & VERIFIED`
-- **الدليل:** تم التحقق من سلامة كشط المقاييس منفذ `8081/metrics` ومقاييس HTTP/429 وحالات قواطع الدائرة وعمق الـ DLQ ولوحة Grafana وقواعد [alerts.yaml](../../deploy/monitoring/alerts.yaml).
+- **الدليل:** تم التحقق من سلامة كشط المقاييس منفذ `8081/metrics` ومقاييس HTTP/429 وحالات قواطع الدائرة وعمق الـ DLQ ولوحة Grafana وقواعد [alerts.yaml](../../../deploy/monitoring/alerts.yaml).
 
 ---
 
