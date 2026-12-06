@@ -77,6 +77,16 @@ type EngineResult struct {
 	Message      string
 }
 
+// ReverseCommand carries the trusted tenant and actor identity required to
+// compensate a posted entry.
+type ReverseCommand struct {
+	CompanyID uuid.UUID
+	EntryID   string
+	Reason    string
+	ActorID   string
+	TenantID  string
+}
+
 // EngineGateway defines the stable internal boundary to accountant_engine.
 type EngineGateway interface {
 	Submit(ctx context.Context, cmd EngineCommand) (EngineResult, error)
@@ -87,5 +97,5 @@ type EngineGateway interface {
 // ReversalGateway is an optional capability for compensation flows. Keeping
 // it separate preserves existing gateway fakes and integrations.
 type ReversalGateway interface {
-	ReverseEntry(ctx context.Context, companyID uuid.UUID, entryID, reason string) (EngineResult, error)
+	ReverseEntry(ctx context.Context, cmd ReverseCommand) (EngineResult, error)
 }

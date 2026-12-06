@@ -144,3 +144,40 @@
 - فحص السقف والميزانية يسبق جدولة `RETRY_WAIT` في مسار فتح القاطع أيضاً، حتى لا يشكّل فتح الدائرة طريقاً لتجاوز الضمانات.
 - تسجيل القاطع مقصور على عمليات `SUBMIT` لأن `Allow()` لا يُستدعى في مسار `STATUS_LOOKUP`؛ هذا يمنع عامل استعلام من مسح حصة `half-open` يملكها عامل إرسال آخر.
 - لم يُنشأ commit أو push ضمن هذا التنفيذ.
+
+---
+
+# ملحق خطة المعالجة المعمارية — تمرير Principal في تعويض Reversal
+
+- **المهمة:** `P1-02`
+- **المرحلة:** `P1`
+- **تاريخ الإتمام:** 2026-12-07
+- **الحالة عند الإغلاق:** منفذة
+- **التغيير المعتمد:** `CHG-003`
+
+## ملخص التنفيذ
+
+- أضيفت `ReverseCommand` إلى عقد `port.ReversalGateway` وتم تمريرها صراحةً عبر تعويضات UFIS.
+- يمرر `UFISProcessor.compensateSet` TenantID من Envelope ومعرف Actor من أمر النشر المحفوظ، مع fallback ثابت للخادم فقط عند غياب Actor.
+- يرفق `SDKGateway.ReverseEntry` كائن `publicapplication.Principal` قبل استدعاء `Ledger().ReverseEntry` ويستخدمه نفسه لمسارات إعادة المصالحة `GetEntry`.
+- أُضيفت اختبارات وحدة وعقد تتحقق من ActorID وTenantID وCompanyIDs.
+
+## سجل الملفات
+
+| الملف | التغيير |
+| --- | --- |
+| `internal/engine/port/port.go` | إضافة `ReverseCommand` وتغيير عقد `ReversalGateway`. |
+| `internal/engine/gateway/gateway.go` | التحقق من هوية التعويض وإرفاق `Principal` وتمريره إلى Reverse/Get. |
+| `internal/engine/gateway/gateway_test.go` | اختبارات الهوية ورفض الطلبات الناقصتها بيانات الهوية. |
+| `internal/orchestration/ufis_posting.go` | تمرير TenantID وActorID إلى تعويض UFIS. |
+| `internal/orchestration/ufis_processor_test.go` | تحديث fake reversal والتحقق من هوية أمر التعويض. |
+| `tests/contract/engine_gateway_contract_test.go` | اختبار عقد وصول Principal إلى Ledger. |
+
+## التحقق
+
+| الأمر | النتيجة |
+| --- | --- |
+| `go test ./internal/engine/... ./internal/orchestration ./tests/contract` | نجح |
+| `go test -race -count=1 ./internal/engine/... ./internal/orchestration ./tests/contract` | نجح |
+
+النتائج الفعلية تحقق معايير قبول P1-02؛ لا تغيير في `cmd/worker/*` أو `internal/persistence/postgres/*` ضمن هذا التنفيذ.

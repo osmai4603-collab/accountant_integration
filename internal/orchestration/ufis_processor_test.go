@@ -168,20 +168,22 @@ func (*fakeUFISEngine) HealthCheck(context.Context) error { return nil }
 
 type fakeUFISReversal struct {
 	entries       []string
+	commands      []port.ReverseCommand
 	results       map[string]port.EngineResult
 	errOnce       bool
 	unknownErrors int
 }
 
-func (r *fakeUFISReversal) ReverseEntry(_ context.Context, _ uuid.UUID, entryID, _ string) (port.EngineResult, error) {
-	r.entries = append(r.entries, entryID)
+func (r *fakeUFISReversal) ReverseEntry(_ context.Context, cmd port.ReverseCommand) (port.EngineResult, error) {
+	r.entries = append(r.entries, cmd.EntryID)
+	r.commands = append(r.commands, cmd)
 	if r.results == nil {
 		r.results = make(map[string]port.EngineResult)
 	}
-	result, exists := r.results[entryID]
+	result, exists := r.results[cmd.EntryID]
 	if !exists {
 		result = port.EngineResult{Status: port.StatusPosted, EntryID: uuid.NewString()}
-		r.results[entryID] = result
+		r.results[cmd.EntryID] = result
 	}
 	if r.errOnce {
 		r.errOnce = false
@@ -618,6 +620,14 @@ func TestUFISProcessorCompensatesPostedMembersInAtomicGroup(t *testing.T) {
 	}
 	if len(fixture.reversal.entries) != 1 || fixture.reversal.entries[0] != entryID {
 		t.Fatalf("compensated entries = %#v", fixture.reversal.entries)
+	}
+	if len(fixture.reversal.commands) != 1 {
+		t.Fatalf("compensation commands = %#v", fixture.reversal.commands)
+	}
+	cmd := fixture.reversal.commands[0]
+	if cmd.TenantID != "tenant-a" || cmd.ActorID != "accountant-integration-worker" ||
+		cmd.CompanyID.String() != fixture.item.Envelope.CompanyID {
+		t.Fatalf("compensation identity = %+v", cmd)
 	}
 	if fixture.posting.status != contracts.StatusTerminalFailed {
 		t.Fatalf("atomic parent status = %s", fixture.posting.status)

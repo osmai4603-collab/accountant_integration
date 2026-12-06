@@ -166,6 +166,85 @@ func TestProcessOutboxBatchStopsOnCancellation(t *testing.T) {
 	}
 }
 
+type blockingInboxProcessor struct {
+	started chan struct{}
+	release chan struct{}
+}
+
+func (p *blockingInboxProcessor) ProcessOne(context.Context) (bool, error) {
+	close(p.started)
+	<-p.release
+	return false, nil
+}
+
+func TestOutboxBatchRunsWhileInboxBatchIsBlocked(t *testing.T) {
+	inbox := &blockingInboxProcessor{started: make(chan struct{}), release: make(chan struct{})}
+	outbox := &fakeOutboxBatchProcessor{results: []outboxAttempt{{worked: true}}}
+
+	inboxDone := make(chan struct{})
+	go func() {
+		processInboxBatch(context.Background(), discardLogger(), inbox, 1)
+		close(inboxDone)
+	}()
+
+	select {
+	case <-inbox.started:
+	case <-time.After(time.Second):
+		t.Fatal("inbox batch did not start")
+	}
+
+	outboxDone := make(chan int, 1)
+	go func() {
+		outboxDone <- processOutboxBatch(context.Background(), discardLogger(), outbox, 1)
+	}()
+
+	select {
+	case delivered := <-outboxDone:
+		if delivered != 1 {
+			t.Fatalf("delivered=%d, want 1", delivered)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("outbox batch was blocked by inbox processing")
+	}
+
+	close(inbox.release)
+	<-inboxDone
+}
+
+type cancellableInboxProcessor struct {
+	started chan struct{}
+}
+
+func (p *cancellableInboxProcessor) ProcessOne(ctx context.Context) (bool, error) {
+	close(p.started)
+	<-ctx.Done()
+	return false, ctx.Err()
+}
+
+func TestWorkerInboxBatchStopsWhenGraceCancellationExpires(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	inbox := &cancellableInboxProcessor{started: make(chan struct{})}
+
+	done := make(chan struct{})
+	go func() {
+		processInboxBatch(ctx, discardLogger(), inbox, 1)
+		close(done)
+	}()
+
+	select {
+	case <-inbox.started:
+	case <-time.After(time.Second):
+		t.Fatal("inbox batch did not start")
+	}
+
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("inbox batch did not stop after cancellation")
+	}
+}
+
 type pullLeaseFake struct {
 	owner    string
 	claims   int

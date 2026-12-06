@@ -207,7 +207,17 @@ func (p *UFISProcessor) compensateSet(ctx context.Context, item *WorkItem, set *
 		default:
 			continue
 		}
-		result, reverseErr := p.reversal.ReverseEntry(ctx, companyID, member.EngineEntryID, "ADQ-07 atomic posting-set compensation")
+		actorID := strings.TrimSpace(member.Command.ActorID)
+		if actorID == "" {
+			actorID = "accountant-integration-worker"
+		}
+		result, reverseErr := p.reversal.ReverseEntry(ctx, port.ReverseCommand{
+			CompanyID: companyID,
+			EntryID:   member.EngineEntryID,
+			Reason:    "ADQ-07 atomic posting-set compensation",
+			ActorID:   actorID,
+			TenantID:  item.Envelope.TenantID,
+		})
 		if reverseErr != nil || result.Status != port.StatusPosted {
 			attempt := UFISPostingAttempt{ID: uuid.New(), DerivedEventID: &member.DerivedEventID, Operation: "COMPENSATE",
 				IdempotencyKey: fmt.Sprintf("%s:compensate:%d", member.CommandKey, item.AttemptCount), EngineEntryID: result.EntryID,

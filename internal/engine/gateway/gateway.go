@@ -121,26 +121,34 @@ func (g *SDKGateway) Submit(ctx context.Context, cmd port.EngineCommand) (port.E
 // accept a caller idempotency key, so an ambiguous/error result is resolved by
 // reading the original and its ReversedByID before returning. Engine-level
 // uniqueness prevents a second reversal of the same original.
-func (g *SDKGateway) ReverseEntry(ctx context.Context, companyID uuid.UUID, entryID, reason string) (port.EngineResult, error) {
-	if g == nil || g.engine == nil || companyID == uuid.Nil || strings.TrimSpace(entryID) == "" || strings.TrimSpace(reason) == "" {
-		return port.EngineResult{Status: port.StatusEngineRejected, FailureClass: "validation", Message: "company, entry, and reason are required"}, errors.New("gateway: invalid reversal request")
+func (g *SDKGateway) ReverseEntry(ctx context.Context, cmd port.ReverseCommand) (port.EngineResult, error) {
+	if g == nil || g.engine == nil || cmd.CompanyID == uuid.Nil || strings.TrimSpace(cmd.EntryID) == "" ||
+		strings.TrimSpace(cmd.Reason) == "" || strings.TrimSpace(cmd.ActorID) == "" || strings.TrimSpace(cmd.TenantID) == "" {
+		return port.EngineResult{Status: port.StatusEngineRejected, FailureClass: "validation", Message: "company, entry, reason, tenant, and actor are required"}, errors.New("gateway: invalid reversal request")
 	}
-	originalID, err := uuid.Parse(entryID)
+	originalID, err := uuid.Parse(cmd.EntryID)
 	if err != nil {
 		return port.EngineResult{Status: port.StatusEngineRejected, FailureClass: "validation", Message: "entry id is invalid"}, err
 	}
-	reversed, reverseErr := g.engine.Ledger().ReverseEntry(ctx, types.CompanyID(companyID), types.JournalEntryID(originalID), reason)
+	principal := publicapplication.Principal{
+		ActorID:    strings.TrimSpace(cmd.ActorID),
+		TenantID:   strings.TrimSpace(cmd.TenantID),
+		CompanyIDs: []types.CompanyID{types.CompanyID(cmd.CompanyID)},
+	}
+	ctx = publicapplication.WithPrincipal(ctx, principal)
+
+	reversed, reverseErr := g.engine.Ledger().ReverseEntry(ctx, types.CompanyID(cmd.CompanyID), types.JournalEntryID(originalID), cmd.Reason)
 	if reverseErr == nil {
 		return port.EngineResult{Status: port.StatusPosted, EntryID: reversed.ID.String()}, nil
 	}
-	original, getErr := g.engine.Ledger().GetEntry(ctx, types.CompanyID(companyID), types.JournalEntryID(originalID))
+	original, getErr := g.engine.Ledger().GetEntry(ctx, types.CompanyID(cmd.CompanyID), types.JournalEntryID(originalID))
 	if getErr != nil {
 		return port.EngineResult{Status: port.StatusInProgress, FailureClass: "reconciliation", Message: "reversal outcome is unknown"}, errors.Join(reverseErr, getErr)
 	}
 	if original.ReversedByID == nil {
 		return port.EngineResult{Status: port.StatusEngineRejected, FailureClass: "engine", Message: "original entry was not reversed"}, reverseErr
 	}
-	reversal, getErr := g.engine.Ledger().GetEntry(ctx, types.CompanyID(companyID), *original.ReversedByID)
+	reversal, getErr := g.engine.Ledger().GetEntry(ctx, types.CompanyID(cmd.CompanyID), *original.ReversedByID)
 	if getErr != nil {
 		return port.EngineResult{Status: port.StatusInProgress, FailureClass: "reconciliation", Message: "reversal exists but could not be loaded"}, getErr
 	}

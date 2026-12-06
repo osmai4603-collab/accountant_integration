@@ -4,12 +4,13 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-
-	"github.com/osmai4603-collab/accountant_integration/internal/orchestration"
-	"github.com/osmai4603-collab/accountant_integration/internal/reliability"
 )
 
 type outboxBatchProcessor interface {
+	ProcessOne(context.Context) (bool, error)
+}
+
+type inboxBatchProcessor interface {
 	ProcessOne(context.Context) (bool, error)
 }
 
@@ -43,7 +44,7 @@ func processOutboxBatch(ctx context.Context, logger *slog.Logger, outbox outboxB
 	return delivered
 }
 
-func processBatch(ctx context.Context, logger *slog.Logger, processor *orchestration.Processor, outbox *reliability.OutboxRelay, batchSize int) {
+func processInboxBatch(ctx context.Context, logger *slog.Logger, processor inboxBatchProcessor, batchSize int) {
 	processed := 0
 	for processed < batchSize {
 		if ctx.Err() != nil {
@@ -62,8 +63,5 @@ func processBatch(ctx context.Context, logger *slog.Logger, processor *orchestra
 	}
 	if processed > 0 {
 		logger.Debug("worker batch completed", "processed_count", processed)
-	}
-	if outbox != nil {
-		processOutboxBatch(ctx, logger, outbox, batchSize)
 	}
 }

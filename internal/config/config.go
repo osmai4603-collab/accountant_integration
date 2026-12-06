@@ -45,6 +45,7 @@ type Config struct {
 
 	WorkerPollWait              time.Duration
 	WorkerBatch                 int
+	WorkerConcurrency           int
 	RetryBudgetLimit            int
 	RetryBudgetWindow           time.Duration
 	CircuitBreakerThreshold     int
@@ -86,6 +87,7 @@ func Load(serviceName string) (Config, error) {
 		WorkerHealthAddr:        strings.TrimSpace(os.Getenv("WORKER_HEALTH_ADDR")),
 		WorkerPollWait:          2 * time.Second,
 		WorkerBatch:             intOrDefault("WORKER_BATCH_SIZE", 50),
+		WorkerConcurrency:       1,
 		RetryBudgetLimit:        100,
 		RetryBudgetWindow:       time.Minute,
 		CircuitBreakerThreshold: 5,
@@ -116,6 +118,9 @@ func Load(serviceName string) (Config, error) {
 		return Config{}, err
 	}
 	if cfg.HTTPRateLimitBurst, err = strictIntOrDefault("HTTP_RATE_LIMIT_BURST", cfg.HTTPRateLimitBurst); err != nil {
+		return Config{}, err
+	}
+	if cfg.WorkerConcurrency, err = strictIntOrDefault("WORKER_CONCURRENCY", cfg.WorkerConcurrency); err != nil {
 		return Config{}, err
 	}
 	if cfg.HTTPTrustedProxyCIDRs, err = parseTrustedProxyCIDRs("HTTP_TRUSTED_PROXY_CIDRS"); err != nil {
@@ -229,6 +234,9 @@ func validate(cfg Config) error {
 	}
 	if cfg.WorkerBatch <= 0 {
 		errs = append(errs, fmt.Errorf("config: WORKER_BATCH_SIZE must be positive, got %d", cfg.WorkerBatch))
+	}
+	if cfg.WorkerConcurrency <= 0 || cfg.WorkerConcurrency > 32 {
+		errs = append(errs, fmt.Errorf("config: WORKER_CONCURRENCY must be between 1 and 32, got %d", cfg.WorkerConcurrency))
 	}
 	if cfg.RetryBudgetLimit <= 0 {
 		errs = append(errs, fmt.Errorf("config: RETRY_BUDGET_LIMIT must be positive, got %d", cfg.RetryBudgetLimit))

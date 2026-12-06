@@ -43,6 +43,7 @@ func run() error {
 		"env", cfg.AppEnv,
 		"poll_interval", cfg.WorkerPollWait.String(),
 		"batch_size", cfg.WorkerBatch,
+		"worker_concurrency", cfg.WorkerConcurrency,
 	)
 
 	// Optional lightweight health server for Kubernetes deployments. A bind
@@ -96,8 +97,10 @@ func run() error {
 		logger.Info("connector pull scheduler enabled",
 			"interval", cfg.ConnectorPullInterval.String())
 	}
-	ticker := time.NewTicker(cfg.WorkerPollWait)
-	defer ticker.Stop()
+	inboxTicker := time.NewTicker(cfg.WorkerPollWait)
+	defer inboxTicker.Stop()
+	outboxTicker := time.NewTicker(cfg.WorkerPollWait)
+	defer outboxTicker.Stop()
 
 	// Batches are detached from the signal context so SIGTERM does not abort
 	// work that is already in flight. They are cancelled only if the shutdown
@@ -105,10 +108,10 @@ func run() error {
 	batchCtx, cancelBatches := context.WithCancel(context.WithoutCancel(ctx))
 	defer cancelBatches()
 
-	// At most one batch runs at a time. This keeps the poll loop responsive
-	// without accumulating goroutines when processing is slower than the poll
-	// interval.
-	batchSlot := make(chan struct{}, 1)
+	// Inbox batches use bounded concurrency. Outbox delivery has an independent
+	// slot and ticker so slow inbox work cannot block message delivery.
+	batchSlot := make(chan struct{}, cfg.WorkerConcurrency)
+	outboxSlot := make(chan struct{}, 1)
 
 runLoop:
 	for {
@@ -123,7 +126,7 @@ runLoop:
 		case <-ctx.Done():
 			logger.Info("shutdown signal received; stopping new worker batches")
 			break runLoop
-		case <-ticker.C:
+		case <-inboxTicker.C:
 			if ctx.Err() != nil {
 				logger.Info("shutdown signal received; stopping new worker batches")
 				break runLoop
@@ -134,10 +137,28 @@ runLoop:
 				go func() {
 					defer wg.Done()
 					defer func() { <-batchSlot }()
-					processBatch(batchCtx, logger, runtime.processor, runtime.outbox, cfg.WorkerBatch)
+					processInboxBatch(batchCtx, logger, runtime.processor, cfg.WorkerBatch)
 				}()
 			default:
-				logger.Debug("previous worker batch still running; skipping poll tick")
+				logger.Debug("worker concurrency exhausted; skipping inbox poll tick")
+			}
+		case <-outboxTicker.C:
+			if ctx.Err() != nil {
+				break runLoop
+			}
+			if runtime.outbox == nil {
+				continue
+			}
+			select {
+			case outboxSlot <- struct{}{}:
+				wg.Add(1)
+				go func() {
+					defer wg.Done()
+					defer func() { <-outboxSlot }()
+					processOutboxBatch(batchCtx, logger, runtime.outbox, cfg.WorkerBatch)
+				}()
+			default:
+				logger.Debug("outbox batch still running; skipping outbox poll tick")
 			}
 		}
 	}

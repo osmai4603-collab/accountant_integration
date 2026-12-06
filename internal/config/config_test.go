@@ -29,6 +29,7 @@ func clearLifecycleEnv(t *testing.T) {
 		"WORKER_HEALTH_ADDR",
 		"WORKER_POLL_INTERVAL",
 		"WORKER_BATCH_SIZE",
+		"WORKER_CONCURRENCY",
 		"RETRY_BUDGET_LIMIT",
 		"RETRY_BUDGET_WINDOW",
 		"CIRCUIT_BREAKER_THRESHOLD",
@@ -146,6 +147,9 @@ func TestLoadDefaultsForLocal(t *testing.T) {
 	}
 	if cfg.WorkerHealthAddr != "" {
 		t.Errorf("WorkerHealthAddr = %q, want empty (disabled) by default", cfg.WorkerHealthAddr)
+	}
+	if cfg.WorkerConcurrency != 1 {
+		t.Errorf("WorkerConcurrency = %d, want 1 by default", cfg.WorkerConcurrency)
 	}
 }
 
@@ -346,6 +350,31 @@ func TestLoadRejectsInvalidWorkerBatch(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "WORKER_BATCH_SIZE") {
 		t.Errorf("Load() error = %q, want it to mention WORKER_BATCH_SIZE", err)
+	}
+}
+
+func TestLoadWorkerConcurrency(t *testing.T) {
+	clearLifecycleEnv(t)
+	t.Setenv("WORKER_CONCURRENCY", "4")
+
+	cfg, err := Load("test-service")
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+	if cfg.WorkerConcurrency != 4 {
+		t.Fatalf("WorkerConcurrency = %d, want 4", cfg.WorkerConcurrency)
+	}
+}
+
+func TestLoadRejectsInvalidWorkerConcurrency(t *testing.T) {
+	for _, value := range []string{"0", "33", "many", "-1"} {
+		t.Run(value, func(t *testing.T) {
+			clearLifecycleEnv(t)
+			t.Setenv("WORKER_CONCURRENCY", value)
+			if _, err := Load("test-service"); err == nil {
+				t.Fatalf("Load() succeeded with WORKER_CONCURRENCY=%q", value)
+			}
+		})
 	}
 }
 

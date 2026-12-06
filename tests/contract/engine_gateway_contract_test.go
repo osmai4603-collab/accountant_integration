@@ -11,6 +11,7 @@ import (
 	enginejournal "github.com/osmai4603-collab/accountant_engine/pkg/api/v1/journal"
 	enginetypes "github.com/osmai4603-collab/accountant_engine/pkg/api/v1/types"
 	"github.com/osmai4603-collab/accountant_engine/pkg/sdk"
+	publicapplication "github.com/osmai4603-collab/accountant_engine/pkg/spi/application"
 	publicevents "github.com/osmai4603-collab/accountant_engine/pkg/spi/events"
 	"github.com/osmai4603-collab/accountant_engine/storage/memory"
 	"github.com/osmai4603-collab/accountant_integration/internal/engine/gateway"
@@ -21,9 +22,30 @@ import (
 type contractEngine struct {
 	sdk.Engine
 	events *contractEventService
+	ledger *contractLedgerService
 }
 
 func (e *contractEngine) Events() sdk.EventIngestionService { return e.events }
+func (e *contractEngine) Ledger() sdk.LedgerService         { return e.ledger }
+
+type contractLedgerService struct {
+	reverseCtx context.Context
+	getCtxs    []context.Context
+	result     enginejournal.JournalEntry
+	err        error
+}
+
+func (*contractLedgerService) PostEntry(context.Context, enginejournal.JournalEntry) (enginejournal.JournalEntry, error) {
+	return enginejournal.JournalEntry{}, errors.New("PostEntry is not used by this contract test")
+}
+func (l *contractLedgerService) ReverseEntry(ctx context.Context, _ enginetypes.CompanyID, _ enginetypes.JournalEntryID, _ string) (enginejournal.JournalEntry, error) {
+	l.reverseCtx = ctx
+	return l.result, l.err
+}
+func (l *contractLedgerService) GetEntry(ctx context.Context, _ enginetypes.CompanyID, _ enginetypes.JournalEntryID) (enginejournal.JournalEntry, error) {
+	l.getCtxs = append(l.getCtxs, ctx)
+	return enginejournal.JournalEntry{}, l.err
+}
 
 type contractEventService struct {
 	received []engineevents.AccountingEvent
@@ -96,6 +118,44 @@ func TestEngineGatewaySubmitContractTranslatesCommands(t *testing.T) {
 	health.err = errors.New("engine storage unavailable")
 	if err := gw.HealthCheck(context.Background()); err == nil {
 		t.Fatal("HealthCheck should surface the engine health failure")
+	}
+}
+
+func TestEngineGatewayReverseContractAttachesPrincipal(t *testing.T) {
+	companyID := uuid.New()
+	entryID := uuid.New()
+	reversedID := uuid.New()
+	ledger := &contractLedgerService{
+		result: enginejournal.JournalEntry{ID: enginetypes.JournalEntryID(reversedID)},
+	}
+	gw, err := gateway.NewSDKGateway(&contractEngine{
+		events: &contractEventService{},
+		ledger: ledger,
+	}, nil, nil)
+	if err != nil {
+		t.Fatalf("NewSDKGateway: %v", err)
+	}
+
+	result, err := gw.ReverseEntry(context.Background(), port.ReverseCommand{
+		CompanyID: companyID,
+		EntryID:   entryID.String(),
+		Reason:    "ADQ-07 atomic posting-set compensation",
+		ActorID:   "worker-1",
+		TenantID:  "tenant-a",
+	})
+	if err != nil {
+		t.Fatalf("ReverseEntry: %v", err)
+	}
+	if result.Status != port.StatusPosted || result.EntryID != reversedID.String() {
+		t.Fatalf("ReverseEntry result = %+v", result)
+	}
+	principal, ok := publicapplication.PrincipalFromContext(ledger.reverseCtx)
+	if !ok {
+		t.Fatal("ReverseEntry did not attach Principal to the engine context")
+	}
+	if principal.ActorID != "worker-1" || principal.TenantID != "tenant-a" ||
+		len(principal.CompanyIDs) != 1 || principal.CompanyIDs[0] != enginetypes.CompanyID(companyID) {
+		t.Fatalf("ReverseEntry principal = %+v", principal)
 	}
 }
 

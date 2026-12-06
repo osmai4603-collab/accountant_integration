@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -9,14 +10,98 @@ import (
 	"github.com/osmai4603-collab/accountant_engine/pkg/api/v1/journal"
 	"github.com/osmai4603-collab/accountant_engine/pkg/api/v1/types"
 	"github.com/osmai4603-collab/accountant_engine/pkg/sdk"
+	publicapplication "github.com/osmai4603-collab/accountant_engine/pkg/spi/application"
 	"github.com/osmai4603-collab/accountant_engine/storage/memory"
 	"github.com/osmai4603-collab/accountant_integration/internal/engine/port"
 	"github.com/shopspring/decimal"
 )
 
+type recordingLedger struct {
+	reverseCtx context.Context
+	getCtxs    []context.Context
+	reversed   journal.JournalEntry
+	reverseErr error
+	getErr     error
+}
+
+func (*recordingLedger) PostEntry(context.Context, journal.JournalEntry) (journal.JournalEntry, error) {
+	return journal.JournalEntry{}, errors.New("PostEntry is not used")
+}
+func (l *recordingLedger) ReverseEntry(ctx context.Context, _ types.CompanyID, _ types.JournalEntryID, _ string) (journal.JournalEntry, error) {
+	l.reverseCtx = ctx
+	return l.reversed, l.reverseErr
+}
+func (l *recordingLedger) GetEntry(ctx context.Context, _ types.CompanyID, _ types.JournalEntryID) (journal.JournalEntry, error) {
+	l.getCtxs = append(l.getCtxs, ctx)
+	return journal.JournalEntry{}, l.getErr
+}
+
+type recordingEngine struct {
+	sdk.Engine
+	ledger sdk.LedgerService
+}
+
+func (e *recordingEngine) Ledger() sdk.LedgerService { return e.ledger }
+
 func TestNewSDKGatewayRequiresEngine(t *testing.T) {
 	if _, err := NewSDKGateway(nil, nil, nil); err == nil {
 		t.Fatal("expected error when sdk.Engine is nil")
+	}
+}
+
+func TestSDKGatewayReverseEntryAttachesPrincipal(t *testing.T) {
+	companyID := uuid.New()
+	entryID := uuid.New()
+	reversedID := uuid.New()
+	ledger := &recordingLedger{
+		reversed: journal.JournalEntry{ID: types.JournalEntryID(reversedID)},
+	}
+	gw, err := NewSDKGateway(&recordingEngine{ledger: ledger}, nil, nil)
+	if err != nil {
+		t.Fatalf("NewSDKGateway: %v", err)
+	}
+
+	result, err := gw.ReverseEntry(context.Background(), port.ReverseCommand{
+		CompanyID: companyID,
+		EntryID:   entryID.String(),
+		Reason:    "ADQ-07 atomic posting-set compensation",
+		ActorID:   "worker-1",
+		TenantID:  "tenant-a",
+	})
+	if err != nil {
+		t.Fatalf("ReverseEntry: %v", err)
+	}
+	if result.Status != port.StatusPosted || result.EntryID != reversedID.String() {
+		t.Fatalf("ReverseEntry result = %+v", result)
+	}
+	principal, ok := publicapplication.PrincipalFromContext(ledger.reverseCtx)
+	if !ok {
+		t.Fatal("ReverseEntry did not attach Principal to ReverseEntry context")
+	}
+	if principal.ActorID != "worker-1" || principal.TenantID != "tenant-a" ||
+		len(principal.CompanyIDs) != 1 || principal.CompanyIDs[0] != types.CompanyID(companyID) {
+		t.Fatalf("ReverseEntry principal = %+v", principal)
+	}
+}
+
+func TestSDKGatewayReverseEntryRejectsMissingIdentity(t *testing.T) {
+	ledger := &recordingLedger{}
+	gw, err := NewSDKGateway(&recordingEngine{ledger: ledger}, nil, nil)
+	if err != nil {
+		t.Fatalf("NewSDKGateway: %v", err)
+	}
+	result, err := gw.ReverseEntry(context.Background(), port.ReverseCommand{
+		CompanyID: uuid.New(),
+		EntryID:   uuid.NewString(),
+		Reason:    "compensation",
+		ActorID:   "",
+		TenantID:  "tenant-a",
+	})
+	if err == nil || result.Status != port.StatusEngineRejected || result.FailureClass != "validation" {
+		t.Fatalf("invalid reversal = %+v err = %v", result, err)
+	}
+	if ledger.reverseCtx != nil {
+		t.Fatal("invalid reversal reached the engine")
 	}
 }
 
