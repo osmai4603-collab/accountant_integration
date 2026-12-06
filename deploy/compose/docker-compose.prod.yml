@@ -1,7 +1,7 @@
 services:
   # Data Plane: Public webhook ingestion & event status API (cmd/api)
   api:
-    image: ${IMAGE_PREFIX:-accountant-integration}/api:${IMAGE_TAG:-latest}
+    image: ${IMAGE_PREFIX:-accountant-integration}/api:${IMAGE_TAG:-v1.0.0}
     build:
       context: ../..
       dockerfile: Dockerfile
@@ -56,7 +56,7 @@ services:
 
   # Worker Plane: Async inbox processing, outbox relay, and pull scheduler (cmd/worker)
   worker:
-    image: ${IMAGE_PREFIX:-accountant-integration}/worker:${IMAGE_TAG:-latest}
+    image: ${IMAGE_PREFIX:-accountant-integration}/worker:${IMAGE_TAG:-v1.0.0}
     build:
       context: ../..
       dockerfile: Dockerfile
@@ -87,7 +87,7 @@ services:
       RETRY_BUDGET_WINDOW: ${RETRY_BUDGET_WINDOW:-1m}
       CIRCUIT_BREAKER_THRESHOLD: ${CIRCUIT_BREAKER_THRESHOLD:-5}
       CIRCUIT_BREAKER_COOLDOWN: ${CIRCUIT_BREAKER_COOLDOWN:-30s}
-      OUTBOX_ALLOWED_HOSTS: ${OUTBOX_ALLOWED_HOSTS:-hooks.example.invalid}
+      OUTBOX_ALLOWED_HOSTS: ${OUTBOX_ALLOWED_HOSTS:-engine.internal,hooks.accountant.internal}
       INTEGRATION_DB_DSN: ${INTEGRATION_DB_DSN:-postgres://integration_user:REPLACE_WITH_DB_PASSWORD@postgres.internal:5432/accountant_integration?sslmode=require}
       ENGINE_DB_DSN: ${ENGINE_DB_DSN:-postgres://engine_user:REPLACE_WITH_ENGINE_DB_PASSWORD@postgres.internal:5432/accountant_engine?sslmode=require}
       OUTBOX_HMAC_SECRET: ${OUTBOX_HMAC_SECRET:-REPLACE_WITH_OUTBOX_HMAC_SECRET}
@@ -113,7 +113,7 @@ services:
 
   # Control Plane: Isolated operator/admin API (cmd/admin), bound to loopback only
   admin:
-    image: ${IMAGE_PREFIX:-accountant-integration}/admin:${IMAGE_TAG:-latest}
+    image: ${IMAGE_PREFIX:-accountant-integration}/admin:${IMAGE_TAG:-v1.0.0}
     build:
       context: ../..
       dockerfile: Dockerfile

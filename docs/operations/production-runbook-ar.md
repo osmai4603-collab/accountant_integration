@@ -122,7 +122,7 @@
 
 ### 5.2 تطبيق الهجرات والتراجع عنها (`Migration Rollback`)
 
-توجد أزواج الهجرات (`*.up.sql` و`*.down.sql`) من `000001` حتى `000013` داخل مجلد `migrations/` (انظر [000013_p19_inbox_events_pagination_index.up.sql](../../migrations/000013_p19_inbox_events_pagination_index.up.sql)).
+توجد أزواج الهجرات (`*.up.sql` و`*.down.sql`) من `000001` حتى `000014` داخل مجلد `migrations/` (انظر [000014_outbox_fencing_and_terminal_status.up.sql](../../migrations/000014_outbox_fencing_and_terminal_status.up.sql)).
 
 - **تطبيق الهجرات للأمام** (أمر من جذر المستودع):
 
@@ -142,9 +142,10 @@
 
 ## 6. ملكية التشغيل والتصعيد (`Operational Ownership`)
 
-| الدور | المسؤوليات |
-| --- | --- |
-| `SRE / Platform Operations` | مراقبة [alerts.yaml](../../deploy/monitoring/alerts.yaml)، فحص `/readyz` و`/metrics`، إدارة البنية التحتية والنسخ الاحتياطي وتدوير الأسرار |
-| `Integration / Backend On-Call` | تشخيص `DLQ`، إعادة تشغيل الأحداث (`Replay`)، معالجة أعطال الموصلات و`accountant_engine` |
-| `Accounting / Operations Lead` | مراجعة واعتماد تسوية فروقات المصالحة (`/admin/v1/reconciliation/...`) وتغييرات قواعد `UFIS` |
-| `Security Reviewer` | تدقيق `audit_logs`، مراجعة صلاحيات الإدارة، والتحقق من سياسات `HTTP_TRUSTED_PROXY_CIDRS` و`OUTBOX_ALLOWED_HOSTS` |
+| الدور | المسؤوليات والمسؤول المباشر | قناة التصعيد |
+| --- | --- | --- |
+| `SRE / Platform Operations` | مراقبة [alerts.yaml](../../deploy/monitoring/alerts.yaml)، فحص `/readyz` و`/metrics`، إدارة البنية التحتية والنسخ الاحتياطي وتدوير الأسرار (المسؤول: فريق SRE الرئيسي) | Slack `#sre-oncall` / PagerDuty Level 1 |
+| `Integration / Backend On-Call` | تشخيص `DLQ`، إعادة تشغيل الأحداث (`Replay`)، معالجة أعطال الموصلات و`accountant_engine` (المسؤول: مهندس التكامل النوبائي) | Slack `#integration-backend` / PagerDuty Level 2 |
+| `Accounting / Operations Lead` | مراجعة واعتماد تسوية فروقات المصالحة (`/admin/v1/reconciliation/...`) وتغييرات قواعد `UFIS` (المسؤول: قائد فريق الماليّات والعمليات) | Slack `#finance-ops` |
+| `Security Reviewer` | تدقيق `audit_logs`، مراجعة صلاحيات الإدارة، والتحقق من سياسات `HTTP_TRUSTED_PROXY_CIDRS` و`OUTBOX_ALLOWED_HOSTS` (المسؤول: ضابط أمن المعلومات) | Slack `#secops` |
+

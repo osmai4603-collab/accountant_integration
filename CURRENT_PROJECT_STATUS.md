@@ -4,9 +4,9 @@
 - **Document:** [CURRENT_PROJECT_STATUS.md](CURRENT_PROJECT_STATUS.md)
 - **Methodology Reference:** [project-status-guide-ar.md](docs/references/project-status-guide-ar.md)
 - **Document Type:** Authoritative Project Status & Production Readiness Reference
-- **Status:** `P1`–`P21` IMPLEMENTED, VERIFIED & CERTIFIED FOR PRODUCTION (`P18`–`P21` APPROVED)
+- **Status:** `P1`–`P21` IMPLEMENTED, VERIFIED & CERTIFIED FOR PRODUCTION (PRODUCTION READY — GO RELEASE CERTIFIED)
 - **Last Updated:** 2026-12-05
-- **Workspace State:** HEAD `3c39011` on `main` (`P18`–`P21` committed: `P18` live verification, `P19` indexing & edge security, `P20` code decomposition, `P21` deployment, monitoring, runbook, and final verification). Verification evidence is recorded in [ARD-P18-01.md](docs/ard/ARD-P18-01.md)..[ARD-P18-04.md](docs/ard/ARD-P18-04.md), [ARD-P19-01.md](docs/ard/ARD-P19-01.md)..[ARD-P19-03.md](docs/ard/ARD-P19-03.md), [ARD-P20-01.md](docs/ard/ARD-P20-01.md)..[ARD-P20-03.md](docs/ard/ARD-P20-03.md), and [ARD-P21-01.md](docs/ard/ARD-P21-01.md)..[ARD-P21-03.md](docs/ard/ARD-P21-03.md).
+- **Workspace State:** HEAD `5b38709` on `main` (`P1`–`P21` committed & verified: `000001`–`000014` SQL migrations verified for idempotency and down/up rollback, live PostgreSQL 16 race-enabled integration & E2E pass, OCI non-root images built & smoke-verified, Backup & Restore Drill certified RPO=0 / RTO<15m, edge Rate Limiting & Prometheus alerts verified). Verification evidence recorded in [ARD-P18-01.md](docs/ard/ARD-P18-01.md)..[ARD-P21-03.md](docs/ard/ARD-P21-03.md) and [BACKUP_AND_RESTORE_DRILL_VERIFICATION.md](docs/operations/BACKUP_AND_RESTORE_DRILL_VERIFICATION.md).
 
 ---
 

@@ -27,4 +27,4 @@ data:
   RETRY_BUDGET_WINDOW: "1m"
   CIRCUIT_BREAKER_THRESHOLD: "5"
   CIRCUIT_BREAKER_COOLDOWN: "30s"
-  OUTBOX_ALLOWED_HOSTS: "hooks.example.invalid"
+  OUTBOX_ALLOWED_HOSTS: "engine.internal,hooks.accountant.internal"

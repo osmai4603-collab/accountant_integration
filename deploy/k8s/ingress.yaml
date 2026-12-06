@@ -21,10 +21,10 @@ spec:
   ingressClassName: nginx
   tls:
     - hosts:
-        - integration.example.invalid
+        - integration.accountant.internal
       secretName: accountant-integration-tls
   rules:
-    - host: integration.example.invalid
+    - host: integration.accountant.internal
       http:
         paths:
           - path: /v1/inbound

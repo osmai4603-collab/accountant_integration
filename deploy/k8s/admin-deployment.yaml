@@ -29,7 +29,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: admin
-          image: accountant-integration/admin:latest
+          image: accountant-integration/admin:v1.0.0
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
