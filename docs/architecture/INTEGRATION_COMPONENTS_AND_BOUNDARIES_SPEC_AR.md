@@ -43,6 +43,8 @@
   2. التحقق التقني من سلامة المصدر وأصالة الرسالة وإدارة مصادقة OAuth2.
   3. تغليف الرسالة في بنية استقبال أولية خام (`connectors.RawInboundMessage`) وتسليمها إلى حد التطبيق بعد اكتمال التحقق.
   4. فحص جاهزية القناة الخارجية.
+- **الاعتماديات:** يعتمد داخلياً على `internal/netguard` فقط (إضافةً إلى المكتبة القياسية). لا يعتمد على `ingestion` أو `contracts` أو `engine`. وتعتمد عليه نقاط التشغيل (`cmd/api`, `cmd/worker`) و`internal/admin` و`internal/persistence/postgres/connectors`.
+- **مستوى الاعتمادية:** **المستوى 1 (طبقة الحافة الطرفية) — اقتران صادر منخفض (Low Outbound Coupling).**
 
 > **ملكية النموذج:** يملك مكون الموصلات `connectors.RawInboundMessage` بوصفه الرسالة الخام وسياق التحقق عند الحافة (`Timestamp` و`Signature`). لا يُسلَّم هذا النوع مباشرة إلى منفذ الاستيعاب؛ يحوّله حد التطبيق إلى `ingestion.InboundMessage` بعد نجاح التحقق.
 
@@ -60,6 +62,8 @@
   2. فحص مفتاح عدم التكرار عند نقطة الدخول ومنع إنشاء سجل منطقي مكرر.
   3. إسناد معرف تتبع داخلي ومعرف ارتباط للعملية.
   4. إقرار استلام الحدث للمصدر بعد الحفظ الدائم فقط (وليس بعد الترحيل).
+- **الاعتماديات:** يعتمد على `internal/contracts` و`internal/tracecontext`. لا يستورد `internal/connectors` (التزاماً بـ ADR-002). وتعتمد عليه `cmd/api` و`cmd/worker` و`internal/persistence/postgres/ingestion` و`internal/persistence/postgres/admin`.
+- **مستوى الاعتمادية:** **المستوى 1 (بوابة الدخول / منفذ التطبيق) — اقتران صادر منخفض (Low Outbound Coupling).**
 
 > **ملكية النموذج:** يملك مكون الاستيعاب `ingestion.InboundMessage` بوصفه المدخل الثابت لمنفذ `ingestion.InboundPort` بعد تحقق المصدر، ويحمل `SourceSystem` و`Body` و`Traceparent` و`ReceivedAt` فقط. لا يستورد مكون الاستيعاب نوع الموصل، ولا يعيد أي من دواله نوعاً من `connectors`. راجع [ADR-002](../ard/ADR-002.md).
 
@@ -78,6 +82,8 @@
   3. توصيف عقود الاشتقاق المالي الموحدة (`DerivedFinancialEvent` و`DerivationOutcome`) وقواعد إثبات انعدام الأثر المالي.
   4. ضبط سياسة إصدارات العقود (Versioning) وقواعد التوافق.
   5. تعريف حالات دورة حياة الحدث والانتقالات المسموح بها بينها.
+- **الاعتماديات:** **لا يعتمد على أي مكون داخلي آخر** (يعتمد فقط على `shopspring/decimal` والمكتبة القياسية). وتعتمد عليه معظم مكونات الطبقة (`ingestion`, `normalization`, `validation`, `rules`, `derivation`, `routing`, `mapping`, `orchestration`, `reliability`, وطبقة التخزين `persistence/postgres`).
+- **مستوى الاعتمادية:** **المستوى 0 (النواة المشتركة / Shared Kernel الداخلي) — اقتران صادر معدوم (Zero Outbound Coupling) واستقطاب وارد عالٍ (High Fan-In).**
 
 ---
 
@@ -93,6 +99,8 @@
   2. تحويل الحمولة الخام إلى حدث اقتصادي موحد.
   3. الحفاظ على الارتباط المرجعي مع الحمولة الأصلية لأغراض التدقيق.
   4. رصد غياب المحوّل أو عدم دعم إصدار العقد وإبلاغ مكون التنسيق.
+- **الاعتماديات:** يعتمد داخلياً على `internal/contracts` فقط (مع `shopspring/decimal`). وتعتمد عليه `internal/orchestration` و`cmd/worker`.
+- **مستوى الاعتمادية:** **المستوى 1 (محوّل دلالي) — اقتران صادر منخفض (Low Outbound Coupling).**
 
 ---
 
@@ -107,6 +115,8 @@
   1. التحقق من مطابقة الحدث لإصدار المخطط المعتمد.
   2. التحقق من الاتساق الحسابي والمنطقي لبيانات الحدث الاقتصادي (مثل تساوي مجموع البنود مع الإجمالي).
   3. تصنيف أخطاء التحقق وإرجاع وصف قابل للتشخيص دون تعديل الحمولة الأصلية.
+- **الاعتماديات:** يعتمد داخلياً على `internal/contracts` فقط (مع `shopspring/decimal`). وتعتمد عليه `internal/orchestration` و`cmd/worker`.
+- **مستوى الاعتمادية:** **المستوى 1 (فاحص ثوابت النطاق) — اقتران صادر منخفض (Low Outbound Coupling).**
 
 ---
 
@@ -122,6 +132,8 @@
   2. تثبيت مرجع `KnowledgeRelease` المعتمد مع كل تقييم.
   3. تقييم محددات الأهلية وأساس القياس وإصدار قرارات الأهلية أو التأجيل.
   4. توثيق حالات انعدام الأثر المالي (`NO_FINANCIAL_IMPACT`) بأدلة غير قابلة لإعادة الكتابة المتعارضة (`ErrDecisionConflict`).
+- **الاعتماديات:** يعتمد داخلياً على `internal/contracts` فقط (مع `shopspring/decimal`). وتعتمد عليه `internal/mapping` و`internal/orchestration` و`internal/persistence/postgres/orchestration` و`cmd/worker`.
+- **مستوى الاعتمادية:** **المستوى 1 (خدمة نطاق مستقلة) — اقتران صادر منخفض (Low Outbound Coupling).**
 
 ---
 
@@ -137,6 +149,8 @@
   2. تجسيد `0` أو `1` أو `N` من الأحداث المالية المشتقة مع قرار الاشتقاق الرئيسي (`DerivationDecision`).
   3. توليد `SubIdempotencyKey` حتمي لكل حدث مشتق ومنع أي تصادم في الهوية.
   4. إسناد `PostingSetID` لربط المشتقات المترابطة ضمن سياسة الذرية والترحيل الجزئي (`ADQ-07`).
+- **الاعتماديات:** يعتمد داخلياً على `internal/contracts` فقط. وتعتمد عليه `internal/orchestration` و`internal/persistence/postgres/orchestration` و`cmd/worker`.
+- **مستوى الاعتمادية:** **المستوى 1 (خدمة نطاق مستقلة) — اقتران صادر منخفض (Low Outbound Coupling).**
 
 ---
 
@@ -152,6 +166,12 @@
   2. تطبيق خرائط المعرفات والأبعاد بإصداراتها وتواريخ سريانها، وتثبيت نسخة الخريطة مع كل عملية معالجة.
   3. حل أسعار الصرف الفورية المؤرخة للعملات المتعددة وتثبيت مصدر السعر وتاريخه.
   4. اختيار مسار المعالجة المناسب لنوع الحدث والقطاع، وترجمة المشتقات المعتمدة إلى `EngineCommand`.
+- **الاعتماديات:**
+  - `internal/identity`: **لا يعتمد على أي مكون داخلي** (يعتمد فقط على `google/uuid` والمكتبة القياسية).
+  - `internal/routing`: يعتمد على `internal/contracts` فقط.
+  - `internal/mapping`: يعتمد على `internal/contracts` و`internal/engine/port` و`internal/identity` و`internal/routing` و`internal/rules` (مع `shopspring/decimal`).
+  - وتعتمد على هذه الحزم `internal/orchestration` و`internal/persistence/postgres/orchestration` و`cmd/worker`.
+- **مستوى الاعتمادية:** **المستوى 2 (طبقة تجميع وربط النطاق)** — **اقتران صادر معدوم في `identity`، ومنخفض في `routing`، ومتوسط إلى عالٍ نسبياً في `mapping` (Medium-High Fan-Out)** لكونه يجمع مخرجات الهوية والتوجيه والقواعد والعقود لبناء `EngineCommand`.
 
 ---
 
@@ -167,6 +187,8 @@
   2. تنسيق استدعاء التطبيع والتحقق والهوية والتوجيه، ثم مسار الاشتقاق والقواعد والربط (`UFISProcessor`) فبوابة المحرك.
   3. تحديث حالة الحدث الأب والأحداث المشتقة ومجموعات الترحيل بناءً على النتيجة المؤكدة فقط.
   4. إدارة الترتيب المنطقي للأحداث المترابطة ضمن نطاق الشركة والكيان دون تعطيل بقية الشركات.
+- **الاعتماديات:** يعتمد على `internal/contracts` و`internal/normalization` و`internal/validation` و`internal/identity` و`internal/routing` و`internal/rules` و`internal/derivation` و`internal/mapping` و`internal/engine/port` و`internal/reliability` و`internal/tracecontext`. لا يعتمد على `connectors` أو `engine/gateway` أو `persistence/postgres`. وتعتمد عليه `cmd/worker` وحزم التخزين (`persistence/postgres/admin`, `ingestion`, `orchestration`).
+- **مستوى الاعتمادية:** **المستوى 3 (طبقة التطبيق والتنسيق / Orchestrator) — اقتران صادر عالٍ مقصود (Intentional High Fan-Out — 11 حزمة داخلية)** لأن مسؤوليته الحصرية هي قيادة التدفق الكامل بين المكونات.
 
 ---
 
@@ -185,6 +207,12 @@
   5. فحص جاهزية المحرك التشغيلية.
   6. إنشاء محوّل تخزين المحرك والمحرك وإغلاقهما بترتيب آمن، دون أن يعتمد `cmd/worker` على SDK أو تفاصيل التخزين.
 - **ملكية العقد واتجاه الاعتماد:** `EngineCommand` و`DraftLine` و`EngineResult` وحالاتها وأخطاء منفذ الإرسال وواجهتا `EngineGateway` و`ReversalGateway` مملوكة لـ `internal/engine/port`؛ تعتمد عليها `mapping` و`orchestration` و`reliability` و`persistence/postgres` عند الحاجة. لا تُضاف هذه الأنواع إلى `internal/contracts`، التي تبقى لعقود الأعمال والحدث الموحد، ولا تستورد حزمة `port` SDK المحرك أو تخزينه أو حزمة `gateway`. حزمة `internal/engine/gateway` وحدها تربط هذا العقد المجرد بـ SDK والتخزين.
+- **الاعتماديات:**
+  - `internal/engine/port`: **لا يعتمد على أي مكون داخلي** (يعتمد فقط على `shopspring/decimal` والمكتبة القياسية).
+  - `internal/engine/gateway`: يعتمد داخلياً على `internal/engine/port` فقط، وخارجياً على حزم المحرك (`pkg/sdk`, `pkg/api/v1/*`, `pkg/spi/*`, `storage/postgres`) و`pgxpool`. وتُركَّب في نقاط التشغيل (`cmd/worker`, `cmd/admin`) فقط.
+- **مستوى الاعتمادية:**
+  - `internal/engine/port`: **المستوى 0 (عقد مجرد مستقل) — اقتران صادر معدوم (Zero Outbound Coupling).**
+  - `internal/engine/gateway`: **المستوى 4 (محوّل بنية تحتية / ACL خارجي) — اقتران داخلي منخفض (يعتمد على `port` فقط) واقتران خارجي عالٍ ومعزول تجاه SDK المحرك.**
 
 ---
 
@@ -201,6 +229,8 @@
   3. عزل الأحداث المتعثرة نهائياً مع حفظ سبب العزل وسجل المحاولات الكامل.
   4. تنفيذ إعادة التشغيل المصرح بها مع منع تكرار الأثر المالي عبر التحقق من حالة المحرك أولاً (`Check-Before-Replay`)، ودعم العكس التعويضي عند فشل مجموعة ترحيل ذرية.
   5. ضمان تسليم الإشعارات الصادرة للأنظمة الطالبة بشكل موثوق مع حماية `Outbox` من التضارب المتزامن.
+- **الاعتماديات:** يعتمد على `internal/contracts` و`internal/engine/port` و`internal/netguard` و`internal/tracecontext`. وتعتمد عليه `internal/orchestration` و`internal/admin` و`internal/persistence/postgres/admin` و`internal/persistence/postgres/ingestion` و`cmd/worker` و`cmd/admin`.
+- **مستوى الاعتمادية:** **المستوى 2 (مكون اعتمادية مساند للتدفق) — اقتران صادر متوسط (Medium Outbound Coupling).**
 
 ---
 
@@ -220,6 +250,14 @@
    - *المسؤولية:* تمكين المشغّلين المخوّلين من إدارة الأنظمة المتصلة، الموصلات، خرائط البيانات، قواميس وقواعد وحزم معرفة UFIS (`ufis_handler.go`)، مراقبة الأحداث، معالجة الفشل، ومراجعة المطابقة والتدقيق.
    - *الحدود:* لا ينفذ عمليات محاسبية، ولا يتجاوز حدود عزل الشركة، ولا يتصل بالمحرك مباشرةً لتعديل سياساته.
 
+- **الاعتماديات:**
+  - `internal/reconciliation`: **لا يعتمد على أي مكون داخلي** (يعتمد فقط على `shopspring/decimal` والمكتبة القياسية).
+  - `internal/security`: **لا يعتمد على أي مكون داخلي** (المكتبة القياسية فقط).
+  - `internal/admin`: يعتمد على `internal/connectors` و`internal/netguard` و`internal/reconciliation` و`internal/reliability` و`internal/security`.
+- **مستوى الاعتمادية:**
+  - `reconciliation` و`security`: **المستوى 0 (مستقلان) — اقتران صادر معدوم (Zero Outbound Coupling).**
+  - `admin`: **المستوى 3 (بوابة تحكم وإدارة تطبيقية) — اقتران صادر متوسط (Medium Outbound Coupling).**
+
 ---
 
 ### 2.13 مكونات البنية التشغيلية والرصد والتخزين المساندة (Cross-Cutting & Infrastructure Support)
@@ -232,6 +270,16 @@
    - إدارة بدء التشغيل، فحوصات الحيوية والجاهزية (`HealthRegistry`)، مرحلة التصريف والإغلاق الآمن (`lifecycle.go`)، تحديد معدل الطلبات (`rate_limit.go`)، حماية الاتصالات الصادرة ضد SSRF (`NewPublicHTTPClient`)، وتحميل إعدادات التشغيل.
 3. **طبقة الاستمرارية والترحيلات (`internal/persistence/postgres`, `cmd/migrate`, `migrations/`):**
    - تنفيذ واجهات التخزين الدائمة (`Inbox`, `Outbox`, `DLQ`, `Replay`, `Mappings`, `Reconciliation`, `UFIS`, `PostingSets`, `Rules`, `ConnectorLeases`, `Status`) وإدارة ترحيلات قاعدة البيانات، دون تسريب تفاصيل SQL إلى نطاق الأعمال.
+
+- **الاعتماديات:**
+  - `internal/tracecontext` و`internal/netguard` و`internal/config`: **لا تعتمد على أي مكون داخلي**.
+  - `internal/observability`: يعتمد على `internal/security` فقط.
+  - `internal/server`: يعتمد على `internal/config` فقط.
+  - `internal/persistence/postgres/*`: تعتمد على `pgx/v5` وعلى عقود ومنافذ المكونات التي تنفّذ تخزينها (`contracts`, `engine/port`, `ingestion`, `orchestration`, `identity`, `mapping`, `rules`, `derivation`, `reconciliation`, `reliability`, `connectors`, `admin`, `observability`, `security`).
+  - `cmd/*` (`api`, `worker`, `admin`, `migrate`): نقاط التركيب والتشغيل (Composition Roots) التي تربط جميع المكونات والمحوّلات.
+- **مستوى الاعتمادية:**
+  - `tracecontext` و`netguard` و`config` و`observability` و`server`: **المستوى 0–1 (خدمات بنية تحتية مستقلة أو منخفضة الاقتران).**
+  - `persistence/postgres/*` و`cmd/*`: **المستوى 4 (طبقة المحوّلات ونقاط التركيب / Adapters & Composition Roots) — اقتران صادر عالٍ مقصود (Intentional High Fan-Out)** باتجاه الداخل، دون أن يعتمد عليها أي مكون من مكونات النطاق.
 
 ---
 
@@ -321,3 +369,39 @@
 
 13. **المكونات المساندة (`Cross-Cutting & Infrastructure Support`)**
     - **دورها:** توفير خدمات الرصد والمقاييس والتتبع (`observability` و`tracecontext`)، وإدارة دورة حياة الخادم والحماية الطرفية (`server` و`netguard` و`config`)، وتنفيذ التخزين الدائم والترحيلات (`persistence/postgres` و`cmd/migrate`) دون أي منطق أعمال أو قواعد محاسبية.
+
+---
+
+## 5. مصفوفة الاعتماديات ومستويات الاقتران
+
+تتبع الطبقة **قاعدة اتجاه الاعتمادية نحو الداخل (Inward Dependency Rule)** بحيث تعتمد الطبقات الخارجية ومحوّلات البنية التحتية على العقود والمنافذ المجردة، ولا يحدث العكس:
+
+```text
+[المستوى 4: المحوّلات ونقاط التركيب: cmd/*, persistence/postgres/*, engine/gateway]
+      │
+      ▼
+[المستوى 3: التنسيق وبوابات التطبيق: orchestration, admin]
+      │
+      ▼
+[المستوى 2: تجميع النطاق والاعتمادية: mapping, reliability]
+      │
+      ▼
+[المستوى 1: خدمات النطاق والحافة: ingestion, normalization, validation, rules, derivation, routing, connectors, observability, server]
+      │
+      ▼
+[المستوى 0: النواة والعقود المستقلة: contracts, engine/port, identity, reconciliation, security, tracecontext, netguard, config]
+```
+
+| المكون / الحزمة | المستوى الطبقي | الاعتماديات الداخلية المباشرة | درجة الاقتران الصادر (Coupling) |
+| --- | --- | --- | --- |
+| `contracts`, `engine/port`, `identity`, `reconciliation`, `security`, `tracecontext`, `netguard`, `config` | المستوى 0 | لا يوجد | معدومة (Zero Outbound) |
+| `connectors` (`2.1`) | المستوى 1 | `netguard` | منخفضة (Low) |
+| `ingestion` (`2.2`) | المستوى 1 | `contracts`, `tracecontext` | منخفضة (Low) |
+| `normalization` (`2.4`), `validation` (`2.5`), `rules` (`2.6`), `derivation` (`2.7`), `routing` (`2.8`) | المستوى 1 | `contracts` | منخفضة (Low) |
+| `observability`, `server` (`2.13`) | المستوى 1 | `security` (لـ `observability`)، `config` (لـ `server`) | منخفضة (Low) |
+| `mapping` (`2.8`) | المستوى 2 | `contracts`, `engine/port`, `identity`, `routing`, `rules` | متوسطة–عالية نسبياً (Medium-High) |
+| `reliability` (`2.11`) | المستوى 2 | `contracts`, `engine/port`, `netguard`, `tracecontext` | متوسطة (Medium) |
+| `admin` (`2.12`) | المستوى 3 | `connectors`, `netguard`, `reconciliation`, `reliability`, `security` | متوسطة (Medium) |
+| `orchestration` (`2.9`) | المستوى 3 | `contracts`, `normalization`, `validation`, `identity`, `routing`, `rules`, `derivation`, `mapping`, `engine/port`, `reliability`, `tracecontext` | عالية مقصودة (High Fan-Out) |
+| `engine/gateway` (`2.10`) | المستوى 4 | `engine/port` (+ SDK المحرك و`pgxpool` خارجياً) | منخفضة داخلياً / عالية ومعزولة خارجياً |
+| `persistence/postgres/*`, `cmd/*` (`2.13`) | المستوى 4 | المنافذ والعقود الداخلية (+ `pgx/v5` والمكتبات الخارجية) | عالية مقصودة (Adapters & Roots) |
