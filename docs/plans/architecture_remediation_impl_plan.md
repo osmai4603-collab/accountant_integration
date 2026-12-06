@@ -63,7 +63,7 @@
 
 | المجموعة | المهام | اعتمادياتها | التداخل والقيود | حالة السماح بالتوازي |
 | --- | --- | --- | --- | --- |
-| `A` (`P1`) | `P1-01`، `P1-02` | لا توجد علاقة اعتماد بينهما | `P1-01` تعدّل `internal/persistence/postgres/lifecycle_store.go`، بينما `P1-02` تعدّل `internal/orchestration/` و`cmd/worker/bootstrap.go`. لا يوجد تداخل ملفات، لكن يشترط تشغيل اختبارات تكامل `P1` بعد الدمج. | مسموح بالتوازي مع الالتزام بجدول الملكية وإجراء `execution-safety` |
+| `A` (`P1`) | `P1-01`، `P1-02` | لا توجد علاقة اعتماد بينهما | `P1-01` تعدّل `internal/persistence/postgres/ingestion/lifecycle_store.go`، بينما `P1-02` تعدّل `internal/orchestration/` و`cmd/worker/bootstrap.go`. لا يوجد تداخل ملفات، لكن يشترط تشغيل اختبارات تكامل `P1` بعد الدمج. | مسموح بالتوازي مع الالتزام بجدول الملكية وإجراء `execution-safety` |
 | `B` (`P2`) | `P2-01`، `P2-02`، `P2-03` | تبدأ فقط بعد اعتماد `P1` | `P2-01` تعدّل `migrations/` و`outbox_store.go` و`internal/reliability/outbox.go`؛ `P2-02` تعدّل `internal/orchestration/`؛ `P2-03` تعدّل `README.md`. لا تداخل في الملفات. | مسموح بالتوازي بعد اعتماد `P1` وموافقة المستخدم على هجرة `P2-01` |
 | `C` (`P3`) | `P3-01`، `P3-02` | تبدأ فقط بعد اعتماد `P2` | `P3-01` تعدّل `internal/config/`؛ `P3-02` تعدّل `internal/server/rate_limit*`. لا تداخل في الملفات. | مسموح بالتوازي بعد اعتماد `P2`؛ يليها `P3-03` تتابعياً |
 
@@ -71,9 +71,9 @@
 
 | المهمة | الملفات/الحزم التي تملك حق تعديلها | الملفات المشتركة المحظور تعديلها دون تنسيق | مسؤول التنسيق/الدمج |
 | --- | --- | --- | --- |
-| `P1-01` | `internal/persistence/postgres/lifecycle_store.go`، وملفات اختبارها في `internal/persistence/postgres/` أو `tests/integration/` | `internal/contracts/lifecycle_fsm.go`، `internal/orchestration/*` | منسق التنفيذ (Coordinator) |
+| `P1-01` | `internal/persistence/postgres/ingestion/lifecycle_store.go`، وملفات اختبارها في `internal/persistence/postgres/` أو `tests/integration/` | `internal/contracts/lifecycle_fsm.go`، `internal/orchestration/*` | منسق التنفيذ (Coordinator) |
 | `P1-02` | `internal/orchestration/ufis_processor.go`، `internal/orchestration/ufis_posting.go`، `internal/orchestration/ufis_processor_test.go`، `cmd/worker/bootstrap.go` | `internal/persistence/postgres/*`، `internal/orchestration/processor.go` | منسق التنفيذ (Coordinator) |
-| `P2-01` | `migrations/000014_*`، `internal/persistence/postgres/outbox_store.go`، `internal/persistence/postgres/health.go` (إن لزم)، `internal/reliability/outbox.go`، `internal/reliability/outbox_test.go` | `internal/orchestration/*`، `README.md` | منسق التنفيذ (Coordinator) |
+| `P2-01` | `migrations/000014_*`، `internal/persistence/postgres/ingestion/outbox_store.go`، `internal/persistence/postgres/health.go` (إن لزم)، `internal/reliability/outbox.go`، `internal/reliability/outbox_test.go` | `internal/orchestration/*`، `README.md` | منسق التنفيذ (Coordinator) |
 | `P2-02` | `internal/orchestration/processor.go`، `internal/orchestration/ufis_processor.go`، `internal/orchestration/prepare.go` (جديد)، `internal/orchestration/processor_test.go` | `internal/persistence/postgres/*`، `cmd/worker/bootstrap.go` | منسق التنفيذ (Coordinator) |
 | `P2-03` | `README.md` | كل ملفات Go و`migrations/` | منسق التنفيذ (Coordinator) |
 | `P3-01` | `internal/config/config.go`، `internal/config/config_test.go` | `internal/server/*`، `deploy/*` | منسق التنفيذ (Coordinator) |

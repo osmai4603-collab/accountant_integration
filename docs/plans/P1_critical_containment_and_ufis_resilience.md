@@ -8,11 +8,11 @@
 ## `P1-01` — إزالة انسداد طابور `ordering_key` عند حالة `NO_FINANCIAL_IMPACT`
 
 - **المشكلة التي تحلها:**
-  في [lifecycle_store.go](../../internal/persistence/postgres/lifecycle_store.go#L52-L59)، يمنع استعلام `LifecycleStore.ClaimNext` سحب أي حدث يملك `ordering_key` إذا وُجد حدث أقدم بنفس المفتاح وحالته `NOT IN ('POSTED', 'REJECTED')`. وبما أن `NO_FINANCIAL_IMPACT` حالة نهائية صالحة في [lifecycle_fsm.go](../../internal/contracts/lifecycle_fsm.go#L120-L129)، فإن أي حدث يصل إلى `NO_FINANCIAL_IMPACT` يجمد جميع الأحداث اللاحقة لنفس `ordering_key` إلى الأبد.
+  في [lifecycle_store.go](../../internal/persistence/postgres/ingestion/lifecycle_store.go#L52-L59)، يمنع استعلام `LifecycleStore.ClaimNext` سحب أي حدث يملك `ordering_key` إذا وُجد حدث أقدم بنفس المفتاح وحالته `NOT IN ('POSTED', 'REJECTED')`. وبما أن `NO_FINANCIAL_IMPACT` حالة نهائية صالحة في [lifecycle_fsm.go](../../internal/contracts/lifecycle_fsm.go#L120-L129)، فإن أي حدث يصل إلى `NO_FINANCIAL_IMPACT` يجمد جميع الأحداث اللاحقة لنفس `ordering_key` إلى الأبد.
 - **الهدف الذي تحققه:**
   ضمان عدم حجب الأحداث اللاحقة التي تتشارك `ordering_key` بعد وصول الحدث السابق إلى `NO_FINANCIAL_IMPACT`، مع إبقاء الحجب الصارم عند `TERMINAL_FAILED` و`ENGINE_REJECTED` وفق القرار المعتمد (`CHG-002`).
 - **نطاق المهمة:**
-  - يشمل: تحديث استعلام `ClaimNext` في `internal/persistence/postgres/lifecycle_store.go` إلى `prior.status NOT IN ('POSTED', 'REJECTED', 'NO_FINANCIAL_IMPACT')`، وإضافة اختبار تكامل يثبت عدم الحجب بعد `NO_FINANCIAL_IMPACT` وبقاء الحجب عند `TERMINAL_FAILED` / `ENGINE_REJECTED`.
+  - يشمل: تحديث استعلام `ClaimNext` في `internal/persistence/postgres/ingestion/lifecycle_store.go` إلى `prior.status NOT IN ('POSTED', 'REJECTED', 'NO_FINANCIAL_IMPACT')`، وإضافة اختبار تكامل يثبت عدم الحجب بعد `NO_FINANCIAL_IMPACT` وبقاء الحجب عند `TERMINAL_FAILED` / `ENGINE_REJECTED`.
   - لا يشمل: تعديل آلة الحالة في `internal/contracts/lifecycle_fsm.go` أو مسارات `UFISProcessor`.
 - **خطوات التنفيذ:**
   1. تطبيق فحوصات ما قبل التنفيذ في `execution-safety` (`git status`، خط أساس الاختبارات).
@@ -21,7 +21,7 @@
   4. تنفيذ مراجعة مستقلة (أو مراجعة ذاتية مصرح بها) لـ diff التزامن والاستعلام، ثم تسليم الأدلة لإنشاء `docs/ard/ARD-P1-01.md`.
 - **الاعتماديات:** لا شيء (تم حسم القرار في `CHG-002`).
 - **معايير القبول:**
-  - [x] استعلام `ClaimNext` في `internal/persistence/postgres/lifecycle_store.go` يستثني `'NO_FINANCIAL_IMPACT'` من الحالات الحاجزة.
+  - [x] استعلام `ClaimNext` في `internal/persistence/postgres/ingestion/lifecycle_store.go` يستثني `'NO_FINANCIAL_IMPACT'` من الحالات الحاجزة.
   - [x] اختبار تكامل على PostgreSQL يثبت سحب الحدث اللاحق بنفس `ordering_key` بعد `NO_FINANCIAL_IMPACT`.
   - [x] نجاح `go vet ./...` و`go test -race -count=1 ./internal/persistence/postgres/...` دون تراجع.
   - [x] إتمام المراجعة المستقلة (أو توثيق المراجعة الذاتية) وإنشاء `docs/ard/ARD-P1-01.md`.

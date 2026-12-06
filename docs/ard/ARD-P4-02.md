@@ -26,7 +26,7 @@
 ## الملفات والتنفيذ
 
 - `internal/reliability/replay.go`, `internal/reliability/outbox.go`
-- `internal/persistence/postgres/replay_store.go`, `internal/persistence/postgres/outbox_store.go`, `internal/persistence/postgres/lifecycle_store.go`
+- `internal/persistence/postgres/replay_store.go`, `internal/persistence/postgres/ingestion/outbox_store.go`, `internal/persistence/postgres/ingestion/lifecycle_store.go`
 - `internal/engine/gateway/gateway.go` (قارئ الحالة للواجهة الإدارية)
 - `cmd/admin/main.go`, `cmd/worker/main.go`, `internal/config/config.go`
 - ترحيل `000003_p4_reliability_governance`.

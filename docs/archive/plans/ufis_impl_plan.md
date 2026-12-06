@@ -107,10 +107,10 @@
 | `P5-03` | `internal/contracts/*` | `migrations/*` | مالك النواة (`contracts`) |
 | `P5-04` | `migrations/*`، `internal/persistence/postgres/ufis_schema_test.go` | `internal/contracts/*` | مالك قاعدة البيانات |
 | `P6-01` | `internal/derivation/*`، `internal/persistence/postgres/derivation_store.go` | `internal/contracts/*`، `internal/orchestration/*` | منسق `P6` |
-| `P6-02` | `internal/rules/*`، `internal/persistence/postgres/rules_store.go` | `internal/contracts/*`، `internal/mapping/*` | منسق `P6` |
-| `P6-03` | `internal/mapping/*`، `internal/persistence/postgres/mapping_store.go` | `internal/rules/*`، `internal/engine/gateway/*` | منسق `P6` |
+| `P6-02` | `internal/rules/*`، `internal/persistence/postgres/orchestration/rules_store.go` | `internal/contracts/*`، `internal/mapping/*` | منسق `P6` |
+| `P6-03` | `internal/mapping/*`، `internal/persistence/postgres/orchestration/mapping_store.go` | `internal/rules/*`، `internal/engine/gateway/*` | منسق `P6` |
 | `P6-04` | `internal/orchestration/*`، `cmd/worker/main.go` | `internal/reliability/*` (إلا بملحق تنسيق) | منسق `P6` |
-| `P7-01` | `internal/admin/*`، `cmd/admin/*`، `internal/persistence/postgres/ufis_admin_store.go` | `internal/reconciliation/*` | منسق `P7` |
+| `P7-01` | `internal/admin/*`، `cmd/admin/*`، `internal/persistence/postgres/ufis/ufis_admin_store.go` | `internal/reconciliation/*` | منسق `P7` |
 | `P7-02` | `internal/reconciliation/*`، `internal/persistence/postgres/reconciliation_store.go` | `internal/admin/*` | منسق `P7` |
 | `P8-01` | `tests/integration/ufis_*_test.go` | `tests/testsupport/*` (تنسيق مسبق عند الإضافة) | منسق `P8` |
 | `P8-02` | `docs/plans/ufis_rollout_guide.md`، اختبارات الانحدار | الكود الإنتاجي في `internal/*` (مقروء فقط إلا عند رصد عيب مسجل كـ CHG) | المنسق المعماري |

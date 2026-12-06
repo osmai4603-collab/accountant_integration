@@ -100,7 +100,7 @@
 ### 4.2 نقاط الضعف والديون التقنية
 
 1. **بقاء ملفين كبيرين نسبياً في طبقة التخزين:**
-   - رغم نجاح تفكيك `P20`، لا يزال كل من [ufis_posting_store.go](../../../internal/persistence/postgres/ufis_posting_store.go) (`467` سطراً) و[ufis_admin_store.go](../../../internal/persistence/postgres/ufis_admin_store.go) (`454` سطراً) يتجاوزان `450` سطراً؛ تفكيكهما مستقبلاً حسب العمليات (قراءة/كتابة أو ترحيل/استعلام) سيزيد وضوح الصيانة.
+   - رغم نجاح تفكيك `P20`، لا يزال كل من [ufis_posting_store.go](../../../internal/persistence/postgres/orchestration/ufis_posting_store.go) (`467` سطراً) و[ufis_admin_store.go](../../../internal/persistence/postgres/ufis/ufis_admin_store.go) (`454` سطراً) يتجاوزان `450` سطراً؛ تفكيكهما مستقبلاً حسب العمليات (قراءة/كتابة أو ترحيل/استعلام) سيزيد وضوح الصيانة.
 2. **غياب بوابة تغطية اختبارات (`Code Coverage Gate`) في `CI`:**
    - يضمن خط `CI` نجاح الاختبارات مع `-race`، لكنه لا يفرض حداً أدنى لنسبة التغطية أو يراقب تراجعها عبر الالتزامات.
 3. **الاعتماد على الذاكرة المحلية في `CircuitBreaker` و`RetryBudget`:**

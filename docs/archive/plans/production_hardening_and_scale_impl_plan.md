@@ -83,7 +83,7 @@
 | `P18-02` | مخرجات التحقق فقط (لا تعديل كود إنتاجي) | جميع ملفات الكود | منسق الجودة (`QA`) |
 | `P18-03` | مخرجات التحقق والحاويات فقط (لا تعديل كود إنتاجي) | `Dockerfile`، `Makefile` | منسق العمليات (`DevOps`) |
 | `P18-04` | `docs/plans/post_evaluation_remediation_impl_plan.md`، `CURRENT_PROJECT_STATUS.md` | ملفات الكود والاختبارات | منسق التنفيذ الرئيسي |
-| `P19-01` | `migrations/000013_*`، `internal/persistence/postgres/admin_store_integration_test.go` | `internal/admin/handler.go` | منسق التنفيذ (`persistence`) |
+| `P19-01` | `migrations/000013_*`، `internal/persistence/postgres/admin/admin_store_integration_test.go` | `internal/admin/handler.go` | منسق التنفيذ (`persistence`) |
 | `P19-02` | `internal/admin/handler.go`، `internal/admin/handler_test.go`، `internal/config/config.go` | `internal/admin/ufis_handler.go`، `internal/admin/connectors.go` | منسق التنفيذ (`admin`) |
 | `P19-03` | `internal/server/rate_limit.go`، `internal/server/rate_limit_test.go`، `internal/config/config.go`، `configs/.env.example` | `cmd/api/main.go`، `cmd/admin/main.go` | منسق التنفيذ (`server`) |
 | `P20-01` | `cmd/worker/*.go` | `internal/orchestration/`، `internal/reliability/` | منسق التنفيذ (`worker`) |

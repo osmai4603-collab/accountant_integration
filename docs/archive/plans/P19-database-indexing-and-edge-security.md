@@ -13,7 +13,7 @@
 
 ### `P19-01` — إضافة فهرس مركّب لترقيم `inbox_events` (`GAP-007`)
 
-- **المشكلة التي تحلها:** يعتمد استعلام `P17-01` في [admin_store.go](../../../internal/persistence/postgres/admin_store.go) على ترتيب `(received_at DESC, event_id DESC)` ضمن نطاق `(tenant_id, company_id)` دون فهرس مركب مطابق، مما يعرض `GET /admin/v1/events` لتباطؤ المسح والفرز عند تضخم الجدول.
+- **المشكلة التي تحلها:** يعتمد استعلام `P17-01` في [admin_store.go](../../../internal/persistence/postgres/admin/admin_store.go) على ترتيب `(received_at DESC, event_id DESC)` ضمن نطاق `(tenant_id, company_id)` دون فهرس مركب مطابق، مما يعرض `GET /admin/v1/events` لتباطؤ المسح والفرز عند تضخم الجدول.
 - **الهدف الذي تحققه:** تمكين تنفيذ استعلامات الترقيم بالمؤشر والتصفية الزمنية عبر Index Scan سريع ومستقر.
 - **نطاق المهمة:** إنشاء زوج هجرة جديد (`000013_p19_inbox_events_pagination_index.up.sql` و`.down.sql`) وإضافة اختبار تحقق من تطبيق الهجرة والترجيع وخطة التنفيذ (`EXPLAIN`).
 - **خطوات التنفيذ:**

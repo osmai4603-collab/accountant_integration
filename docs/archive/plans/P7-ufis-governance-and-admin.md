@@ -16,7 +16,7 @@
 1. **المشكلة التي تحلها:** نشر أو تحديث القواعد المالية (`Rules`) وخرائط التوجيه (`Mapping`) مباشرة في قاعدة البيانات يخرق حوكمة التغيير ويفسد تتبع الإصدارات (`W3C PROV-DM`).
 2. **الهدف الذي تحققه:** توفير نقاط نهاية وخدمات إدارية في `internal/admin` و`cmd/admin` لإنشاء ونشر وإيقاف إصدارات جديدة مؤرخة للمستودعات مع سجل تدقيق إلزامي (`Append-Only Audit`) وصلاحيات `RBAC/SoD`.
 3. **نطاق المهمة:**
-   - *داخل النطاق:* `internal/admin/*`، `cmd/admin/*`، `internal/persistence/postgres/ufis_admin_store.go`.
+   - *داخل النطاق:* `internal/admin/*`، `cmd/admin/*`، `internal/persistence/postgres/ufis/ufis_admin_store.go`.
    - *خارج النطاق:* تعديل أو حذف الإصدارات المنشورة سابقاً موضعياً، أو تعديل `internal/reconciliation/*`.
 4. **خطوات التنفيذ:**
    1. إضافة مسارات إدارية لعرض وإنشاء ونشر إصدارات `ufis_financial_rules` و`ufis_accounting_mappings` مع فحص عدم تداخل التواريخ (`effective_from < effective_to`) ونطاق التطبيق (عام/مستأجر/شركة).

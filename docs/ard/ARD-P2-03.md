@@ -23,7 +23,7 @@
 - `internal/identity/resolver.go`
 - `internal/routing/selector.go`
 - `internal/mapping/mapper.go`
-- `internal/persistence/postgres/mapping_store.go`
+- `internal/persistence/postgres/orchestration/mapping_store.go`
 
 ## ملحق المرحلة التمهيدية الجديدة P2 — توثيق `cmd/migrate`
 

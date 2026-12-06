@@ -73,7 +73,7 @@
 | `G1` | `P14-02`، `P14-03` | كلتاهما تعتمدان على `P14-01` فقط | `P14-02` تملك `.github/workflows/`، و`P14-03` تملك `Dockerfile*` و`Makefile`؛ لا تداخل في الملفات. | مسموح بالتوازي بعد اعتماد `P14-01` |
 | `G2` | `P15-01`، `P15-02` | كلتاهما تعتمدان على `P14` | **تداخل مباشر:** كلتاهما تعدلان `cmd/worker/main.go`. | **تتابعي** (تُنفذ `P15-01` ثم `P15-02` أو عبر منسق دمج واحد بعد فصل الدوال) |
 | `G3` | `P15-03`، `P16-01`، `P16-03`، `P16-04` | تعتمد على `P14` | حزم منفصلة (`internal/observability`، `cmd/admin`، `docs/api/`، `internal/orchestration` + `internal/rules` + `internal/reconciliation`). | مسموح بالتوازي بعد اعتماد `P14` |
-| `G4` | `P17-01`، `P17-02` | تعتمدان على `P15` و`P16` | `P17-01` تملك `internal/admin/` + `internal/persistence/postgres/admin_store.go`، و`P17-02` تملك `cmd/api/` + `internal/ingestion/`؛ لا تداخل مباشر. | مسموح بالتوازي بعد اعتماد `P15` و`P16` |
+| `G4` | `P17-01`، `P17-02` | تعتمدان على `P15` و`P16` | `P17-01` تملك `internal/admin/` + `internal/persistence/postgres/admin/admin_store.go`، و`P17-02` تملك `cmd/api/` + `internal/ingestion/`؛ لا تداخل مباشر. | مسموح بالتوازي بعد اعتماد `P15` و`P16` |
 | `G5` | `P17-03` مع `P17-01`/`P17-02` | تعتمد على `P15` و`P16` | **تداخل محتمل:** `P17-03` تربط middleware في `cmd/api/main.go` و`cmd/admin/main.go`. | **تتابعي** بعد `P17-01` و`P17-02` |
 
 > لا تعني إزالة الاعتماديات أن التوازي آمن تلقائياً؛ يجب تطبيق فحوصات `execution-safety` قبل كل تنفيذ متزامن.
@@ -93,7 +93,7 @@
 | `P16-02` | `cmd/admin/*_test.go`، `tests/contract/` | `cmd/admin/main.go` | منسق التنفيذ (`admin`) |
 | `P16-03` | `docs/api/` (ملفات OpenAPI) | `cmd/api/main.go`، `cmd/admin/main.go` | منسق التنفيذ الرئيسي |
 | `P16-04` | `internal/orchestration/`، `internal/rules/`، `internal/reconciliation/` | `internal/contracts/` | منسق التنفيذ (`core`) |
-| `P17-01` | `internal/admin/handler.go`، `internal/persistence/postgres/admin_store.go` | `cmd/admin/main.go` | منسق التنفيذ (`admin`) |
+| `P17-01` | `internal/admin/handler.go`، `internal/persistence/postgres/admin/admin_store.go` | `cmd/admin/main.go` | منسق التنفيذ (`admin`) |
 | `P17-02` | `cmd/api/main.go`، `internal/ingestion/` | `internal/contracts/` | منسق التنفيذ (`api`) |
 | `P17-03` | `internal/server/`، ربط middleware في `cmd/api/main.go` و`cmd/admin/main.go` | `internal/config/config.go` | منسق التنفيذ الرئيسي |
 

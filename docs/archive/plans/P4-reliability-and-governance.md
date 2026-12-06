@@ -42,7 +42,7 @@
 - **نطاق المهمة:**
   - *داخل النطاق:*
     - `internal/reliability/replay.go`: تنفيذ `Check-Before-Replay` عبر `EngineGateway.GetStatus`.
-    - `internal/reliability/outbox.go` + `internal/persistence/postgres/outbox_store.go`: كتابة ذرية في `outbox_messages` + عامل `OutboxRelay` بـ `SKIP LOCKED` وتوقيع الإشعارات الصادرة.
+    - `internal/reliability/outbox.go` + `internal/persistence/postgres/ingestion/outbox_store.go`: كتابة ذرية في `outbox_messages` + عامل `OutboxRelay` بـ `SKIP LOCKED` وتوقيع الإشعارات الصادرة.
   - *خارج النطاق:* تعديل أي قيد مرحّل داخل `accountant_engine`.
 - **خطوات التنفيذ:**
   1. تنفيذ `ReplayService` بحيث يستدعي `GetStatus` أولاً؛ وإذا كان `POSTED` يحدّث الحالة فوراً دون إعادة إرسال.

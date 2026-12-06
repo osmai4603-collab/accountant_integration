@@ -43,7 +43,7 @@
 ## الملفات
 
 - `internal/orchestration/ufis_processor.go` و`ufis_store.go`، وتكامل `internal/orchestration/processor.go`.
-- `internal/persistence/postgres/ufis_posting_store.go` و`rules_store.go` و`derivation_store.go`.
+- `internal/persistence/postgres/orchestration/ufis_posting_store.go` و`rules_store.go` و`derivation_store.go`.
 - `migrations/000005_p6_orchestration.up.sql` و`.down.sql`.
 - `cmd/worker/main.go` و`internal/config/config.go` و`tests/testsupport/fixture.go`.
 

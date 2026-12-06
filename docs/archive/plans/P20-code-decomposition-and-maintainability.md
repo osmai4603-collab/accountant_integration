@@ -49,7 +49,7 @@
 
 ### `P20-03` — تفكيك مخازن PostgreSQL الكبيرة وبوابة المحرك (`ACL`)
 
-- **المشكلة التي تحلها:** تجاوز حجم [connector_runtime_store.go](../../../internal/persistence/postgres/connector_runtime_store.go) (`517` سطراً)، و[rules_store.go](../../../internal/persistence/postgres/rules_store.go) (`488` سطراً)، و[gateway.go](../../../internal/engine/gateway/gateway.go) (`470` سطراً) الحد المريح للصيانة والمراجعة.
+- **المشكلة التي تحلها:** تجاوز حجم [connector_runtime_store.go](../../../internal/persistence/postgres/connectors/connector_runtime_store.go) (`517` سطراً)، و[rules_store.go](../../../internal/persistence/postgres/orchestration/rules_store.go) (`488` سطراً)، و[gateway.go](../../../internal/engine/gateway/gateway.go) (`470` سطراً) الحد المريح للصيانة والمراجعة.
 - **الهدف الذي تحققه:** فصل الاستعلامات والتحويلات داخل كل حزمة إلى ملفات أصغر وأوضح مع الحفاظ الصارم على حدود `ACL` وعقود `Ports & Adapters`.
 - **نطاق المهمة:** إعادة هيكلة داخلية ضمن `internal/persistence/postgres/` و`internal/engine/gateway/` فقط دون تعديل `internal/contracts` أو مخطط قاعدة البيانات.
 - **خطوات التنفيذ:**

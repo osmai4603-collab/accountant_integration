@@ -21,7 +21,7 @@
 ## الملفات الأساسية
 
 - `internal/orchestration/processor.go`
-- `internal/persistence/postgres/lifecycle_store.go`
+- `internal/persistence/postgres/ingestion/lifecycle_store.go`
 - `internal/persistence/postgres/p2_postgres_integration_test.go`
 - `cmd/worker/main.go`
 - `cmd/api/p2_e2e_integration_test.go`

@@ -32,7 +32,7 @@
 ## الملفات والتنفيذ
 
 - `internal/security/*`, `internal/admin/*`, `cmd/admin/main.go`.
-- `internal/persistence/postgres/audit_store.go`, `internal/persistence/postgres/admin_store.go`.
+- `internal/persistence/postgres/audit_store.go`, `internal/persistence/postgres/admin/admin_store.go`.
 - `internal/observability/redacting_handler.go` وتهيئة `internal/observability/logger.go`.
 - هجرة P4 تضيف حقول التدقيق وتمنع تعديل السجلات.
 

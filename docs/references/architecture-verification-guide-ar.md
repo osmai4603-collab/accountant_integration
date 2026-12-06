@@ -12,7 +12,7 @@
 1. **المعمارية السداسية (`Ports & Adapters`):**
    - **النواة صفرية التبعيات:** حزمة [`internal/contracts`](../../internal/contracts/doc.go) معزولة تماماً عن البنية التحتية وSDK المحرك.
    - **المحولات (`Adapters`):**
-     - [`internal/persistence/postgres`](../../internal/persistence/postgres/doc.go): محول التخزين المنفّذ لمنافذ (`Ports`) حزم المجال.
+     - [`internal/persistence/postgres`](../../internal/persistence/postgres/schema/doc.go): محول التخزين المنفّذ لمنافذ (`Ports`) حزم المجال.
      - [`internal/engine/gateway`](../../internal/engine/gateway/gateway.go): طبقة مكافحة الفساد (`ACL`) الوحيدة المسموح لها باستيراد `accountant_engine/pkg/sdk`.
      - [`internal/connectors`](../../internal/connectors/doc.go): محولات الإدخال المعزولة عن التطبيع والمعالجة.
 2. **النمط الكلي (`Modular Monolith`):**

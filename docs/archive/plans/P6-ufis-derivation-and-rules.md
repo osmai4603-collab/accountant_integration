@@ -40,7 +40,7 @@
 1. **المشكلة التي تحلها:** لا توجد طبقة مستقلة تقرر «متى وهل يجوز» الاعتراف بالحدث المالي أو قياسه قبل توجيهه إلى الحسابات.
 2. **الهدف الذي تحققه:** إنشاء حزمة `internal/rules` لتقييم قواعد الأهلية والاعتراف والقياس (`Recognition & Measurement Rules`) استناداً إلى `Financial Rules Dictionary` المؤرخ.
 3. **نطاق المهمة:**
-   - *داخل النطاق:* `internal/rules/*` و`internal/persistence/postgres/rules_store.go`.
+   - *داخل النطاق:* `internal/rules/*` و`internal/persistence/postgres/orchestration/rules_store.go`.
    - *خارج النطاق:* تحديد أرقام الحسابات المحاسبية أو الأبعاد (`internal/mapping`) أو الاتصال بـ `accountant_engine`.
 4. **خطوات التنفيذ:**
    1. تعريف واجهة `Evaluator` التي تفحص `DerivedFinancialEvent` مقابل القاعدة السارية في `EffectiveAt` وتعيد قراراً صريحاً: `ELIGIBLE` (مؤهل للترحيل مع المبلغ المقاس)، أو `DEFERRED` (مؤجل)، أو `NOT_APPLICABLE` (لا أثر مالي) مع `ReasonCode`.
@@ -62,7 +62,7 @@
 1. **المشكلة التي تحلها:** [mapper.go](../../../internal/mapping/mapper.go) يخلط حالياً بين استلام `EconomicEvent` مباشرة وبين تحديد الحسابات (`saleMappingRules`) بنمط `1-to-1` فقط.
 2. **الهدف الذي تحققه:** ترقية `internal/mapping` ليقبل `DerivedFinancialEvent` المؤهل من `internal/rules` ويحوّله إلى `JournalDraft` عبر `Accounting Mapping Dictionary` المؤرخ، مع الإبقاء على التوافق للخلف لمسار `P2`.
 3. **نطاق المهمة:**
-   - *داخل النطاق:* `internal/mapping/*` و`internal/persistence/postgres/mapping_store.go`.
+   - *داخل النطاق:* `internal/mapping/*` و`internal/persistence/postgres/orchestration/mapping_store.go`.
    - *خارج النطاق:* تعديل `internal/rules/*` أو `internal/engine/gateway/*`.
 4. **خطوات التنفيذ:**
    1. إضافة مسار `MapDerived(ctx, tenant, derivedEvent, ruleDecision, route)` لبناء `EngineCommand` (`JournalDraft`) من الحدث المالي المشتق المؤهل.

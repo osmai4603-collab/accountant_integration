@@ -10,12 +10,12 @@
 ## `P2-01` — إضافة Fencing إلى `OutboxStore` ومعالجة نهائية لاستنفاد محاولات Outbox
 
 - **المشكلة التي تحلها:**
-  1. دالتا `MarkDelivered` و`MarkRetry` في [outbox_store.go](../../internal/persistence/postgres/outbox_store.go#L62-L96) تتحققان من `WHERE id=$1 AND status='PROCESSING'` فقط دون `lease_owner` أو `fencing_token`، مما يسمح لعامل انتهى ترخيصه بتعديل حالة رسالة التقطها عامل آخر.
+  1. دالتا `MarkDelivered` و`MarkRetry` في [outbox_store.go](../../internal/persistence/postgres/ingestion/outbox_store.go#L62-L96) تتحققان من `WHERE id=$1 AND status='PROCESSING'` فقط دون `lease_owner` أو `fencing_token`، مما يسمح لعامل انتهى ترخيصه بتعديل حالة رسالة التقطها عامل آخر.
   2. في [outbox.go](../../internal/reliability/outbox.go#L74-L79)، عند بلوغ `MaxAttempts` تُجدول الرسالة في `RETRY_WAIT` كل 24 ساعة إلى الأبد بدل نقلها إلى حالة نهائية.
 - **الهدف الذي تحققه:**
   ضمان ملكية التحديث عبر `lease_owner` (أو `fencing_token`)، ونقل رسائل Outbox المستنفدة للمحاولات إلى حالة نهائية (`DEAD_LETTER` أو `FAILED`) مدعومة بهجرة SQL آمنة.
 - **نطاق المهمة:**
-  - يشمل: إنشاء هجرة `migrations/000014_outbox_fencing_and_terminal_status.{up,down}.sql`، تحديث `internal/persistence/postgres/outbox_store.go` و`internal/reliability/outbox.go` (واجهة `OutboxStore` ومنفذها) و`outbox_test.go`.
+  - يشمل: إنشاء هجرة `migrations/000014_outbox_fencing_and_terminal_status.{up,down}.sql`، تحديث `internal/persistence/postgres/ingestion/outbox_store.go` و`internal/reliability/outbox.go` (واجهة `OutboxStore` ومنفذها) و`outbox_test.go`.
   - لا يشمل: تعديل `internal/orchestration/` أو `cmd/api/`.
 - **خطوات التنفيذ:**
   1. الحصول على موافقة المستخدم الصريحة على تغيير مخطط `outbox_messages` وسلوك الحالة النهائية، ثم تنفيذ فحص `execution-safety`.

@@ -108,7 +108,7 @@
 | --- | --- | --- |
 | **Zero-dependency domain core & clean ACL** | `internal/contracts` (`Ca=11, Ce=0, I=0.00`), `internal/engine/port` (`Ca=6, Ce=0, I=0.00`), و`grep` يؤكد أن `internal/engine/gateway` هو المستورد الإنتاجي الوحيد لـ `accountant_engine` | عزل كامل لتغيرات المحرك الخارجي ومنع تسرب أنواعه إلى المنطق الداخلي (Modifiability) |
 | **Acyclic package graph (0 cycles)** | تحليل Tarjan SCC على مخرجات `go list -json ./...` عبر جميع الحزم الـ 31 أظهر `0` دورات اعتمادية | سهولة البناء والاختبار المستقل ومنع التداخل المتبادل بين الحزم |
-| **Durable concurrency control with Fencing Tokens & CAS** | `internal/persistence/postgres/lifecycle_store.go:40-106` (`FOR UPDATE OF q SKIP LOCKED`, `fencing_token+1`, `version+1`) و`outbox_store.go:33-59` | حماية قوية ضد السباقات بين نسخ العمال المتعددة (`split-brain` / `stale lease`) (Data Integrity) |
+| **Durable concurrency control with Fencing Tokens & CAS** | `internal/persistence/postgres/ingestion/lifecycle_store.go:40-106` (`FOR UPDATE OF q SKIP LOCKED`, `fencing_token+1`, `version+1`) و`outbox_store.go:33-59` | حماية قوية ضد السباقات بين نسخ العمال المتعددة (`split-brain` / `stale lease`) (Data Integrity) |
 | **Defense-in-depth Security & SSRF Protection** | `internal/netguard/public_http.go:25-64` (فحص IP عند `DialContext` وتعطيل Redirects)، `internal/security/principal.go:49-73` (SoD)، `internal/observability/redacting_handler.go` | تقليص سطح الهجوم ضد SSRF وDNS-rebinding وتضارب الصلاحيات وتسرب الأسرار في السجلات |
 | **Explicit lifecycle & reverse-order resource cleanup** | `internal/server/lifecycle.go:78-150`, `cmd/api/main.go:101-116`, `cmd/worker/main.go:105-160` | إغلاق آمن دون إسقاط الطلبات الجارية ودعم واضح لـ K8s `startupz`/`readyz`/`livez` |
 
@@ -243,7 +243,7 @@
 - **Affected components:** `internal/persistence/postgres/*`
 - **Quality attribute / boundary affected:** Modifiability & Build/Test Isolation
 - **Observed condition (facts, not interpretation):** تضم `internal/persistence/postgres` 25 ملف Go إنتاجياً وتستورد 14 حزمة داخلية (`Instability = 0.74`)، مع عدم وجود دورات اعتمادية.
-- **Evidence:** مخرجات `go list -json ./...` (قسم المقاييس)، [internal/persistence/postgres/lifecycle_store.go](../../internal/persistence/postgres/lifecycle_store.go#L1-L16)
+- **Evidence:** مخرجات `go list -json ./...` (قسم المقاييس)، [internal/persistence/postgres/ingestion/lifecycle_store.go](../../internal/persistence/postgres/ingestion/lifecycle_store.go#L1-L16)
 - **Counter-evidence considered:** اتجاه التبعية صحيح معمارياً (`Ports & Adapters`)، وتم تفكيك الملفات داخلياً في `P20-03`؛ لذا فالمشكلة محصورة في التغليف على مستوى الحزمة الواحدة وليس في خرق الطبقات.
 - **Exclusions / limitations / unresolved assumptions:** لا توجد قيود معروفة تمنع التقسيم التدريجي عند الحاجة.
 - **Failure or change scenario:** تعديل واجهة في `internal/rules` أو `internal/admin` يجبر جميع مستهلكي `persistence/postgres` (بما فيهم `cmd/api`) على إعادة ترجمة الحزمة الكاملة.

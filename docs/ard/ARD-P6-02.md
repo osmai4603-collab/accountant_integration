@@ -26,5 +26,5 @@
 ## الملفات
 
 - `internal/rules/*`
-- `internal/persistence/postgres/rules_store.go`
+- `internal/persistence/postgres/orchestration/rules_store.go`
 - `internal/persistence/postgres/rules_store_integration_test.go`

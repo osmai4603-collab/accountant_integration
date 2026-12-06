@@ -15,14 +15,14 @@
 
 - **حالة المهمة:** منفذة ومتحقق منها.
 
-1. **المشكلة التي تحلها:** يسند [internal/identity/resolver.go](../../../internal/identity/resolver.go) قيمة `ledgerID` الواردة في الحدث مباشرة إلى `TenantContext`، بينما لا يتحقق استعلام `ActiveBinding` في [internal/persistence/postgres/mapping_store.go](../../../internal/persistence/postgres/mapping_store.go) من أن الدفتر مصرح به لهذا الاتصال في `connected_systems`.
+1. **المشكلة التي تحلها:** يسند [internal/identity/resolver.go](../../../internal/identity/resolver.go) قيمة `ledgerID` الواردة في الحدث مباشرة إلى `TenantContext`، بينما لا يتحقق استعلام `ActiveBinding` في [internal/persistence/postgres/orchestration/mapping_store.go](../../../internal/persistence/postgres/orchestration/mapping_store.go) من أن الدفتر مصرح به لهذا الاتصال في `connected_systems`.
 2. **الهدف الذي تحققه:** فرض مبدأ أقل صلاحية (`NIST AC-6`) ومنع `BOLA` (`OWASP API1:2023`) بحيث يرفض النظام (`Fail-Closed`) أي حدث يطلب دفتراً غير مرتبط صراحةً بالاتصال الخارجي.
 3. **نطاق المهمة:**
-   - *داخل النطاق:* `migrations/*` (هجرة آمنة ذهاباً وإياباً)، `internal/identity/*`، `internal/persistence/postgres/mapping_store.go`، واختبارات الوحدة والتكامل.
+   - *داخل النطاق:* `migrations/*` (هجرة آمنة ذهاباً وإياباً)، `internal/identity/*`، `internal/persistence/postgres/orchestration/mapping_store.go`، واختبارات الوحدة والتكامل.
    - *خارج النطاق:* تعديل منطق `accountant_engine` أو واجهات `cmd/admin` (المؤجلة لـ `P12`).
 4. **خطوات التنفيذ:**
    1. إنشاء هجرة SQL (`000008_p9_connected_system_ledgers`) تضيف آلية تقييد الدفاتر المسموحة لجدول `connected_systems` (مثل عمود `allowed_ledger_ids TEXT[] NOT NULL DEFAULT '{}'` أو جدول ربط `connected_system_ledgers` مع `default_ledger_id`).
-   2. تحديث استعلام `ActiveBinding` في [mapping_store.go](../../../internal/persistence/postgres/mapping_store.go) لإرجاع الدفاتر المسموحة أو التحقق منها، وتحديث [resolver.go](../../../internal/identity/resolver.go) بحيث:
+   2. تحديث استعلام `ActiveBinding` في [mapping_store.go](../../../internal/persistence/postgres/orchestration/mapping_store.go) لإرجاع الدفاتر المسموحة أو التحقق منها، وتحديث [resolver.go](../../../internal/identity/resolver.go) بحيث:
       - إذا كان `ledgerID` فارغاً وكان للاتصال دفتر افتراضي وحيد، يُستخدم الدفتر الافتراضي المصرح به (أو يُرفض إذا لم يُحدد).
       - إذا مرّر الحدث `ledgerID` غير موجود ضمن الدفاتر المسموحة للاتصال، يُرجع `ErrUnauthorizedSourceBinding` فوراً.
    3. كتابة اختبارات وحدة في `internal/identity/resolver_test.go` واختبارات تكامل سلبية في `tests/integration/` تثبت رفض حدث يحمل `ledger_id` غير مصرح به للاتصال حتى لو كان تابعاً لنفس `tenant_id` و`company_id`.

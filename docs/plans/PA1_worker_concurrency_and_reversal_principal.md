@@ -11,7 +11,7 @@
 2. **الهدف الذي تحققه:** فصل حلقة `OutboxRelay` لتعمل في goroutine ومجدول مستقلين عن حلقة `inbox_events`، وإضافة معامل تزامن محدود قابل للتهيئة (`WORKER_CONCURRENCY`، افتراضياً `1` أو قيمة آمنة مرتبطة بمسبح DB) دون إخلال بأقفال `SKIP LOCKED` أو الإيقاف التدريجي الآمن (`Drain` + `ShutdownGrace`).
 3. **نطاق المهمة:**
    - *يشمل:* `internal/config/config.go`، `internal/config/config_test.go`، `cmd/worker/main.go`، `cmd/worker/outbox_runner.go`، `cmd/worker/bootstrap.go`، و`cmd/worker/main_test.go`.
-   - *لا يشمل:* تعديل `internal/persistence/postgres/lifecycle_store.go` أو `outbox_store.go` أو منطق `internal/orchestration`.
+   - *لا يشمل:* تعديل `internal/persistence/postgres/ingestion/lifecycle_store.go` أو `outbox_store.go` أو منطق `internal/orchestration`.
 4. **خطوات التنفيذ:**
    1. إضافة حقل `WorkerConcurrency` (`WORKER_CONCURRENCY`، الافتراضي `2` أو `1` مع تحقق أن القيمة موجبة ومحدودة) في `internal/config/config.go` مع اختباره في `config_test.go`.
    2. فصل حلقة `OutboxRelay` في `cmd/worker/main.go` إلى goroutine مستقل بمؤقت خاص و`outboxSlot` بسعة `1` (أو محدود) يتشارك نفس `wg` و`batchCtx` والإيقاف التدريجي عند `SIGTERM`.

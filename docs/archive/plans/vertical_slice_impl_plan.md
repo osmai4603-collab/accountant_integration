@@ -92,14 +92,14 @@
 | `P1-03` | `migrations/000002_*` (أو تحديث `000001_*` بموافقة صريحة) | `internal/contracts/envelope.go` | منسق التنفيذ |
 | `P2-01` | `internal/connectors/*`, `internal/ingestion/*`, `internal/persistence/postgres/inbox_store.go`, `cmd/api/*`, `go.mod` | `internal/contracts/*` | مالك `P2-01` لـ `go.mod` |
 | `P2-02` | `internal/normalization/*`, `internal/validation/*` | `internal/contracts/*` | منسق التنفيذ |
-| `P2-03` | `internal/identity/*`, `internal/routing/*`, `internal/mapping/*`, `internal/persistence/postgres/mapping_store.go` | `internal/engine/gateway/*`, `go.mod` | منسق التنفيذ |
-| `P2-04` | `internal/orchestration/*`, `internal/persistence/postgres/lifecycle_store.go`, `cmd/worker/*` | `internal/engine/gateway/gateway.go`, `internal/contracts/*` | منسق التنفيذ |
+| `P2-03` | `internal/identity/*`, `internal/routing/*`, `internal/mapping/*`, `internal/persistence/postgres/orchestration/mapping_store.go` | `internal/engine/gateway/*`, `go.mod` | منسق التنفيذ |
+| `P2-04` | `internal/orchestration/*`, `internal/persistence/postgres/ingestion/lifecycle_store.go`, `cmd/worker/*` | `internal/engine/gateway/gateway.go`, `internal/contracts/*` | منسق التنفيذ |
 | `P3-01..03` | `tests/e2e/*`, `tests/integration/*`, `tests/testsupport/*` (يملكها المنسق وتقرأها الاختبارات) | ملفات المجال والبوابة داخل `internal/*`؛ الاستثناءان الموثقان `CHG-004` و`CHG-005` فقط | منسق التنفيذ |
-| `P4-01` | `internal/reliability/*`, `internal/orchestration/*`, `internal/persistence/postgres/dlq_store.go`, `internal/persistence/postgres/lifecycle_store.go` | الهجرة و`internal/contracts/*` وfixtures المشتركة ينسقها المنسق | منسق التنفيذ |
-| `P4-02` | `internal/reliability/replay.go`, `internal/reliability/outbox.go`, `internal/persistence/postgres/replay_store.go`, `internal/persistence/postgres/outbox_store.go`, `cmd/worker/*` | lifecycle transition ومخطط outbox المشتركان ينسقهما المنسق | منسق التنفيذ |
+| `P4-01` | `internal/reliability/*`, `internal/orchestration/*`, `internal/persistence/postgres/dlq_store.go`, `internal/persistence/postgres/ingestion/lifecycle_store.go` | الهجرة و`internal/contracts/*` وfixtures المشتركة ينسقها المنسق | منسق التنفيذ |
+| `P4-02` | `internal/reliability/replay.go`, `internal/reliability/outbox.go`, `internal/persistence/postgres/replay_store.go`, `internal/persistence/postgres/ingestion/outbox_store.go`, `cmd/worker/*` | lifecycle transition ومخطط outbox المشتركان ينسقهما المنسق | منسق التنفيذ |
 | `P4-03` | `internal/reconciliation/*`, `internal/persistence/postgres/reconciliation_store.go` | migration/schema وfixtures المشتركة ينسقها المنسق | منسق التنفيذ |
-| `P4-04` | `internal/security/*`, `internal/admin/*`, `internal/persistence/postgres/admin_store.go`, `internal/persistence/postgres/audit_store.go`, `cmd/admin/*`, `internal/observability/*` | عقود P4 والهجرة المشتركة ينسقها المنسق | منسق التنفيذ |
-| `CHG-006..007` | `internal/engine/gateway/gateway.go` واختباراته وحقول نتيجة الإرسال في `internal/persistence/postgres/lifecycle_store.go` | يبقى تعديل `accountant_engine` خارج النطاق؛ التنسيق مع P3/P4 لازم | منسق التنفيذ |
+| `P4-04` | `internal/security/*`, `internal/admin/*`, `internal/persistence/postgres/admin/admin_store.go`, `internal/persistence/postgres/audit_store.go`, `cmd/admin/*`, `internal/observability/*` | عقود P4 والهجرة المشتركة ينسقها المنسق | منسق التنفيذ |
+| `CHG-006..007` | `internal/engine/gateway/gateway.go` واختباراته وحقول نتيجة الإرسال في `internal/persistence/postgres/ingestion/lifecycle_store.go` | يبقى تعديل `accountant_engine` خارج النطاق؛ التنسيق مع P3/P4 لازم | منسق التنفيذ |
 | `CHG-003` (`L1`–`L4`) | `internal/server/*`, `internal/config/config.go`, `cmd/api/*`, `cmd/admin/*`, `cmd/worker/*` (حدود دورة الحياة فقط) | `internal/contracts/*`, `internal/engine/gateway/*`, `go.mod` | منسق التنفيذ |
 | `CHG-004` (`P2-04` / `P3-03`) | `internal/orchestration/processor.go`, `internal/orchestration/processor_test.go` | بقية `internal/*` والمخطط | منسق التنفيذ |
 | `CHG-005` (`P3-02`) | `internal/engine/gateway/gateway.go`, `internal/engine/gateway/gateway_test.go` | بقية `internal/*` والمخطط | منسق التنفيذ |

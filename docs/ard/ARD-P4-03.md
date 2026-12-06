@@ -26,7 +26,7 @@
 
 - `internal/reconciliation/reconciliation.go` واختباراته.
 - `internal/persistence/postgres/reconciliation_store.go`.
-- `internal/engine/gateway/gateway.go` و`internal/persistence/postgres/lifecycle_store.go` لتسجيل المبلغ المؤكد.
+- `internal/engine/gateway/gateway.go` و`internal/persistence/postgres/ingestion/lifecycle_store.go` لتسجيل المبلغ المؤكد.
 - `migrations/000003_p4_reliability_governance.up.sql`.
 
 نجح `go test ./... -count=1` مع PostgreSQL ونجح `go build ./...`.

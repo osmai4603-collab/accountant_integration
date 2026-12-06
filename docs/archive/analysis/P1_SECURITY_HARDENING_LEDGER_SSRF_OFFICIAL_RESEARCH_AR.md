@@ -7,7 +7,7 @@
 - **الأولوية المستهدفة:** الأولوية رقم (1) في [POST_P8_EVALUATION_REVIEW_AR.md](./POST_P8_EVALUATION_REVIEW_AR.md)
 - **الملفات المعنية في المشروع:**
   - [internal/identity/resolver.go](../../../internal/identity/resolver.go)
-  - [internal/persistence/postgres/mapping_store.go](../../../internal/persistence/postgres/mapping_store.go)
+  - [internal/persistence/postgres/orchestration/mapping_store.go](../../../internal/persistence/postgres/orchestration/mapping_store.go)
   - [internal/reliability/outbox.go](../../../internal/reliability/outbox.go)
 - **امتداد مرجعي في المشروع:** يبني هذا البحث على الأساس الموثق في [RECONCILIATION_SECURITY_AND_CONTROL_OFFICIAL_RESEARCH_AR.md](../../analysis/RECONCILIATION_SECURITY_AND_CONTROL_OFFICIAL_RESEARCH_AR.md) ويعالج الثغرتين المفتوحتين تحديداً بعد `P8`.
 
@@ -37,7 +37,7 @@
 ### 2.2 الفجوة الفعلية في الشيفرة الحالية
 
 - في [internal/identity/resolver.go](../../../internal/identity/resolver.go)، يستدعي `Resolver.Resolve` دالة `ActiveBinding(ctx, sourceSystem, tenantID, companyID)` ثم يُسند القيمة الواردة من الحدث مباشرة: `resolved.LedgerID = ledgerID`.
-- في [internal/persistence/postgres/mapping_store.go](../../../internal/persistence/postgres/mapping_store.go)، يقرأ استعلام `ActiveBinding` من جدول `connected_systems` الأعمدة `(tenant_id, company_id, source_system)` فقط، ولا يتحقق من قائمة أو حقل الدفاتر المسموحة لهذا الاتصال.
+- في [internal/persistence/postgres/orchestration/mapping_store.go](../../../internal/persistence/postgres/orchestration/mapping_store.go)، يقرأ استعلام `ActiveBinding` من جدول `connected_systems` الأعمدة `(tenant_id, company_id, source_system)` فقط، ولا يتحقق من قائمة أو حقل الدفاتر المسموحة لهذا الاتصال.
 
 ### 2.3 الضوابط المطلوبة للإغلاق
 

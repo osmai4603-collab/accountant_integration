@@ -66,7 +66,7 @@
     - `internal/identity`: حل `TenantContext` والتحقق من أهلية `source_system` على `company_id` (رفض `UNAUTHORIZED_SOURCE_BINDING` عند التضارب).
     - `internal/routing`: اختيار `ProcessingRoute` (`JournalDraft` path لـ `commerce.sale.completed`).
     - `internal/mapping`: تطبيق قواعد `mapping_configs` وفق `effective_from <= EffectiveAt < effective_to` وتثبيت `(mapping_id, version)` وبناء `gateway.EngineCommand` (`DraftLine` متزنة مع الأبعاد والعملة).
-    - `internal/persistence/postgres/mapping_store.go`: استعلام `connected_systems` و`mapping_configs`.
+    - `internal/persistence/postgres/orchestration/mapping_store.go`: استعلام `connected_systems` و`mapping_configs`.
   - *خارج النطاق:* تعديل `internal/engine/gateway/gateway.go` أو إنشاء سياسات محاسبية بديلة.
 - **خطوات التنفيذ:**
   1. تعريف منافذ `IdentityResolver`, `RouteSelector`, `MappingStore` داخل حزم المجال.
@@ -87,7 +87,7 @@
 - **نطاق المهمة:**
   - *داخل النطاق:*
     - `internal/orchestration`: منافذ `LifecycleStore` و`Processor` (استدعاء `Normalizer -> Validator -> Mapper -> EngineGateway`).
-    - `internal/persistence/postgres/lifecycle_store.go`: تنفيذ `ClaimNext` (`FOR UPDATE SKIP LOCKED` + قيد `Sequential Convoy` على `ordering_key` + منح `fencing_token` و`lease_until`) و`Transition` (`WHERE event_id = $1 AND status = $2 AND version = $3 AND fencing_token = $4`).
+    - `internal/persistence/postgres/ingestion/lifecycle_store.go`: تنفيذ `ClaimNext` (`FOR UPDATE SKIP LOCKED` + قيد `Sequential Convoy` على `ordering_key` + منح `fencing_token` و`lease_until`) و`Transition` (`WHERE event_id = $1 AND status = $2 AND version = $3 AND fencing_token = $4`).
     - `cmd/worker/main.go`: تهيئة قاعدتي التكامل والمحرك، وبناء `sdk.Engine` و`SDKGateway` وتشغيل عامل التنسيق.
   - *خارج النطاق:* جدولة `Full Jitter Retry` و`DLQ` و`Outbox` (تُؤجّل إلى `P4`).
 - **خطوات التنفيذ:**

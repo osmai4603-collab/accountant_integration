@@ -28,7 +28,7 @@
 
 - `internal/reliability/retry.go`, `internal/reliability/dlq.go`
 - `internal/orchestration/processor.go`
-- `internal/persistence/postgres/lifecycle_store.go`, `internal/persistence/postgres/dlq_store.go`
+- `internal/persistence/postgres/ingestion/lifecycle_store.go`, `internal/persistence/postgres/dlq_store.go`
 - `migrations/000003_p4_reliability_governance.up.sql` ونسخة التراجع.
 
 نجح `go test ./... -count=1` مع DSNs PostgreSQL ونجح `go build ./...`.

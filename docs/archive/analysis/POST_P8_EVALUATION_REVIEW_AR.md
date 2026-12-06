@@ -112,7 +112,7 @@
    - بينما غطّت `P7` إدارة `ufis_financial_rules` و`ufis_accounting_mappings`، لا توجد في [internal/admin/](../../../internal/admin/) أو [cmd/admin/main.go](../../../cmd/admin/main.go) واجهات لتسجيل الأنظمة المتصلة (`connected_systems`) أو تدوير مفاتيحها أو تحديد الدفاتر المسموحة لها.
 
 5. **ثغرة تفويض الدفتر المحاسبي `LedgerID` (البند 4.5):**
-   - في [internal/identity/resolver.go](../../../internal/identity/resolver.go)، لا يزال `Resolver.Resolve` يأخذ `ledgerID` من الحدث مباشرة (`resolved.LedgerID = ledgerID`) دون أن يتحقق استعلام `ActiveBinding` في [internal/persistence/postgres/mapping_store.go](../../../internal/persistence/postgres/mapping_store.go) من أن الدفتر مصرح به لهذا الاتصال في `connected_systems`.
+   - في [internal/identity/resolver.go](../../../internal/identity/resolver.go)، لا يزال `Resolver.Resolve` يأخذ `ledgerID` من الحدث مباشرة (`resolved.LedgerID = ledgerID`) دون أن يتحقق استعلام `ActiveBinding` في [internal/persistence/postgres/orchestration/mapping_store.go](../../../internal/persistence/postgres/orchestration/mapping_store.go) من أن الدفتر مصرح به لهذا الاتصال في `connected_systems`.
 
 6. **خطر `SSRF` في `SigningPublisher` (البند 4.6):**
    - في [internal/reliability/outbox.go](../../../internal/reliability/outbox.go)، لا يزال `SigningPublisher.Publish` يقبل `http` و`https` دون حظر عناوين IP الخاصة أو المحلية أو Metadata، ودون فحص DNS أو Allowlist للنطاقات المعتمدة.

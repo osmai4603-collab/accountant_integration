@@ -13,7 +13,7 @@
 
 - **المشكلة التي تحلها:** تعتمد نقطة `GET /admin/v1/events` في [handler.go](../../../internal/admin/handler.go) على `limit` و`status` فقط، مما يمنع تصفح الأحداث التاريخية بكفاءة عند نمو جدول `inbox_events`.
 - **الهدف الذي تحققه:** دعم الترقيم القائم على المؤشر (`cursor` / `next_cursor`) والتصفية الزمنية (`from`، `to`) مع الحفاظ على التوافق الخلفي للاستدعاءات الحالية.
-- **نطاق المهمة:** يشمل `internal/admin/handler.go`، واجهة `EventStore`، وتنفيذها في `internal/persistence/postgres/admin_store.go`، مع تحديث اختبارات الإدارة ومواصفة OpenAPI.
+- **نطاق المهمة:** يشمل `internal/admin/handler.go`، واجهة `EventStore`، وتنفيذها في `internal/persistence/postgres/admin/admin_store.go`، مع تحديث اختبارات الإدارة ومواصفة OpenAPI.
 - **خطوات التنفيذ:**
   1. توسيع استعلام `ListEvents` (أو إضافة معلمات اختيارية) لدعم `cursor` (مشفّر بـ `received_at, event_id`) ونطاق زمني `from`/`to` مع حد أقصى آمن للـ `limit`.
   2. إرجاع `next_cursor` في استجابة JSON عند وجود صفحات تالية، دون كسر الحقول الحالية (`events`).
@@ -23,7 +23,7 @@
   - [x] دعم `cursor` و`from`/`to` في `GET /admin/v1/events` مع الحفاظ على التوافق مع الاستدعاءات دون `cursor`.
   - [x] عدم تسرب أي بيانات لشركة خارج نطاق `company_id` المصرح به.
   - [x] نجاح اختبارات `internal/admin` و`internal/persistence/postgres`.
-- **ملاحظة التنفيذ:** أُضيفت `EventQuery`/`EventPage` إلى [handler.go](../../../internal/admin/handler.go) مع مؤشر شفاف (`base64url` لـ `received_at,event_id`) ونطاق زمني `from` شامل و`to` حصري وحد `limit` آمن، وأُعيد `next_cursor` اختيارياً دون كسر حقل `events`. نُفّذت مفاتيح الاستعلام (keyset) في [admin_store.go](../../../internal/persistence/postgres/admin_store.go) بجلب `limit+1` صفاً لمعرفة وجود صفحة تالية. حُدّثت [openapi-admin.yaml](../../api/openapi-admin.yaml) بالمعاملات والاستجابة الجديدة. الأدلة في [ARD-P17-01.md](../../ard/ARD-P17-01.md).
+- **ملاحظة التنفيذ:** أُضيفت `EventQuery`/`EventPage` إلى [handler.go](../../../internal/admin/handler.go) مع مؤشر شفاف (`base64url` لـ `received_at,event_id`) ونطاق زمني `from` شامل و`to` حصري وحد `limit` آمن، وأُعيد `next_cursor` اختيارياً دون كسر حقل `events`. نُفّذت مفاتيح الاستعلام (keyset) في [admin_store.go](../../../internal/persistence/postgres/admin/admin_store.go) بجلب `limit+1` صفاً لمعرفة وجود صفحة تالية. حُدّثت [openapi-admin.yaml](../../api/openapi-admin.yaml) بالمعاملات والاستجابة الجديدة. الأدلة في [ARD-P17-01.md](../../ard/ARD-P17-01.md).
 - **ملاحظة التوازي:** يمكن تنفيذها بالتوازي مع `P17-02`؛ لا تداخل مباشر في الملفات.
 
 ---

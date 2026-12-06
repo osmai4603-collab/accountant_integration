@@ -25,5 +25,5 @@
 
 - `internal/mapping/derived.go`
 - `internal/mapping/derived_test.go`
-- `internal/persistence/postgres/mapping_store.go`
+- `internal/persistence/postgres/orchestration/mapping_store.go`
 - `internal/persistence/postgres/p2_postgres_integration_test.go`
