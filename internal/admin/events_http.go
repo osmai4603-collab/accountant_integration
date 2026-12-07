@@ -82,3 +82,29 @@ func (h *Handler) replay(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusAccepted, map[string]string{"event_id": eventID, "status": "replay_accepted"})
 }
+
+func (h *Handler) bypassConvoy(w http.ResponseWriter, r *http.Request) {
+	p, ok := principal(w, r)
+	if !ok {
+		return
+	}
+	companyID, err := uuid.Parse(strings.TrimSpace(r.URL.Query().Get("company_id")))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "COMPANY_SCOPE_REQUIRED")
+		return
+	}
+	var body struct {
+		Reason string `json:"reason"`
+	}
+	if !decode(w, r, &body) {
+		return
+	}
+	eventID := strings.TrimSpace(r.PathValue("id"))
+	if err := h.service.BypassConvoyBlock(r.Context(), p, correlationID(r), BypassConvoyRequest{
+		CompanyID: companyID, EventID: eventID, Reason: body.Reason,
+	}); err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusAccepted, map[string]string{"event_id": eventID, "status": "convoy_bypass_accepted"})
+}

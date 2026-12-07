@@ -133,7 +133,7 @@ func run() error {
 	cursorMAC := hmac.New(sha256.New, []byte(cfg.AdminTokenHMACSecret))
 	cursorMAC.Write([]byte("admin.event_cursor.subkey.v1"))
 	adminHandler, err := admin.NewHandler(admin.Dependencies{
-		Events: eventStore, Replay: replayService, Reconciliation: reconciliationEngine,
+		Events: eventStore, Replay: replayService, Convoy: eventStore, Reconciliation: reconciliationEngine,
 		Discrepancies: reconciliationStore, UFIS: ufisAdminStore, Connectors: connectorStore,
 		ConnectorChecker: connectorChecker, Audit: auditStore, Verifier: verifier,
 		CursorHMACSecret: cursorMAC.Sum(nil),

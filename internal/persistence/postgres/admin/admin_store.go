@@ -95,3 +95,46 @@ func (s *AdminStore) GetEvent(ctx context.Context, tenantID string, companyID uu
 	}
 	return event, nil
 }
+
+func (s *AdminStore) BypassConvoyBlock(ctx context.Context, tenantID string, companyID uuid.UUID, eventID string, reason string) error {
+	if s == nil || s.pool == nil || tenantID == "" || companyID == uuid.Nil || strings.TrimSpace(eventID) == "" {
+		return errors.New("postgres admin: scoped convoy bypass requires tenant, company, and event")
+	}
+	reason = strings.TrimSpace(reason)
+	if reason == "" {
+		return errors.New("postgres admin: convoy bypass reason is required")
+	}
+	tag, err := s.pool.Exec(ctx, `
+		UPDATE inbox_events
+		SET convoy_bypassed_at = NOW(),
+		    convoy_bypass_reason = $4,
+		    version = version + 1,
+		    updated_at = NOW()
+		WHERE event_id = $1 AND tenant_id = $2 AND company_id = $3
+		  AND status IN ('TERMINAL_FAILED', 'ENGINE_REJECTED')
+		  AND convoy_bypassed_at IS NULL`,
+		eventID, tenantID, companyID, reason)
+	if err != nil {
+		return fmt.Errorf("postgres admin: bypass convoy block: %w", err)
+	}
+	if tag.RowsAffected() == 1 {
+		return nil
+	}
+	// Idempotent/no-op if already bypassed; otherwise report not found/conflict context.
+	var status string
+	var bypassedAt *string
+	err = s.pool.QueryRow(ctx, `
+		SELECT status, convoy_bypassed_at::text
+		FROM inbox_events WHERE event_id=$1 AND tenant_id=$2 AND company_id=$3`,
+		eventID, tenantID, companyID).Scan(&status, &bypassedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrAdminEventNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("postgres admin: load convoy bypass target: %w", err)
+	}
+	if bypassedAt != nil && *bypassedAt != "" {
+		return nil // idempotent
+	}
+	return fmt.Errorf("postgres admin: convoy bypass not allowed for status %s", status)
+}

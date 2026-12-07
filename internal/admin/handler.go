@@ -21,6 +21,7 @@ type DiscrepancyResolver interface {
 type Dependencies struct {
 	Events               EventStore
 	Replay               ReplayRunner
+	Convoy               ConvoyUnblocker
 	Reconciliation       ReconciliationRunner
 	Discrepancies        DiscrepancyResolver
 	UFIS                 UFISAdminStore
@@ -50,6 +51,7 @@ func NewHandler(deps Dependencies) (*Handler, error) {
 func (h *Handler) Register(mux *http.ServeMux) {
 	mux.Handle("GET /admin/v1/events", h.deps.Verifier.Middleware(http.HandlerFunc(h.listEvents)))
 	mux.Handle("POST /admin/v1/events/{id}/replay", h.deps.Verifier.Middleware(http.HandlerFunc(h.replay)))
+	mux.Handle("POST /admin/v1/events/{id}/bypass-convoy", h.deps.Verifier.Middleware(http.HandlerFunc(h.bypassConvoy)))
 	mux.Handle("POST /admin/v1/reconciliation/runs", h.deps.Verifier.Middleware(http.HandlerFunc(h.createReconciliation)))
 	mux.Handle("POST /admin/v1/reconciliation/items/{id}/resolve", h.deps.Verifier.Middleware(http.HandlerFunc(h.resolveDiscrepancy)))
 	if h.deps.UFIS != nil {

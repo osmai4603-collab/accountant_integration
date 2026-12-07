@@ -169,3 +169,17 @@ groups:
           description: >-
             accountant_integration_events_received_per_second is {{ $value }} events/s
             (5m average). Monitor API 429 rate-limiting and worker queue depth.
+
+      - alert: AccountantIntegrationConvoyStalled
+        expr: accountant_integration_blocked_convoy_events > 0
+        for: 5m
+        labels:
+          severity: warning
+          component: worker
+        annotations:
+          summary: "Sequential convoy stalled: events blocked behind a failed head"
+          description: >-
+            accountant_integration_blocked_convoy_events is {{ $value }} (> 0) for 5m.
+            One or more ordering_key heads are in TERMINAL_FAILED/ENGINE_REJECTED/RECONCILIATION_REQUIRED
+            and are blocking later events. Inspect the head event, then replay or use the controlled
+            bypass-convoy admin action with an audit reason.

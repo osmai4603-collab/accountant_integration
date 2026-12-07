@@ -79,8 +79,33 @@ func (s *OperationalMetricsStore) Snapshot(ctx context.Context) (observability.O
 			 FROM inbox_events WHERE received_at >= NOW() - INTERVAL '5 minutes'),
 			COALESCE((SELECT avg(EXTRACT(EPOCH FROM (finished_at - started_at)))
 			 FROM event_processing_attempts
-			 WHERE finished_at >= NOW() - INTERVAL '5 minutes' AND finished_at >= started_at), 0)`).Scan(
-		&snapshot.DeadLetterDepth, &snapshot.EventsReceivedPerSecond, &snapshot.ProcessingDurationSecond)
+			 WHERE finished_at >= NOW() - INTERVAL '5 minutes' AND finished_at >= started_at), 0),
+			(SELECT count(*) FROM (
+				SELECT 1
+				FROM inbox_events head
+				WHERE head.ordering_key IS NOT NULL
+				  AND head.convoy_bypassed_at IS NULL
+				  AND head.status IN ('TERMINAL_FAILED', 'ENGINE_REJECTED', 'RECONCILIATION_REQUIRED')
+				  AND EXISTS (
+					SELECT 1 FROM inbox_events q
+					WHERE q.ordering_key = head.ordering_key
+					  AND (q.received_at, q.event_id) > (head.received_at, head.event_id)
+					  AND q.status IN ('ACCEPTED', 'QUEUED', 'RETRY_WAIT')
+				  )
+				GROUP BY head.ordering_key
+			) stalled),
+			(SELECT count(*) FROM inbox_events q
+			 WHERE q.status IN ('ACCEPTED', 'QUEUED', 'RETRY_WAIT')
+			   AND q.ordering_key IS NOT NULL
+			   AND EXISTS (
+				SELECT 1 FROM inbox_events prior
+				WHERE prior.ordering_key = q.ordering_key
+				  AND (prior.received_at, prior.event_id) < (q.received_at, q.event_id)
+				  AND prior.convoy_bypassed_at IS NULL
+				  AND prior.status IN ('TERMINAL_FAILED', 'ENGINE_REJECTED', 'RECONCILIATION_REQUIRED')
+			   ))`).Scan(
+		&snapshot.DeadLetterDepth, &snapshot.EventsReceivedPerSecond, &snapshot.ProcessingDurationSecond,
+		&snapshot.StalledConvoyKeys, &snapshot.BlockedConvoyEvents)
 	if err != nil {
 		return observability.OperationalSnapshot{}, fmt.Errorf("postgres metrics: query operational totals: %w", err)
 	}

@@ -44,6 +44,13 @@ type ReplayRunner interface {
 	Replay(context.Context, string, uuid.UUID, string) error
 }
 
+// ConvoyUnblocker performs a controlled, audited bypass of a convoy head event
+// so later events in the same ordering_key can proceed. It must only affect
+// events in TERMINAL_FAILED or ENGINE_REJECTED status and must be idempotent.
+type ConvoyUnblocker interface {
+	BypassConvoyBlock(ctx context.Context, tenantID string, companyID uuid.UUID, eventID string, reason string) error
+}
+
 type eventListResponse struct {
 	Events     []EventSummary `json:"events"`
 	NextCursor string         `json:"next_cursor,omitempty"`

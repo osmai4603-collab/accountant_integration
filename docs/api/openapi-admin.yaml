@@ -9,6 +9,7 @@ info:
     This specification covers all actually registered routes:
     - Health probes (`/livez`, `/readyz`, `/startupz` and compatible aliases under `/admin/v1/health/*`).
     - Event querying and replay (`/admin/v1/events*`).
+    - Controlled convoy unblock for stalled ordering keys (`/admin/v1/events/{id}/bypass-convoy`).
     - Reconciliation runs and discrepancy resolution (`/admin/v1/reconciliation/*`).
     - UFIS rules and accounting mappings version lifecycle (`/admin/v1/ufis/*`).
     - Connected systems management (`/admin/v1/connectors/*`).
@@ -32,7 +33,7 @@ tags:
   - name: Health
     description: Health and operational probes (Liveness / Readiness / Startup).
   - name: Events
-    description: Event querying and replay operations.
+    description: Event querying, replay, and controlled convoy-unblock operations.
   - name: Reconciliation
     description: Reconciliation runs and discrepancy resolution.
   - name: UFIS
@@ -268,6 +269,92 @@ paths:
                 auditUnavailable:
                   value:
                     error: AUDIT_UNAVAILABLE
+  /admin/v1/events/{id}/bypass-convoy:
+    post:
+      tags:
+        - Events
+      operationId: bypassConvoyBlock
+      summary: Controlled bypass of a stalled convoy head event
+      description: |
+        Requires the `REPLAY_OPERATOR` role and a non-empty `reason`. Records an audit
+        entry before executing the bypass. The target event must be in
+        `TERMINAL_FAILED` or `ENGINE_REJECTED` status and within the caller's tenant/company
+        scope. On success the event is marked as convoy-bypassed (convoy_bypassed_at set)
+        so later events in the same ordering_key may be claimed, while preserving the
+        event's terminal status and full history. The operation is idempotent for an
+        already-bypassed target.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/EventIDPath'
+        - $ref: '#/components/parameters/CompanyIDQuery'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReplayRequest'
+            example:
+              reason: head event cannot be repaired now; unblock convoy after manual reconciliation
+      responses:
+        '202':
+          description: Convoy bypass accepted (or already applied idempotently).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConvoyBypassAccepted'
+              example:
+                event_id: event-1
+                status: convoy_bypass_accepted
+        '400':
+          description: |
+            Invalid body (`INVALID_JSON`), missing reason (`REASON_REQUIRED`), or
+            missing/invalid company scope (`COMPANY_SCOPE_REQUIRED`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                reasonRequired:
+                  value:
+                    error: REASON_REQUIRED
+                companyScopeRequired:
+                  value:
+                    error: COMPANY_SCOPE_REQUIRED
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Event not found within tenant and company scope (`EVENT_NOT_FOUND`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                eventNotFound:
+                  value:
+                    error: EVENT_NOT_FOUND
+        '409':
+          description: Event status does not allow convoy bypass (`CONVOY_BYPASS_NOT_ALLOWED`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                notAllowed:
+                  value:
+                    error: CONVOY_BYPASS_NOT_ALLOWED
+        '503':
+          description: Convoy bypass failed (`CONVOY_BYPASS_FAILED`/`CONVOY_BYPASS_UNAVAILABLE`) or audit unavailable (`AUDIT_UNAVAILABLE`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                failed:
+                  value:
+                    error: CONVOY_BYPASS_FAILED
   /admin/v1/reconciliation/runs:
     post:
       tags:
@@ -1953,6 +2040,19 @@ components:
           type: string
           enum:
             - replay_accepted
+    ConvoyBypassAccepted:
+      type: object
+      required:
+        - event_id
+        - status
+      additionalProperties: false
+      properties:
+        event_id:
+          type: string
+        status:
+          type: string
+          enum:
+            - convoy_bypass_accepted
     DecimalAmount:
       description: |
         Decimal amount. The parser accepts either a string or a number, while responses

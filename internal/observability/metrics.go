@@ -20,6 +20,8 @@ type OperationalSnapshot struct {
 	InboxDepth               map[string]int64
 	OutboxDepth              map[string]int64
 	DeadLetterDepth          int64
+	StalledConvoyKeys        int64
+	BlockedConvoyEvents      int64
 	EventsReceivedPerSecond  float64
 	ProcessingDurationSecond float64
 	ReconciliationRuns       map[string]int64
@@ -110,6 +112,8 @@ func cloneOperationalSnapshot(snapshot OperationalSnapshot) OperationalSnapshot 
 		InboxDepth:               cloneMetricValues(snapshot.InboxDepth),
 		OutboxDepth:              cloneMetricValues(snapshot.OutboxDepth),
 		DeadLetterDepth:          snapshot.DeadLetterDepth,
+		StalledConvoyKeys:        snapshot.StalledConvoyKeys,
+		BlockedConvoyEvents:      snapshot.BlockedConvoyEvents,
 		EventsReceivedPerSecond:  snapshot.EventsReceivedPerSecond,
 		ProcessingDurationSecond: snapshot.ProcessingDurationSecond,
 		ReconciliationRuns:       cloneMetricValues(snapshot.ReconciliationRuns),
@@ -170,6 +174,8 @@ func metricsHandler(source MetricsSource, replica func() ReplicaSnapshot) http.H
 		writeLabeledGauge(w, "accountant_integration_inbox_depth", "Inbox rows by lifecycle status.", snapshot.InboxDepth)
 		writeLabeledGauge(w, "accountant_integration_outbox_depth", "Outbox rows by delivery status.", snapshot.OutboxDepth)
 		writeGauge(w, "accountant_integration_dead_letter_depth", "Total dead-letter rows.", float64(snapshot.DeadLetterDepth))
+		writeGauge(w, "accountant_integration_stalled_convoy_keys", "Ordering keys whose head event is stuck in TERMINAL_FAILED/ENGINE_REJECTED/RECONCILIATION_REQUIRED with waiting followers.", float64(snapshot.StalledConvoyKeys))
+		writeGauge(w, "accountant_integration_blocked_convoy_events", "Inbox events blocked behind a stalled convoy head.", float64(snapshot.BlockedConvoyEvents))
 		writeLabeledGauge(w, "accountant_integration_reconciliation_runs", "Reconciliation runs by result status.", snapshot.ReconciliationRuns)
 		writeLabeledGauge(w, "accountant_integration_reconciliation_items", "Reconciliation items by resolution status.", snapshot.ReconciliationItems)
 		if replica != nil {

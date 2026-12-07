@@ -21,6 +21,8 @@ var (
 	ErrInboundNotConfigured = errors.New("ingestion: inbound port is not configured")
 )
 
+const maxOrderingKeyLength = 256
+
 // InboundMessage is the stable input contract of the ingestion boundary. It is
 // built by application adapters after source authentication/verification; it
 // intentionally carries no connector-specific signature or timestamp fields.
@@ -96,6 +98,7 @@ func (s *Service) Accept(ctx context.Context, message InboundMessage, idempotenc
 		return AcceptResult{}, fmt.Errorf("%w: %v", ErrInvalidInbound, err)
 	}
 	wire.IdempotencyKey = strings.TrimSpace(wire.IdempotencyKey)
+	wire.OrderingKey = strings.TrimSpace(wire.OrderingKey)
 	idempotencyHeader = strings.TrimSpace(idempotencyHeader)
 	if wire.IdempotencyKey != "" && idempotencyHeader != "" && wire.IdempotencyKey != idempotencyHeader {
 		return AcceptResult{}, fmt.Errorf("%w: header and body idempotency keys differ", ErrInvalidInbound)
@@ -108,6 +111,9 @@ func (s *Service) Accept(ctx context.Context, message InboundMessage, idempotenc
 		wire.SourceEventID == "" || wire.IdempotencyKey == "" || wire.OccurredAt.IsZero() ||
 		wire.EffectiveAt.IsZero() || !isJSONObject(wire.Payload) {
 		return AcceptResult{}, ErrInvalidInbound
+	}
+	if len(wire.OrderingKey) > maxOrderingKeyLength {
+		return AcceptResult{}, fmt.Errorf("%w: ordering_key exceeds %d characters", ErrInvalidInbound, maxOrderingKeyLength)
 	}
 
 	receivedAt := message.ReceivedAt
@@ -139,7 +145,7 @@ func (s *Service) Accept(ctx context.Context, message InboundMessage, idempotenc
 		Envelope:      envelope,
 		RawPayload:    append([]byte(nil), message.Body...),
 		PayloadDigest: hex.EncodeToString(digest[:]),
-		OrderingKey:   strings.TrimSpace(wire.OrderingKey),
+		OrderingKey:   wire.OrderingKey,
 	})
 	if err != nil {
 		return AcceptResult{}, err
