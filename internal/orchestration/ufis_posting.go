@@ -25,32 +25,24 @@ func (p *UFISProcessor) processMember(ctx context.Context, item *WorkItem, set *
 		member.Status = "SUBMITTED"
 	}
 	if !wasPending && (member.Status == "SUBMITTED" || member.Status == "RECONCILIATION_REQUIRED") {
-		lookupCtx, cancel := context.WithTimeout(ctx, p.engineWait)
-		result, lookupErr := p.engine.GetStatus(lookupCtx, command.result.Command.CompanyID, command.result.Command.SourceSystem, command.result.Command.IdempotencyKey)
-		cancel()
+		result, lookupErr := lookupStatusWithTimeout(ctx, p.engine, p.engineWait, command.result.Command.CompanyID, command.result.Command.SourceSystem, command.result.Command.IdempotencyKey)
 		if lookupErr == nil && result.Status != port.StatusInProgress {
 			return p.applyCommandResult(ctx, item, set, member, command, "STATUS_LOOKUP", result, nil)
 		}
 		if lookupErr != nil && !errors.Is(lookupErr, port.ErrStatusNotFound) {
 			return p.persistUnknown(ctx, item, set, member, command, "STATUS_LOOKUP", result, lookupErr)
 		}
-		if lookupErr == nil && result.Status == port.StatusInProgress {
-			return p.persistUnknown(ctx, item, set, member, command, "STATUS_LOOKUP", result, errors.New("engine command is still in progress"))
-		}
 		// A durable not-found response is safe to retry with the identical engine key.
 	}
 	if member.Status == "SUBMITTED" || member.Status == "RECONCILIATION_REQUIRED" {
-		if !p.circuit.Allow() {
+		result, submitErr, submitted := submitWithCircuit(ctx, p.circuit, p.engine, p.engineWait, command.result.Command)
+		if !submitted {
 			return p.scheduleCircuitRetry(ctx, item, set, member, command)
 		}
-		submitCtx, cancel := context.WithTimeout(ctx, p.engineWait)
-		result, submitErr := p.engine.Submit(submitCtx, command.result.Command)
-		cancel()
 		if result.Status == port.StatusPosted {
 			return p.applyCommandResult(ctx, item, set, member, command, "SUBMIT", result, submitErr)
 		}
 		if submitErr != nil || result.Status == port.StatusInProgress || result.Status == "" {
-			p.circuit.ReleaseProbe()
 			cause := submitErr
 			if cause == nil {
 				cause = errors.New("engine submission outcome is unknown")
@@ -151,9 +143,6 @@ func (p *UFISProcessor) applyCommandResult(ctx context.Context, item *WorkItem, 
 		}
 		member.Status = "FAILED"
 		return nil
-	}
-	if operation == "SUBMIT" {
-		p.circuit.ReleaseProbe()
 	}
 	if submitErr != nil {
 		return p.persistUnknown(ctx, item, set, member, command, operation, result, submitErr)

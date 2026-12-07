@@ -4,8 +4,8 @@
 - **Document:** [CURRENT_PROJECT_STATUS.md](CURRENT_PROJECT_STATUS.md)
 - **Methodology Reference:** [project-status-guide-ar.md](docs/references/project-status-guide-ar.md)
 - **Document Type:** Authoritative Project Status & Production Readiness Reference
-- **Status:** `P1`–`P21` IMPLEMENTED, VERIFIED & CERTIFIED FOR PRODUCTION (PRODUCTION READY — GO RELEASE CERTIFIED)
-- **Last Updated:** 2026-12-07
+- **Status:** `P1`–`P21` IMPLEMENTED, VERIFIED & CERTIFIED FOR PRODUCTION (PRODUCTION READY — GO RELEASE CERTIFIED); Architecture Remediation `P2` APPROVED, `P3` FORMALLY APPROVED
+- **Last Updated:** 2026-12-08
 - **Workspace State:** HEAD `eccfaf0` on `main` (`P1`–`P21` status inventory: `000001`–`000016` SQL migrations are present with up/down pairs; live PostgreSQL 16 evidence and operational certification are recorded separately and must not be inferred solely from this status snapshot). Verification evidence is recorded in [ARD-P18-01.md](docs/ard/ARD-P18-01.md)..[ARD-P21-03.md](docs/ard/ARD-P21-03.md) and [BACKUP_AND_RESTORE_DRILL_VERIFICATION.md](docs/operations/BACKUP_AND_RESTORE_DRILL_VERIFICATION.md).
 
 ---
@@ -76,7 +76,7 @@ All `P1`–`P21` components are implemented and verified across unit, contract, 
 | Engine ACL & Gateway (`internal/engine/gateway`, `internal/engine/statusclient`, `internal/engine/statushttp`, `P20-03`, `ARCH-001`) | Complete (sole production importer of the public `accountant_engine/pkg/*` surface, including `pkg/storage/postgres`; owns engine runtime lifecycle and partial-failure cleanup. `cmd/admin` reads status via the authenticated worker endpoint and never receives an engine DSN) | Pass (`go test -race -count=1 ./...`) | `tests/contract` (11/11) & `TestP13EngineRecoveryPostsOnceAfterTransientOutage` pass on PostgreSQL 16 | Recorded in [ARD-P18-02.md](docs/ard/ARD-P18-02.md) & [ARD-P20-03.md](docs/ard/ARD-P20-03.md) | `IMPLEMENTED & VERIFIED` |
 | UFIS derivation, normalization, mapping, routing, rules, validation | Complete (`internal/derivation`, `internal/normalization`, `internal/mapping`, `internal/routing`, `internal/rules`, `internal/validation`) | Pass (`go test -race -count=1 ./...`) | `TestP8UFISLiveVerificationZeroAndMany` & contract tests pass on PostgreSQL 16 | Recorded in [ARD-P18-02.md](docs/ard/ARD-P18-02.md) & [ARD-P21-03.md](docs/ard/ARD-P21-03.md) | `IMPLEMENTED & VERIFIED` |
 | Connectors, identity, security, netguard, observability, config, tracecontext | Complete (OAuth2 AES-GCM, REST Pull, CSV/JSONL, SSRF/DNS rebinding guard, SoD, redaction, `/metrics`) | Pass (`go test -race -count=1 ./...`) | Live PostgreSQL 16 security & connector integration tests pass | Recorded in [ARD-P18-02.md](docs/ard/ARD-P18-02.md) & [ARD-P21-02.md](docs/ard/ARD-P21-02.md) | `IMPLEMENTED & VERIFIED` |
-| PostgreSQL persistence & migrations (`migrations/` `000001`–`000016`, `internal/persistence/postgres`, `P19-01`, `P20-03`) | Complete (16 up/down migration pairs including outbox fencing and engine submission failure details, decomposed stores) | Pass (`go test -race -count=1 ./...`) | All live PostgreSQL 16 tests & `EXPLAIN` index scan pass | Recorded in [ARD-P19-01.md](docs/ard/ARD-P19-01.md) & [ARD-P21-03.md](docs/ard/ARD-P21-03.md) | `IMPLEMENTED & VERIFIED` |
+| PostgreSQL persistence & migrations (`migrations/` `000001`–`000017`, `internal/persistence/postgres`, `P19-01`, `P20-03`) | Complete (`000017_outbox_fencing_token` up/down pair, decomposed stores, fenced outbox delivery) | Pass (`go test -race -count=1 ./...`) | Isolated migration fixtures pass; live `EXPLAIN (ANALYZE, BUFFERS)` for `ClaimNext` is `NOT_RUN` because no PostgreSQL test DSN is configured | Recorded in [ARD-P19-01.md](docs/ard/ARD-P19-01.md), [ARD-P21-03.md](docs/ard/ARD-P21-03.md), and [ARD-P3-remediation-v2-02.md](docs/ard/ARD-P3-remediation-v2-02.md) | `IMPLEMENTED & VERIFIED` |
 | CI/CD, Containers, Deployment & Monitoring (`.github/workflows/ci.yml`, `Dockerfile`, `Makefile`, `deploy/`, `P21-01`..`03`) | Complete (CI with `gofmt`/`swagger-cli`/PostgreSQL 16/`govulncheck`, multi-stage non-root `65532` images, K8s + Compose + Prometheus/Grafana + Runbook) | N/A | `make docker-build && make docker-smoke` pass; `docker compose config --quiet` & YAML/JSON validation pass | Recorded in [ARD-P18-01.md](docs/ard/ARD-P18-01.md), [ARD-P21-01.md](docs/ard/ARD-P21-01.md)..[ARD-P21-03.md](docs/ard/ARD-P21-03.md) | `IMPLEMENTED & VERIFIED` |
 
 ### 3.2 Partially Implemented Components
@@ -303,7 +303,20 @@ A project is considered **PRODUCTION READY** only when all mandatory phases and 
 
 ---
 
-## 11. Document Maintenance Rules
+## 11. Architecture Remediation v2 — P3 Closure
+
+- **P3-01:** `submitWithCircuit` and `lookupStatusWithTimeout` centralize engine submission/status behavior in `internal/orchestration/engine_executor.go`; repeated submit/status code was removed from the legacy processor and UFIS posting path. The package documents gradual retirement of the legacy P2 pipeline after UFIS migration completes.
+- **P3-02:** the architecture contract rejects direct `os.Getenv`/`os.LookupEnv` usage under production `cmd/*` and the migration CLI now reads `INTEGRATION_DB_DSN` through `internal/config`.
+- **Migration 000017:** the up/down pair and isolated migration fixtures are present and verified.
+- **ARCH-007:** live `EXPLAIN (ANALYZE, BUFFERS)` execution for `ClaimNext` is explicitly `NOT_RUN` because `INTEGRATION_DB_DSN`, `ENGINE_DB_DSN`, `TEST_DATABASE_URL`, and `DATABASE_URL` are unavailable. This status does not claim a PostgreSQL plan result or an index scan.
+- **ARCH-008:** this reference status and the remediation plan/audit closure evidence are updated.
+- **Phase status:** P3 is **FORMALLY APPROVED**. PostgreSQL performance verification remains `NOT_RUN` and is an environment-dependent follow-up, exactly as allowed by P3-02; no index or query-plan result is inferred.
+
+Evidence: [ARD-P3-remediation-v2-01.md](docs/ard/ARD-P3-remediation-v2-01.md), [ARD-P3-remediation-v2-02.md](docs/ard/ARD-P3-remediation-v2-02.md).
+
+---
+
+## 12. Document Maintenance Rules
 
 This document must be updated whenever:
 

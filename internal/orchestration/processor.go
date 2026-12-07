@@ -225,8 +225,10 @@ func (p *Processor) ProcessOne(ctx context.Context) (bool, error) {
 	if err != nil {
 		return true, p.fail(ctx, item, contracts.StatusTerminalFailed, "MAPPING_FAILED", "mapping", err.Error())
 	}
-	if !p.circuit.Allow() {
-		return true, p.scheduleRetry(ctx, item, contracts.StatusProcessing, item.Version, mapped, "CIRCUIT_BREAKER_OPEN", "retryable", "engine circuit breaker is open", nil)
+
+	result, submitErr, submitted := submitWithCircuit(ctx, p.circuit, p.engine, p.engineWait, mapped.Command)
+	if !submitted {
+		return true, p.scheduleRetry(ctx, item, item.Status, item.Version, mapped, "CIRCUIT_BREAKER_OPEN", "retryable", "engine circuit breaker is open", nil)
 	}
 
 	submittedVersion, err := p.store.Transition(ctx, EventTransition{
@@ -240,9 +242,6 @@ func (p *Processor) ProcessOne(ctx context.Context) (bool, error) {
 	if err != nil {
 		return true, err
 	}
-	engineCtx, cancel := context.WithTimeout(ctx, p.engineWait)
-	result, submitErr := p.engine.Submit(engineCtx, mapped.Command)
-	cancel()
 	if submitErr != nil {
 		return true, p.recordSubmissionFailure(ctx, item, submittedVersion, mapped, result, submitErr)
 	}

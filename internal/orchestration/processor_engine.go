@@ -20,15 +20,15 @@ func (p *Processor) resolveAmbiguous(ctx context.Context, item WorkItem, mapped 
 	if err != nil {
 		return p.transition(ctx, item, contracts.StatusReconciliationRequired, "INVALID_COMPANY_ID", "reconciliation", "submitted event has invalid company ID", nil, mapped.MappingID, mapped.MappingVersion)
 	}
-	lookupCtx, cancel := context.WithTimeout(ctx, p.engineWait)
-	result, lookupErr := p.engine.GetStatus(lookupCtx, companyID, item.Envelope.SourceSystem, item.Envelope.IdempotencyKey)
-	cancel()
-	if lookupErr != nil {
+	result, lookupErr := lookupStatusWithTimeout(ctx, p.engine, p.engineWait, companyID, item.Envelope.SourceSystem, item.Envelope.IdempotencyKey)
+	if result.Status == port.StatusInProgress {
 		p.circuit.ReleaseProbe()
+		return p.transition(ctx, item, contracts.StatusReconciliationRequired, "ENGINE_SUBMISSION_IN_PROGRESS", "reconciliation", "engine submission is still in progress", &result, mapped.MappingID, mapped.MappingVersion)
+	}
+	if lookupErr != nil {
 		return p.transition(ctx, item, contracts.StatusReconciliationRequired, "ENGINE_STATUS_UNKNOWN", "reconciliation", "engine result could not be confirmed", nil, mapped.MappingID, mapped.MappingVersion)
 	}
 	if result.Status == port.StatusInProgress {
-		p.circuit.ReleaseProbe()
 		return p.transition(ctx, item, contracts.StatusReconciliationRequired, "ENGINE_SUBMISSION_IN_PROGRESS", "reconciliation", "engine submission is still in progress", &result, mapped.MappingID, mapped.MappingVersion)
 	}
 	return p.applyEngineResult(ctx, item, item.Status, item.Version, mapped, result)
@@ -36,7 +36,6 @@ func (p *Processor) resolveAmbiguous(ctx context.Context, item WorkItem, mapped 
 
 func (p *Processor) recordSubmissionFailure(ctx context.Context, item WorkItem, version int64, mapped mapping.MappingResult, result port.EngineResult, submitErr error) error {
 	if errors.Is(submitErr, context.DeadlineExceeded) || errors.Is(submitErr, context.Canceled) || result.Status == port.StatusInProgress {
-		p.circuit.ReleaseProbe()
 		reconciliationVersion, err := p.store.Transition(ctx, EventTransition{
 			EventID: item.Envelope.EventID, From: contracts.StatusSubmitted,
 			To: contracts.StatusReconciliationRequired, ExpectedVersion: version,

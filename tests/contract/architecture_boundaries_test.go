@@ -2,6 +2,7 @@ package contract
 
 import (
 	"fmt"
+	"go/ast"
 	"go/parser"
 	"go/token"
 	"os"
@@ -337,6 +338,39 @@ var _ = testutil.NewIsolatedIntegrationDB
 	}
 }
 
+func TestProductionCmdMustNotReadEnvironmentDirectly(t *testing.T) {
+	root := t.TempDir()
+	fixtureFile := filepath.Join(root, "cmd", "api", "main.go")
+	if err := os.MkdirAll(filepath.Dir(fixtureFile), 0o755); err != nil {
+		t.Fatalf("create env fixture directory: %v", err)
+	}
+	fixture := `package api
+
+import "os"
+
+var value = os.Getenv("DATABASE_URL")
+var _, exists = os.LookupEnv("DATABASE_URL")
+`
+	if err := os.WriteFile(fixtureFile, []byte(fixture), 0o644); err != nil {
+		t.Fatalf("write env fixture: %v", err)
+	}
+
+	violations, err := findArchitectureViolations(root)
+	if err != nil {
+		t.Fatalf("scan cmd env fixture: %v", err)
+	}
+	found := false
+	for _, violation := range violations {
+		if violation.rule == "production code under cmd/* must use internal/config instead of os.Getenv/os.LookupEnv" {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("fixture did not detect direct environment access: %v", violations)
+	}
+}
+
 func findArchitectureViolations(root string) ([]architectureViolation, error) {
 	var violations []architectureViolation
 
@@ -351,7 +385,7 @@ func findArchitectureViolations(root string) ([]architectureViolation, error) {
 			}
 
 			fileSet := token.NewFileSet()
-			syntax, err := parser.ParseFile(fileSet, path, nil, parser.ImportsOnly)
+			syntax, err := parser.ParseFile(fileSet, path, nil, 0)
 			if err != nil {
 				return fmt.Errorf("parse %s: %w", path, err)
 			}
@@ -364,6 +398,30 @@ func findArchitectureViolations(root string) ([]architectureViolation, error) {
 			packagePath := integrationModule
 			if relativeDir != "." {
 				packagePath += "/" + relativeDir
+			}
+			if strings.HasPrefix(relativeDir, "cmd/") {
+				ast.Inspect(syntax, func(node ast.Node) bool {
+					call, ok := node.(*ast.CallExpr)
+					if !ok {
+						return true
+					}
+					selector, ok := call.Fun.(*ast.SelectorExpr)
+					if !ok {
+						return true
+					}
+					pkg, ok := selector.X.(*ast.Ident)
+					if !ok || pkg.Name != "os" {
+						return true
+					}
+					if selector.Sel.Name == "Getenv" || selector.Sel.Name == "LookupEnv" {
+						violations = append(violations, architectureViolation{
+							file:       filepath.ToSlash(relativePath),
+							importPath: "os." + selector.Sel.Name,
+							rule:       "production code under cmd/* must use internal/config instead of os.Getenv/os.LookupEnv",
+						})
+					}
+					return true
+				})
 			}
 
 			for _, spec := range syntax.Imports {

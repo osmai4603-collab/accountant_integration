@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/osmai4603-collab/accountant_integration/internal/config"
 	schemapostgres "github.com/osmai4603-collab/accountant_integration/internal/persistence/postgres/schema"
 )
 
@@ -34,7 +35,11 @@ func run(args []string) error {
 		cmd = strings.ToLower(strings.TrimSpace(fs.Arg(0)))
 	}
 
-	dsn := strings.TrimSpace(os.Getenv("INTEGRATION_DB_DSN"))
+	cfg, err := config.Load("migrate")
+	if err != nil {
+		return err
+	}
+	dsn := strings.TrimSpace(cfg.IntegrationDSN)
 	if dsn == "" {
 		return errors.New("INTEGRATION_DB_DSN is required")
 	}
