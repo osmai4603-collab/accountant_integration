@@ -12,7 +12,6 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/osmai4603-collab/accountant_integration/internal/admin"
 	internalconnectors "github.com/osmai4603-collab/accountant_integration/internal/connectors"
 )
 
@@ -54,17 +53,17 @@ func (s *ConnectorAdminStore) List(ctx context.Context, tenantID string, company
 
 func (s *ConnectorAdminStore) Get(ctx context.Context, tenantID string, companyID, id uuid.UUID) (internalconnectors.ConnectedSystem, error) {
 	if s == nil || s.pool == nil || strings.TrimSpace(tenantID) == "" || companyID == uuid.Nil || id == uuid.Nil {
-		return internalconnectors.ConnectedSystem{}, admin.ErrConnectorSystemNotFound
+		return internalconnectors.ConnectedSystem{}, internalconnectors.ErrConnectorSystemNotFound
 	}
 	system, err := scanConnectedSystem(s.pool.QueryRow(ctx, connectorSystemSelect+`
 		WHERE tenant_id=$1 AND company_id=$2 AND id=$3`, tenantID, companyID, id))
 	if errors.Is(err, pgx.ErrNoRows) {
-		return internalconnectors.ConnectedSystem{}, admin.ErrConnectorSystemNotFound
+		return internalconnectors.ConnectedSystem{}, internalconnectors.ErrConnectorSystemNotFound
 	}
 	return system, err
 }
 
-func (s *ConnectorAdminStore) Create(ctx context.Context, registration admin.ConnectorRegistration) (internalconnectors.ConnectedSystem, error) {
+func (s *ConnectorAdminStore) Create(ctx context.Context, registration internalconnectors.ConnectorRegistration) (internalconnectors.ConnectedSystem, error) {
 	if s == nil || s.pool == nil || registration.System.Validate() != nil ||
 		strings.TrimSpace(registration.SecretRef) == "" || !json.Valid(registration.Settings) ||
 		strings.TrimSpace(registration.ConnectorType) == "" {
@@ -87,7 +86,7 @@ func (s *ConnectorAdminStore) Create(ctx context.Context, registration admin.Con
 	if err != nil {
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
-			return internalconnectors.ConnectedSystem{}, admin.ErrConnectorStateConflict
+			return internalconnectors.ConnectedSystem{}, internalconnectors.ErrConnectorStateConflict
 		}
 		return internalconnectors.ConnectedSystem{}, fmt.Errorf("postgres connector admin: insert connected system: %w", err)
 	}
@@ -126,7 +125,7 @@ func (s *ConnectorAdminStore) RotateSecret(ctx context.Context, tenantID string,
 			secret_grace_until, created_at, updated_at`,
 		tenantID, companyID, id, newSecretRef, graceUntil))
 	if errors.Is(err, pgx.ErrNoRows) {
-		return internalconnectors.ConnectedSystem{}, admin.ErrConnectorSystemNotFound
+		return internalconnectors.ConnectedSystem{}, internalconnectors.ErrConnectorSystemNotFound
 	}
 	if err != nil {
 		return internalconnectors.ConnectedSystem{}, fmt.Errorf("postgres connector admin: rotate secret reference: %w", err)
@@ -151,7 +150,7 @@ func (s *ConnectorAdminStore) SetStatus(ctx context.Context, tenantID string, co
 			secret_grace_until, created_at, updated_at`,
 		tenantID, companyID, id, string(status)))
 	if errors.Is(err, pgx.ErrNoRows) {
-		return internalconnectors.ConnectedSystem{}, admin.ErrConnectorSystemNotFound
+		return internalconnectors.ConnectedSystem{}, internalconnectors.ErrConnectorSystemNotFound
 	}
 	return system, err
 }
@@ -210,7 +209,7 @@ func (c *PostgresConnectorChecker) CheckSystem(ctx context.Context, system inter
 		ORDER BY cfg.created_at DESC LIMIT 1`, system.ID, system.TenantID, system.CompanyID).
 		Scan(&kind, &settings)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return admin.ErrConnectorSystemNotFound
+		return internalconnectors.ErrConnectorSystemNotFound
 	}
 	if err != nil {
 		return fmt.Errorf("postgres connector checker: load connector configuration: %w", err)
@@ -223,7 +222,7 @@ func (c *PostgresConnectorChecker) CheckSystem(ctx context.Context, system inter
 			WHERE id=$1 AND tenant_id=$2 AND company_id=$3 AND status='ACTIVE'`,
 			system.ID, system.TenantID, system.CompanyID).Scan(&secretRef); err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
-				return admin.ErrConnectorSystemNotFound
+				return internalconnectors.ErrConnectorSystemNotFound
 			}
 			return fmt.Errorf("postgres connector checker: load webhook secret reference: %w", err)
 		}

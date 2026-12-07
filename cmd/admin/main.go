@@ -17,8 +17,9 @@ import (
 	"github.com/osmai4603-collab/accountant_integration/internal/observability"
 	adminpostgres "github.com/osmai4603-collab/accountant_integration/internal/persistence/postgres/admin"
 	connectorpostgres "github.com/osmai4603-collab/accountant_integration/internal/persistence/postgres/connectors"
-	orchestrationpostgres "github.com/osmai4603-collab/accountant_integration/internal/persistence/postgres/orchestration"
+	reconciliationpostgres "github.com/osmai4603-collab/accountant_integration/internal/persistence/postgres/reconciliation"
 	schemapostgres "github.com/osmai4603-collab/accountant_integration/internal/persistence/postgres/schema"
+	securitypostgres "github.com/osmai4603-collab/accountant_integration/internal/persistence/postgres/security"
 	ufispostgres "github.com/osmai4603-collab/accountant_integration/internal/persistence/postgres/ufis"
 	"github.com/osmai4603-collab/accountant_integration/internal/reconciliation"
 	"github.com/osmai4603-collab/accountant_integration/internal/reliability"
@@ -93,13 +94,13 @@ func run() error {
 		engineStatus.Close()
 		return err
 	}
-	reconciliationStore, err := orchestrationpostgres.NewReconciliationStore(integrationPool)
+	reconciliationStore, err := reconciliationpostgres.NewReconciliationStore(integrationPool)
 	if err != nil {
 		integrationPool.Close()
 		engineStatus.Close()
 		return err
 	}
-	auditStore, err := orchestrationpostgres.NewAuditStore(integrationPool)
+	auditStore, err := securitypostgres.NewAuditStore(integrationPool)
 	if err != nil {
 		integrationPool.Close()
 		engineStatus.Close()

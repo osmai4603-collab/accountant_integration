@@ -14,6 +14,7 @@ import (
 	"github.com/osmai4603-collab/accountant_integration/internal/identity"
 	"github.com/osmai4603-collab/accountant_integration/internal/mapping"
 	orchestrationpostgres "github.com/osmai4603-collab/accountant_integration/internal/persistence/postgres/orchestration"
+	securitypostgres "github.com/osmai4603-collab/accountant_integration/internal/persistence/postgres/security"
 	"github.com/osmai4603-collab/accountant_integration/internal/rules"
 	"github.com/osmai4603-collab/accountant_integration/internal/security"
 )
@@ -119,7 +120,7 @@ func TestUFISAdminStoreEnforcesVersionLifecycleAndDatabaseImmutability(t *testin
 		requireSQLState(t, err, "55000")
 	}
 
-	audit, err := orchestrationpostgres.NewAuditStore(pool)
+	audit, err := securitypostgres.NewAuditStore(pool)
 	if err != nil {
 		t.Fatal(err)
 	}

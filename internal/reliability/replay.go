@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/osmai4603-collab/accountant_integration/internal/contracts"
@@ -29,10 +30,22 @@ type ReplayTarget struct {
 	FencingToken   int64
 }
 
+type QueueReplayRequest struct {
+	EventID        string
+	TenantID       string
+	CompanyID      uuid.UUID
+	FromStatus     contracts.EventStatus
+	ToStatus       contracts.EventStatus
+	ExpectedVersion int64
+	FencingToken   int64
+	NextRetryAt    *time.Time
+	NewIdempotencyKey string
+}
+
 type ReplayStore interface {
 	LoadReplayTarget(context.Context, string, uuid.UUID, string) (ReplayTarget, error)
 	MarkReplayPosted(context.Context, ReplayTarget, port.EngineResult) error
-	QueueReplay(context.Context, ReplayTarget, bool) error
+	QueueReplay(context.Context, QueueReplayRequest) error
 }
 
 // EngineStatusReader remains an alias for the contract now owned by
@@ -84,5 +97,28 @@ func (s *ReplayService) Replay(ctx context.Context, tenantID string, companyID u
 	if target.Status == contracts.StatusReconciliationRequired && err == nil && result.Status != port.StatusRetryableFailure {
 		return ErrReplayUnknownStatus
 	}
-	return s.store.QueueReplay(ctx, target, rotateKey)
+	to := contracts.StatusQueued
+	var nextRetry *time.Time
+	if target.Status == contracts.StatusReconciliationRequired {
+		to = contracts.StatusRetryWait
+		t := time.Now().UTC()
+		nextRetry = &t
+	}
+	if err := contracts.ValidateTransition(target.Status, to); err != nil {
+		return err
+	}
+	req := QueueReplayRequest{
+		EventID:         target.EventID,
+		TenantID:        target.TenantID,
+		CompanyID:       target.CompanyID,
+		FromStatus:      target.Status,
+		ToStatus:        to,
+		ExpectedVersion: target.Version,
+		FencingToken:    target.FencingToken,
+		NextRetryAt:     nextRetry,
+	}
+	if rotateKey {
+		req.NewIdempotencyKey = target.IdempotencyKey + ":replay:" + uuid.NewString()
+	}
+	return s.store.QueueReplay(ctx, req)
 }

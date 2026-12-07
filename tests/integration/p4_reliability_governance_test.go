@@ -14,7 +14,8 @@ import (
 	"github.com/osmai4603-collab/accountant_integration/internal/orchestration"
 	adminpostgres "github.com/osmai4603-collab/accountant_integration/internal/persistence/postgres/admin"
 	ingestionpostgres "github.com/osmai4603-collab/accountant_integration/internal/persistence/postgres/ingestion"
-	orchestrationpostgres "github.com/osmai4603-collab/accountant_integration/internal/persistence/postgres/orchestration"
+	reconciliationpostgres "github.com/osmai4603-collab/accountant_integration/internal/persistence/postgres/reconciliation"
+	securitypostgres "github.com/osmai4603-collab/accountant_integration/internal/persistence/postgres/security"
 	"github.com/osmai4603-collab/accountant_integration/internal/reconciliation"
 	"github.com/osmai4603-collab/accountant_integration/internal/reliability"
 	"github.com/osmai4603-collab/accountant_integration/internal/security"
@@ -333,7 +334,7 @@ func TestP4ReconciliationPersistsRunAndRequiresEvidenceToResolve(t *testing.T) {
 	if worked, err := processor.ProcessOne(context.Background()); err != nil || !worked {
 		t.Fatalf("post reconciliation sample sale worked=%v err=%v", worked, err)
 	}
-	store, err := orchestrationpostgres.NewReconciliationStore(fixture.Integration)
+	store, err := reconciliationpostgres.NewReconciliationStore(fixture.Integration)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -391,7 +392,7 @@ func TestP4ReconciliationPersistsRunAndRequiresEvidenceToResolve(t *testing.T) {
 
 func TestP4AuditStoreIsAppendOnlyAndMaintainsTenantHashChain(t *testing.T) {
 	fixture := testsupport.NewSaleFixture(t)
-	store, err := orchestrationpostgres.NewAuditStore(fixture.Integration)
+	store, err := securitypostgres.NewAuditStore(fixture.Integration)
 	if err != nil {
 		t.Fatal(err)
 	}

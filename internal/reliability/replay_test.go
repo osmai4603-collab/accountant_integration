@@ -17,6 +17,7 @@ type fakeReplayStore struct {
 	queued bool
 	rotate bool
 	order  *[]string
+	lastReq QueueReplayRequest
 }
 
 func (s *fakeReplayStore) LoadReplayTarget(context.Context, string, uuid.UUID, string) (ReplayTarget, error) {
@@ -33,9 +34,10 @@ func (s *fakeReplayStore) MarkReplayPosted(context.Context, ReplayTarget, port.E
 	}
 	return nil
 }
-func (s *fakeReplayStore) QueueReplay(_ context.Context, _ ReplayTarget, rotate bool) error {
+func (s *fakeReplayStore) QueueReplay(_ context.Context, req QueueReplayRequest) error {
 	s.queued = true
-	s.rotate = rotate
+	s.lastReq = req
+	s.rotate = req.NewIdempotencyKey != ""
 	if s.order != nil {
 		*s.order = append(*s.order, "queued")
 	}

@@ -24,7 +24,7 @@ type fakeLifecycleStore struct {
 	canonicalErrors []byte
 }
 
-func (s *fakeLifecycleStore) ClaimNext(context.Context, string, time.Duration) (WorkItem, bool, error) {
+func (s *fakeLifecycleStore) ClaimNext(context.Context, string, time.Duration, ClaimPolicy) (WorkItem, bool, error) {
 	if !s.available {
 		return WorkItem{}, false, nil
 	}

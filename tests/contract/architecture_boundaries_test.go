@@ -216,11 +216,47 @@ func findArchitectureViolations(root string) ([]architectureViolation, error) {
 
 				if packagePath == integrationModule+"/cmd/api" &&
 					(importPath == integrationModule+"/internal/orchestration" ||
-						importPath == integrationModule+"/internal/engine/gateway") {
+						importPath == integrationModule+"/internal/engine/gateway" ||
+						importPath == integrationModule+"/internal/persistence/postgres/admin") {
 					violations = append(violations, architectureViolation{
 						file: relativeFile, importPath: importPath,
-						rule: "cmd/api must not import internal/orchestration or internal/engine/gateway",
+						rule: "cmd/api must not import internal/orchestration, internal/engine/gateway, or internal/persistence/postgres/admin",
 					})
+				}
+
+				if packagePath == integrationModule+"/cmd/admin" &&
+					importPath == integrationModule+"/internal/persistence/postgres/orchestration" {
+					violations = append(violations, architectureViolation{
+						file: relativeFile, importPath: importPath,
+						rule: "cmd/admin must not import internal/persistence/postgres/orchestration",
+					})
+				}
+
+				if strings.HasPrefix(packagePath, integrationModule+"/internal/persistence/postgres/") {
+					if strings.HasPrefix(importPath, integrationModule+"/internal/persistence/postgres/") {
+						importedDir := strings.TrimPrefix(importPath, integrationModule+"/internal/persistence/postgres/")
+						if idx := strings.Index(importedDir, "/"); idx >= 0 {
+							importedDir = importedDir[:idx]
+						}
+						currentDir := strings.TrimPrefix(packagePath, integrationModule+"/internal/persistence/postgres/")
+						if idx := strings.Index(currentDir, "/"); idx >= 0 {
+							currentDir = currentDir[:idx]
+						}
+						if importedDir != "" && currentDir != "" && importedDir != currentDir && importedDir != "testutil" {
+							violations = append(violations, architectureViolation{
+								file: relativeFile, importPath: importPath,
+								rule: "persistence/postgres packages must not import sibling persistence/postgres packages (except testutil)",
+							})
+						}
+					}
+					if importPath == integrationModule+"/internal/admin" &&
+						packagePath != integrationModule+"/internal/persistence/postgres/admin" &&
+						packagePath != integrationModule+"/internal/persistence/postgres/ufis" {
+						violations = append(violations, architectureViolation{
+							file: relativeFile, importPath: importPath,
+							rule: "persistence/postgres adapters must not import internal/admin except postgres/admin and postgres/ufis",
+						})
+					}
 				}
 			}
 			return nil

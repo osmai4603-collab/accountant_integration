@@ -1,7 +1,6 @@
 package admin
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -13,29 +12,14 @@ import (
 	"github.com/osmai4603-collab/accountant_integration/internal/security"
 )
 
-type ConnectorRegistration struct {
-	System        connectors.ConnectedSystem
-	SecretRef     string
-	ConnectorType string
-	Settings      json.RawMessage
-	Reason        string
-}
-
-type ConnectorAdminStore interface {
-	List(context.Context, string, uuid.UUID) ([]connectors.ConnectedSystem, error)
-	Get(context.Context, string, uuid.UUID, uuid.UUID) (connectors.ConnectedSystem, error)
-	Create(context.Context, ConnectorRegistration) (connectors.ConnectedSystem, error)
-	RotateSecret(context.Context, string, uuid.UUID, uuid.UUID, string, time.Time) (connectors.ConnectedSystem, error)
-	SetStatus(context.Context, string, uuid.UUID, uuid.UUID, connectors.SystemStatus) (connectors.ConnectedSystem, error)
-}
-
-type ConnectorSystemChecker interface {
-	CheckSystem(context.Context, connectors.ConnectedSystem) error
-}
+// Type aliases and errors for backward compatibility; canonical definitions live in internal/connectors.
+type ConnectorRegistration = connectors.ConnectorRegistration
+type ConnectorAdminStore = connectors.ConnectorAdminStore
+type ConnectorSystemChecker = connectors.ConnectorSystemChecker
 
 var (
-	ErrConnectorSystemNotFound = errors.New("admin: connected system not found")
-	ErrConnectorStateConflict  = errors.New("admin: connected system state conflict")
+	ErrConnectorSystemNotFound = connectors.ErrConnectorSystemNotFound
+	ErrConnectorStateConflict  = connectors.ErrConnectorStateConflict
 )
 
 func registerConnectorAdminRoutes(mux *http.ServeMux, verifier *security.Verifier, handler *Handler) {

@@ -42,8 +42,14 @@ type CanonicalEventStore interface {
 	SaveCanonicalEvent(ctx context.Context, event contracts.EconomicEvent, validationOK bool, validationErrors []byte) error
 }
 
+// ClaimPolicy is an optional hint from orchestration to persistence for selecting work.
+// Persistence may use it to include/exclude certain resume paths (e.g., UFIS).
+type ClaimPolicy struct {
+	AllowUFISResumeWhenPostedSetExists bool
+}
+
 type LifecycleStore interface {
-	ClaimNext(ctx context.Context, workerID string, lease time.Duration) (WorkItem, bool, error)
+	ClaimNext(ctx context.Context, workerID string, lease time.Duration, policy ClaimPolicy) (WorkItem, bool, error)
 	Transition(ctx context.Context, transition EventTransition) (int64, error)
 }
 
@@ -61,6 +67,11 @@ type EventTransition struct {
 	MappingID       uuid.UUID
 	MappingVersion  int
 	NextRetryAt     time.Time
+	// Side effect intents (Phase 3 ARCH-002). When set, persistence layer should
+	// execute them inside the same transaction instead of inferring from To.
+	RecordAttempt         bool
+	RecordDeadLetter      bool
+	EnqueueOutboxNotify   bool
 }
 
 type Processor struct {
@@ -164,7 +175,9 @@ func (p *Processor) ReliabilitySnapshot() ReliabilitySnapshot {
 // ProcessOne claims and processes one durable inbox event. A false return
 // means no eligible event was available.
 func (p *Processor) ProcessOne(ctx context.Context) (bool, error) {
-	item, ok, err := p.store.ClaimNext(ctx, p.workerID, p.lease)
+	// Phase 3 ARCH-002: orchestration decides UFIS resume claim policy; persistence executes the query.
+	policy := ClaimPolicy{AllowUFISResumeWhenPostedSetExists: true}
+	item, ok, err := p.store.ClaimNext(ctx, p.workerID, p.lease, policy)
 	if err != nil || !ok {
 		return ok, err
 	}
@@ -210,6 +223,7 @@ func (p *Processor) ProcessOne(ctx context.Context) (bool, error) {
 		To: contracts.StatusSubmitted, ExpectedVersion: item.Version,
 		FencingToken: item.FencingToken, AttemptCount: item.AttemptCount,
 		MappingID: mapped.MappingID, MappingVersion: mapped.MappingVersion,
+		RecordAttempt: true,
 	})
 	if err != nil {
 		return true, err

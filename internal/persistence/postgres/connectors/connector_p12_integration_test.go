@@ -19,9 +19,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/osmai4603-collab/accountant_integration/internal/admin"
 	"github.com/osmai4603-collab/accountant_integration/internal/connectors"
-	orchestrationpostgres "github.com/osmai4603-collab/accountant_integration/internal/persistence/postgres/orchestration"
-
 	"github.com/osmai4603-collab/accountant_integration/internal/reconciliation"
+	securitypostgres "github.com/osmai4603-collab/accountant_integration/internal/persistence/postgres/security"
 	"github.com/osmai4603-collab/accountant_integration/internal/security"
 )
 
@@ -140,7 +139,7 @@ func TestP12ConnectorAdminStoreAndWebhookSecretRotation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	created, err := store.Create(ctx, admin.ConnectorRegistration{
+	created, err := store.Create(ctx, connectors.ConnectorRegistration{
 		System: connectors.ConnectedSystem{
 			ID: systemID, TenantID: "tenant-p12", CompanyID: companyID, SourceSystem: "p12-pos",
 			SystemType: "POS", Status: connectors.SystemActive, AllowedLedgerIDs: []string{"ledger-p12"},
@@ -204,7 +203,7 @@ func TestP12ConnectorAdminStoreAndWebhookSecretRotation(t *testing.T) {
 	if err != nil || suspended.Status != connectors.SystemSuspended {
 		t.Fatalf("SetStatus() system=%#v error=%v", suspended, err)
 	}
-	if _, err := store.Get(ctx, "tenant-other", companyID, systemID); !errors.Is(err, admin.ErrConnectorSystemNotFound) {
+	if _, err := store.Get(ctx, "tenant-other", companyID, systemID); !errors.Is(err, connectors.ErrConnectorSystemNotFound) {
 		t.Fatalf("cross-tenant Get() error=%v", err)
 	}
 }
@@ -220,7 +219,7 @@ func TestP12AdminHTTPRoutesPersistAndAuditConnectorLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	auditStore, err := orchestrationpostgres.NewAuditStore(pool)
+	auditStore, err := securitypostgres.NewAuditStore(pool)
 	if err != nil {
 		t.Fatal(err)
 	}

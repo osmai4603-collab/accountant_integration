@@ -49,7 +49,7 @@ func TestP13ExpiredLeaseRejectsLateFencedTransition(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	first, ok, err := runtime.Lifecycle.ClaimNext(ctx, "p13-slow-worker", 10*time.Second)
+	first, ok, err := runtime.Lifecycle.ClaimNext(ctx, "p13-slow-worker", 10*time.Second, orchestration.ClaimPolicy{AllowUFISResumeWhenPostedSetExists: true})
 	if err != nil || !ok {
 		t.Fatalf("first claim worked=%v err=%v", ok, err)
 	}
@@ -58,7 +58,7 @@ func TestP13ExpiredLeaseRejectsLateFencedTransition(t *testing.T) {
 		accepted.EventID); err != nil {
 		t.Fatal(err)
 	}
-	second, ok, err := runtime.Lifecycle.ClaimNext(ctx, "p13-recovery-worker", time.Minute)
+	second, ok, err := runtime.Lifecycle.ClaimNext(ctx, "p13-recovery-worker", time.Minute, orchestration.ClaimPolicy{AllowUFISResumeWhenPostedSetExists: true})
 	if err != nil || !ok {
 		t.Fatalf("recovery claim worked=%v err=%v", ok, err)
 	}

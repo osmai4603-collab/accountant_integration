@@ -15,7 +15,6 @@ import (
 	"github.com/osmai4603-collab/accountant_integration/internal/connectors"
 	"github.com/osmai4603-collab/accountant_integration/internal/ingestion"
 	"github.com/osmai4603-collab/accountant_integration/internal/observability"
-	adminpostgres "github.com/osmai4603-collab/accountant_integration/internal/persistence/postgres/admin"
 	connectorpostgres "github.com/osmai4603-collab/accountant_integration/internal/persistence/postgres/connectors"
 	ingestionpostgres "github.com/osmai4603-collab/accountant_integration/internal/persistence/postgres/ingestion"
 	schemapostgres "github.com/osmai4603-collab/accountant_integration/internal/persistence/postgres/schema"
@@ -75,7 +74,7 @@ func run() error {
 		integrationPool.Close()
 		return err
 	}
-	statusStore, err := adminpostgres.NewStatusStore(integrationPool)
+	statusStore, err := ingestionpostgres.NewStatusStore(integrationPool)
 	if err != nil {
 		integrationPool.Close()
 		return err

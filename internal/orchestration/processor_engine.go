@@ -45,6 +45,7 @@ func (p *Processor) recordSubmissionFailure(ctx context.Context, item WorkItem, 
 			FailureMessage: "engine submission outcome is unknown",
 			EngineResult:   &result, MappingID: mapped.MappingID,
 			MappingVersion: mapped.MappingVersion,
+			RecordAttempt: true,
 		})
 		if err != nil {
 			return err
@@ -96,6 +97,7 @@ func (p *Processor) scheduleRetry(ctx context.Context, item WorkItem, from contr
 		ExpectedVersion: version, FencingToken: item.FencingToken, AttemptCount: item.AttemptCount,
 		FailureCode: code, FailureClass: class, FailureMessage: message,
 		MappingID: mapped.MappingID, MappingVersion: mapped.MappingVersion, NextRetryAt: nextRetryAt,
+		RecordAttempt: true,
 	})
 	return err
 }
@@ -109,12 +111,20 @@ func (p *Processor) transition(ctx context.Context, item WorkItem, to contracts.
 }
 
 func (p *Processor) transitionAtVersion(ctx context.Context, item WorkItem, from contracts.EventStatus, version int64, to contracts.EventStatus, code, class, message string, result *port.EngineResult, mappingID uuid.UUID, mappingVersion int) error {
-	_, err := p.store.Transition(ctx, EventTransition{
+	tr := EventTransition{
 		EventID: item.Envelope.EventID, From: from, To: to,
 		ExpectedVersion: version, FencingToken: item.FencingToken,
 		AttemptCount: item.AttemptCount, FailureCode: code,
 		FailureClass: class, FailureMessage: message,
 		EngineResult: result, MappingID: mappingID, MappingVersion: mappingVersion,
-	})
+	}
+	tr.RecordAttempt = true
+	if to == contracts.StatusTerminalFailed || to == contracts.StatusEngineRejected {
+		tr.RecordDeadLetter = true
+	}
+	if to == contracts.StatusPosted || to == contracts.StatusNoFinancialImpact || to == contracts.StatusPartiallyPosted || to == contracts.StatusTerminalFailed || to == contracts.StatusEngineRejected {
+		tr.EnqueueOutboxNotify = true
+	}
+	_, err := p.store.Transition(ctx, tr)
 	return err
 }

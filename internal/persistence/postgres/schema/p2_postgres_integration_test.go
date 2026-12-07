@@ -157,11 +157,11 @@ func TestLifecycleStoreEnforcesConvoyAndRejectsStaleFencing(t *testing.T) {
 	if _, err := inbox.Save(context.Background(), testInboxEvent([]byte(`{"n":2}`), company, base.Add(time.Second), "convoy-2", "convoy-2", orderingKey)); err != nil {
 		t.Fatal(err)
 	}
-	item, ok, err := lifecycle.ClaimNext(context.Background(), "worker-p2-test", time.Minute)
+	item, ok, err := lifecycle.ClaimNext(context.Background(), "worker-p2-test", time.Minute, orchestration.ClaimPolicy{AllowUFISResumeWhenPostedSetExists: true})
 	if err != nil || !ok || item.Envelope.EventID != first.EventID {
 		t.Fatalf("ClaimNext() = %#v, %v, %v", item, ok, err)
 	}
-	if _, ok, err := lifecycle.ClaimNext(context.Background(), "worker-p2-test-2", time.Minute); err != nil || ok {
+	if _, ok, err := lifecycle.ClaimNext(context.Background(), "worker-p2-test-2", time.Minute, orchestration.ClaimPolicy{AllowUFISResumeWhenPostedSetExists: true}); err != nil || ok {
 		t.Fatalf("later convoy item should remain blocked: ok=%v err=%v", ok, err)
 	}
 	staleVersion := orchestration.EventTransition{EventID: item.Envelope.EventID, From: contracts.StatusProcessing, To: contracts.StatusTerminalFailed, ExpectedVersion: item.Version - 1, FencingToken: item.FencingToken}
@@ -182,7 +182,7 @@ func TestLifecycleStoreEnforcesConvoyAndRejectsStaleFencing(t *testing.T) {
 	if err != nil || version != item.Version+1 {
 		t.Fatalf("valid lifecycle transition version=%d err=%v", version, err)
 	}
-	if _, ok, err := lifecycle.ClaimNext(context.Background(), "worker-p2-terminal-test", time.Minute); err != nil || ok {
+	if _, ok, err := lifecycle.ClaimNext(context.Background(), "worker-p2-terminal-test", time.Minute, orchestration.ClaimPolicy{AllowUFISResumeWhenPostedSetExists: true}); err != nil || ok {
 		t.Fatalf("later convoy item should remain blocked after TERMINAL_FAILED: ok=%v err=%v", ok, err)
 	}
 }
@@ -209,7 +209,7 @@ func TestLifecycleStoreAllowsConvoyAfterNoFinancialImpact(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	item, ok, err := lifecycle.ClaimNext(context.Background(), "worker-p1-no-impact", time.Minute)
+	item, ok, err := lifecycle.ClaimNext(context.Background(), "worker-p1-no-impact", time.Minute, orchestration.ClaimPolicy{AllowUFISResumeWhenPostedSetExists: true})
 	if err != nil || !ok || item.Envelope.EventID != first.EventID {
 		t.Fatalf("ClaimNext first convoy item = %#v, %v, %v", item, ok, err)
 	}
@@ -226,7 +226,7 @@ func TestLifecycleStoreAllowsConvoyAfterNoFinancialImpact(t *testing.T) {
 		t.Fatalf("transition first convoy item to NO_FINANCIAL_IMPACT: %v", err)
 	}
 
-	item, ok, err = lifecycle.ClaimNext(context.Background(), "worker-p1-after-no-impact", time.Minute)
+	item, ok, err = lifecycle.ClaimNext(context.Background(), "worker-p1-after-no-impact", time.Minute, orchestration.ClaimPolicy{AllowUFISResumeWhenPostedSetExists: true})
 	if err != nil || !ok || item.Envelope.EventID != second.EventID {
 		t.Fatalf("ClaimNext later convoy item = %#v, %v, %v", item, ok, err)
 	}

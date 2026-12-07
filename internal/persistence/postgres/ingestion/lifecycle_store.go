@@ -24,7 +24,7 @@ func NewLifecycleStore(pool *pgxpool.Pool) (*LifecycleStore, error) {
 	return &LifecycleStore{pool: pool}, nil
 }
 
-func (s *LifecycleStore) ClaimNext(ctx context.Context, workerID string, lease time.Duration) (orchestration.WorkItem, bool, error) {
+func (s *LifecycleStore) ClaimNext(ctx context.Context, workerID string, lease time.Duration, policy orchestration.ClaimPolicy) (orchestration.WorkItem, bool, error) {
 	if s == nil || s.pool == nil || workerID == "" || lease <= 0 {
 		return orchestration.WorkItem{}, false, errors.New("postgres lifecycle: store, worker ID, and positive lease are required")
 	}
@@ -37,6 +37,7 @@ func (s *LifecycleStore) ClaimNext(ctx context.Context, workerID string, lease t
 	var item orchestration.WorkItem
 	var rawEnvelope []byte
 	var status string
+	allowUFIS := policy.AllowUFISResumeWhenPostedSetExists
 	err = tx.QueryRow(ctx, `
 		SELECT q.event_id, q.raw_payload_bytes, q.envelope, q.payload_digest,
 		       COALESCE(q.ordering_key, ''), q.status, q.version, q.fencing_token, q.attempt_count, q.retry_attempt
@@ -45,7 +46,7 @@ func (s *LifecycleStore) ClaimNext(ctx context.Context, workerID string, lease t
 			q.status IN ('ACCEPTED', 'QUEUED')
 			OR (q.status='RETRY_WAIT' AND q.next_retry_at <= NOW())
 			OR (q.status IN ('PROCESSING', 'SUBMITTED') AND q.lease_until <= NOW())
-			OR (q.status IN ('PARTIALLY_POSTED', 'RECONCILIATION_REQUIRED')
+			OR ($1::boolean AND q.status IN ('PARTIALLY_POSTED', 'RECONCILIATION_REQUIRED')
 			    AND EXISTS (SELECT 1 FROM posting_sets ps WHERE ps.parent_event_id=q.event_id)
 			    AND (q.lease_until IS NULL OR q.lease_until <= NOW()))
 		)
@@ -59,7 +60,7 @@ func (s *LifecycleStore) ClaimNext(ctx context.Context, workerID string, lease t
 		)
 		ORDER BY q.received_at ASC, q.event_id ASC
 		LIMIT 1
-		FOR UPDATE OF q SKIP LOCKED`).Scan(
+		FOR UPDATE OF q SKIP LOCKED`, allowUFIS).Scan(
 		&item.Envelope.EventID, &item.RawPayload, &rawEnvelope, &item.PayloadDigest,
 		&item.OrderingKey, &status, &item.Version, &item.FencingToken, &item.AttemptCount, &item.RetryAttempt)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -141,20 +142,22 @@ func (s *LifecycleStore) Transition(ctx context.Context, transition orchestratio
 	if err != nil {
 		return 0, fmt.Errorf("postgres lifecycle: compare-and-swap transition: %w", err)
 	}
-	if err := s.recordAttempt(ctx, tx, transition); err != nil {
-		return 0, err
+	if transition.RecordAttempt || transition.To == contracts.StatusSubmitted || transition.From == contracts.StatusSubmitted || transition.EngineResult != nil {
+		if err := s.recordAttempt(ctx, tx, transition); err != nil {
+			return 0, err
+		}
 	}
 	if transition.To == contracts.StatusSubmitted || transition.From == contracts.StatusSubmitted || transition.EngineResult != nil {
 		if err := s.recordSubmission(ctx, tx, transition); err != nil {
 			return 0, err
 		}
 	}
-	if transition.To == contracts.StatusTerminalFailed || transition.To == contracts.StatusEngineRejected {
+	if transition.RecordDeadLetter {
 		if err := s.recordDeadLetter(ctx, tx, transition); err != nil {
 			return 0, err
 		}
 	}
-	if transition.To == contracts.StatusPosted || transition.To == contracts.StatusNoFinancialImpact || transition.To == contracts.StatusPartiallyPosted || transition.To == contracts.StatusTerminalFailed || transition.To == contracts.StatusEngineRejected {
+	if transition.EnqueueOutboxNotify {
 		if err := s.enqueueTerminalNotification(ctx, tx, transition); err != nil {
 			return 0, err
 		}
