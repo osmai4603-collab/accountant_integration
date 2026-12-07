@@ -13,14 +13,16 @@ import (
 func (p *UFISProcessor) fail(ctx context.Context, item WorkItem, code, class, message string) error {
 	_, err := p.lifecycle.Transition(ctx, EventTransition{EventID: item.Envelope.EventID, From: item.Status,
 		To: contracts.StatusTerminalFailed, ExpectedVersion: item.Version, FencingToken: item.FencingToken,
-		AttemptCount: item.AttemptCount, FailureCode: code, FailureClass: class, FailureMessage: message})
+		AttemptCount: item.AttemptCount, FailureCode: code, FailureClass: class, FailureMessage: message,
+		RecordAttempt: false, RecordSubmission: false})
 	return err
 }
 
 func (p *UFISProcessor) transition(ctx context.Context, item WorkItem, to contracts.EventStatus, code, class, message string) error {
 	_, err := p.lifecycle.Transition(ctx, EventTransition{EventID: item.Envelope.EventID, From: item.Status, To: to,
 		ExpectedVersion: item.Version, FencingToken: item.FencingToken, AttemptCount: item.AttemptCount,
-		FailureCode: code, FailureClass: class, FailureMessage: message})
+		FailureCode: code, FailureClass: class, FailureMessage: message,
+		RecordAttempt: false, RecordSubmission: false})
 	return err
 }
 

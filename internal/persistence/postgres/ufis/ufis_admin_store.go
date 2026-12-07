@@ -12,7 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/osmai4603-collab/accountant_integration/internal/admin"
+	admin "github.com/osmai4603-collab/accountant_integration/internal/admin/port"
 )
 
 type UFISAdminStore struct{ pool *pgxpool.Pool }

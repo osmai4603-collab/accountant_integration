@@ -85,7 +85,7 @@ func initWorkerRuntime(ctx context.Context, cfg config.Config, logger *slog.Logg
 	if err != nil {
 		return fail(err)
 	}
-	mapper, err := mapping.NewService(identityMappingStore, os.Getenv("WORKER_ACTOR_ID"))
+	mapper, err := mapping.NewService(identityMappingStore, cfg.WorkerActorID)
 	if err != nil {
 		return fail(err)
 	}

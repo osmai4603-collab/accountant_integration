@@ -194,6 +194,35 @@ var _ = netguard.NewPublicHTTPClient
 	t.Fatalf("fixture violations did not include rule %q: %v", want, violations)
 }
 
+func TestArchitectureImportBoundariesRejectsPostgresAdminImportFixture(t *testing.T) {
+	root := t.TempDir()
+	fixtureFile := filepath.Join(root, "internal", "persistence", "postgres", "admin", "store.go")
+	if err := os.MkdirAll(filepath.Dir(fixtureFile), 0o755); err != nil {
+		t.Fatalf("create fixture directory: %v", err)
+	}
+	fixture := `package admin
+
+import "github.com/osmai4603-collab/accountant_integration/internal/admin"
+
+var _ = admin.EventStore(nil)
+`
+	if err := os.WriteFile(fixtureFile, []byte(fixture), 0o644); err != nil {
+		t.Fatalf("write forbidden fixture: %v", err)
+	}
+
+	violations, err := findArchitectureViolations(root)
+	if err != nil {
+		t.Fatalf("scan forbidden fixture: %v", err)
+	}
+	want := "persistence/postgres adapters must import internal/admin/port, not internal/admin"
+	for _, violation := range violations {
+		if violation.rule == want && violation.importPath == integrationModule+"/internal/admin" {
+			return
+		}
+	}
+	t.Fatalf("fixture violations did not include postgres -> admin boundary rule: %v", violations)
+}
+
 func TestArchitectureImportBoundariesRejectsAPIAdminPostgresFixture(t *testing.T) {
 	root := t.TempDir()
 	fixtureFile := filepath.Join(root, "cmd", "api", "main.go")
@@ -405,6 +434,14 @@ func findArchitectureViolations(root string) ([]architectureViolation, error) {
 					violations = append(violations, architectureViolation{
 						file: relativeFile, importPath: importPath,
 						rule: "internal/reliability must not implement HTTP transport (use internal/outboxhttp)",
+					})
+				}
+
+				if strings.HasPrefix(packagePath, integrationModule+"/internal/persistence/postgres/") &&
+					importPath == integrationModule+"/internal/admin" {
+					violations = append(violations, architectureViolation{
+						file: relativeFile, importPath: importPath,
+						rule: "persistence/postgres adapters must import internal/admin/port, not internal/admin",
 					})
 				}
 

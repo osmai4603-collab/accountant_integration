@@ -70,6 +70,7 @@ type EventTransition struct {
 	// Side effect intents (Phase 3 ARCH-002). When set, persistence layer should
 	// execute them inside the same transaction instead of inferring from To.
 	RecordAttempt       bool
+	RecordSubmission    bool
 	RecordDeadLetter    bool
 	EnqueueOutboxNotify bool
 }
@@ -233,7 +234,8 @@ func (p *Processor) ProcessOne(ctx context.Context) (bool, error) {
 		To: contracts.StatusSubmitted, ExpectedVersion: item.Version,
 		FencingToken: item.FencingToken, AttemptCount: item.AttemptCount,
 		MappingID: mapped.MappingID, MappingVersion: mapped.MappingVersion,
-		RecordAttempt: true,
+		RecordAttempt:    true,
+		RecordSubmission: true,
 	})
 	if err != nil {
 		return true, err

@@ -59,6 +59,11 @@ func CheckIntegrationSchema(ctx context.Context, pool *pgxpool.Pool) error {
 		   )
 		   AND EXISTS (
 			SELECT 1 FROM information_schema.columns
+			WHERE table_schema=current_schema() AND table_name='outbox_messages'
+			  AND column_name='fencing_token'
+		   )
+		   AND EXISTS (
+			SELECT 1 FROM information_schema.columns
 			WHERE table_schema=current_schema() AND table_name='reconciliation_items'
 			  AND column_name='posting_disposition'
 		   )
@@ -112,7 +117,7 @@ func CheckIntegrationSchema(ctx context.Context, pool *pgxpool.Pool) error {
 		return fmt.Errorf("postgres: inspect integration schema: %w", err)
 	}
 	if !ready {
-		return errors.New("postgres: integration schema is missing; apply migrations/000001_init_integration_core.up.sql through migrations/000016_engine_submission_failure_details.up.sql")
+		return errors.New("postgres: integration schema is missing; apply migrations/000001_init_integration_core.up.sql through migrations/000017_outbox_fencing_token.up.sql")
 	}
 	return nil
 }

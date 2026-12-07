@@ -44,8 +44,9 @@ func (p *Processor) recordSubmissionFailure(ctx context.Context, item WorkItem, 
 			FailureCode: "ENGINE_RESULT_UNKNOWN", FailureClass: "reconciliation",
 			FailureMessage: "engine submission outcome is unknown",
 			EngineResult:   &result, MappingID: mapped.MappingID,
-			MappingVersion: mapped.MappingVersion,
-			RecordAttempt:  true,
+			MappingVersion:   mapped.MappingVersion,
+			RecordAttempt:    true,
+			RecordSubmission: true,
 		})
 		if err != nil {
 			return err
@@ -90,7 +91,8 @@ func (p *Processor) scheduleRetry(ctx context.Context, item WorkItem, from contr
 		ExpectedVersion: version, FencingToken: item.FencingToken, AttemptCount: item.AttemptCount,
 		FailureCode: code, FailureClass: class, FailureMessage: message,
 		MappingID: mapped.MappingID, MappingVersion: mapped.MappingVersion, NextRetryAt: decision.nextRetryAt,
-		RecordAttempt: true,
+		RecordAttempt:    true,
+		RecordSubmission: from == contracts.StatusSubmitted || result != nil,
 	})
 	return err
 }
@@ -112,6 +114,7 @@ func (p *Processor) transitionAtVersion(ctx context.Context, item WorkItem, from
 		EngineResult: result, MappingID: mappingID, MappingVersion: mappingVersion,
 	}
 	tr.RecordAttempt = true
+	tr.RecordSubmission = from == contracts.StatusSubmitted || to == contracts.StatusSubmitted || result != nil
 	if to == contracts.StatusTerminalFailed || to == contracts.StatusEngineRejected {
 		tr.RecordDeadLetter = true
 	}

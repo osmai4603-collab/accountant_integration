@@ -44,6 +44,7 @@ type Config struct {
 	// WorkerHealthAddr enables the optional worker health server. Empty means
 	// disabled, which avoids colliding with cmd/api's HTTP_ADDR locally.
 	WorkerHealthAddr string
+	WorkerActorID    string
 
 	WorkerPollWait              time.Duration
 	WorkerBatch                 int
@@ -88,6 +89,7 @@ func Load(serviceName string) (Config, error) {
 		HTTPRateLimitBurst:      intOrDefault("HTTP_RATE_LIMIT_BURST", 40),
 		DrainDelay:              drainDefault,
 		WorkerHealthAddr:        strings.TrimSpace(os.Getenv("WORKER_HEALTH_ADDR")),
+		WorkerActorID:           strings.TrimSpace(os.Getenv("WORKER_ACTOR_ID")),
 		WorkerPollWait:          2 * time.Second,
 		WorkerBatch:             intOrDefault("WORKER_BATCH_SIZE", 50),
 		WorkerConcurrency:       1,

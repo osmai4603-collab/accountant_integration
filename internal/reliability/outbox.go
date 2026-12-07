@@ -17,13 +17,14 @@ type OutboxMessage struct {
 	IdempotencyKey string
 	Traceparent    string
 	AttemptCount   int
+	FencingToken   int64
 }
 
 type OutboxStore interface {
 	ClaimNext(context.Context, string, time.Duration) (OutboxMessage, bool, error)
-	MarkDelivered(context.Context, string, string, string) error
-	MarkRetry(context.Context, string, time.Time, string, string) error
-	MarkDeadLetter(context.Context, string, string, string) error
+	MarkDelivered(context.Context, string, string, string, int64) error
+	MarkRetry(context.Context, string, time.Time, string, string, int64) error
+	MarkDeadLetter(context.Context, string, string, string, int64) error
 }
 
 type OutboxPublisher interface {
@@ -63,7 +64,7 @@ func (r *OutboxRelay) ProcessOne(ctx context.Context) (bool, error) {
 	}
 	if err != nil {
 		if message.AttemptCount >= r.policy.MaxAttempts {
-			if markErr := r.store.MarkDeadLetter(ctx, message.ID, "OUTBOX_ATTEMPTS_EXHAUSTED", r.owner); markErr != nil {
+			if markErr := r.store.MarkDeadLetter(ctx, message.ID, "OUTBOX_ATTEMPTS_EXHAUSTED", r.owner, message.FencingToken); markErr != nil {
 				return true, errors.Join(err, markErr)
 			}
 			return true, err
@@ -72,12 +73,12 @@ func (r *OutboxRelay) ProcessOne(ctx context.Context) (bool, error) {
 		if scheduleErr != nil {
 			return true, errors.Join(err, scheduleErr)
 		}
-		if markErr := r.store.MarkRetry(ctx, message.ID, next, "PUBLISH_FAILED", r.owner); markErr != nil {
+		if markErr := r.store.MarkRetry(ctx, message.ID, next, "PUBLISH_FAILED", r.owner, message.FencingToken); markErr != nil {
 			return true, errors.Join(err, markErr)
 		}
 		return true, err
 	}
-	if err := r.store.MarkDelivered(ctx, message.ID, signature, r.owner); err != nil {
+	if err := r.store.MarkDelivered(ctx, message.ID, signature, r.owner, message.FencingToken); err != nil {
 		return true, err
 	}
 	return true, nil

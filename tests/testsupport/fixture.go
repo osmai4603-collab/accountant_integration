@@ -382,6 +382,7 @@ func newIntegrationPool(t *testing.T, ctx context.Context, dsn string) *pgxpool.
 		"000014_outbox_fencing_and_terminal_status.up.sql",
 		"000015_convoy_unblock_audit.up.sql",
 		"000016_engine_submission_failure_details.up.sql",
+		"000017_outbox_fencing_token.up.sql",
 	} {
 		migration, err := os.ReadFile(filepath.Join(repoRoot(), "migrations", name))
 		if err != nil {

@@ -31,13 +31,13 @@ func (s *OutboxStore) ClaimNext(ctx context.Context, workerID string, lease time
 	defer func() { _ = tx.Rollback(ctx) }()
 	var message reliability.OutboxMessage
 	err = tx.QueryRow(ctx, `
-		SELECT id, event_id, destination, payload, idempotency_key, traceparent, attempt_count
+		SELECT id, event_id, destination, payload, idempotency_key, traceparent, attempt_count, fencing_token
 		FROM outbox_messages
 		WHERE ((status IN ('PENDING','RETRY_WAIT') AND (next_retry_at IS NULL OR next_retry_at <= NOW()))
 		   OR (status='PROCESSING' AND lease_until <= NOW()))
 		ORDER BY created_at, id
 		LIMIT 1 FOR UPDATE SKIP LOCKED`).Scan(&message.ID, &message.EventID,
-		&message.Destination, &message.Payload, &message.IdempotencyKey, &message.Traceparent, &message.AttemptCount)
+		&message.Destination, &message.Payload, &message.IdempotencyKey, &message.Traceparent, &message.AttemptCount, &message.FencingToken)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return reliability.OutboxMessage{}, false, nil
 	}
@@ -45,11 +45,13 @@ func (s *OutboxStore) ClaimNext(ctx context.Context, workerID string, lease time
 		return reliability.OutboxMessage{}, false, fmt.Errorf("postgres outbox: select pending message: %w", err)
 	}
 	message.AttemptCount++
-	_, err = tx.Exec(ctx, `
+	err = tx.QueryRow(ctx, `
 		UPDATE outbox_messages
 		SET status='PROCESSING', attempt_count=$2, lease_owner=$3,
-		    lease_until=NOW()+($4 * INTERVAL '1 millisecond')
-		WHERE id=$1`, message.ID, message.AttemptCount, workerID, lease.Milliseconds())
+		    lease_until=NOW()+($4 * INTERVAL '1 millisecond'),
+		    fencing_token=fencing_token+1
+		WHERE id=$1
+		RETURNING fencing_token`, message.ID, message.AttemptCount, workerID, lease.Milliseconds()).Scan(&message.FencingToken)
 	if err != nil {
 		return reliability.OutboxMessage{}, false, fmt.Errorf("postgres outbox: lease message: %w", err)
 	}
@@ -59,7 +61,7 @@ func (s *OutboxStore) ClaimNext(ctx context.Context, workerID string, lease time
 	return message, true, nil
 }
 
-func (s *OutboxStore) MarkDelivered(ctx context.Context, id, signature, workerID string) error {
+func (s *OutboxStore) MarkDelivered(ctx context.Context, id, signature, workerID string, fencingToken int64) error {
 	if s == nil || s.pool == nil || id == "" || signature == "" || workerID == "" {
 		return errors.New("postgres outbox: store, message ID, signature, and worker ID are required")
 	}
@@ -67,7 +69,8 @@ func (s *OutboxStore) MarkDelivered(ctx context.Context, id, signature, workerID
 		UPDATE outbox_messages
 		SET status='DELIVERED', delivered_at=NOW(), signature=$2,
 		    lease_owner=NULL, lease_until=NULL, last_error_code=''
-		WHERE id=$1 AND status='PROCESSING' AND lease_owner=$3`, id, signature, workerID)
+		WHERE id=$1 AND status='PROCESSING' AND lease_owner=$3 AND fencing_token=$4`,
+		id, signature, workerID, fencingToken)
 	if err != nil {
 		return fmt.Errorf("postgres outbox: mark delivered: %w", err)
 	}
@@ -77,7 +80,7 @@ func (s *OutboxStore) MarkDelivered(ctx context.Context, id, signature, workerID
 	return nil
 }
 
-func (s *OutboxStore) MarkRetry(ctx context.Context, id string, next time.Time, code, workerID string) error {
+func (s *OutboxStore) MarkRetry(ctx context.Context, id string, next time.Time, code, workerID string, fencingToken int64) error {
 	if s == nil || s.pool == nil || id == "" || next.IsZero() || code == "" || workerID == "" {
 		return errors.New("postgres outbox: store, message ID, retry time, error code, and worker ID are required")
 	}
@@ -85,7 +88,8 @@ func (s *OutboxStore) MarkRetry(ctx context.Context, id string, next time.Time, 
 		UPDATE outbox_messages
 		SET status='RETRY_WAIT', next_retry_at=$2, last_error_code=$3,
 		    lease_owner=NULL, lease_until=NULL
-		WHERE id=$1 AND status='PROCESSING' AND lease_owner=$4`, id, next, code, workerID)
+		WHERE id=$1 AND status='PROCESSING' AND lease_owner=$4 AND fencing_token=$5`,
+		id, next, code, workerID, fencingToken)
 	if err != nil {
 		return fmt.Errorf("postgres outbox: schedule retry: %w", err)
 	}
@@ -95,7 +99,7 @@ func (s *OutboxStore) MarkRetry(ctx context.Context, id string, next time.Time, 
 	return nil
 }
 
-func (s *OutboxStore) MarkDeadLetter(ctx context.Context, id, code, workerID string) error {
+func (s *OutboxStore) MarkDeadLetter(ctx context.Context, id, code, workerID string, fencingToken int64) error {
 	if s == nil || s.pool == nil || id == "" || code == "" || workerID == "" {
 		return errors.New("postgres outbox: store, message ID, error code, and worker ID are required")
 	}
@@ -103,7 +107,8 @@ func (s *OutboxStore) MarkDeadLetter(ctx context.Context, id, code, workerID str
 		UPDATE outbox_messages
 		SET status='DEAD_LETTER', next_retry_at=NULL, last_error_code=$2,
 		    lease_owner=NULL, lease_until=NULL
-		WHERE id=$1 AND status='PROCESSING' AND lease_owner=$3`, id, code, workerID)
+		WHERE id=$1 AND status='PROCESSING' AND lease_owner=$3 AND fencing_token=$4`,
+		id, code, workerID, fencingToken)
 	if err != nil {
 		return fmt.Errorf("postgres outbox: mark dead letter: %w", err)
 	}

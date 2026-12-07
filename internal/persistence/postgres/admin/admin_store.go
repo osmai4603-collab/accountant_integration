@@ -9,7 +9,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/osmai4603-collab/accountant_integration/internal/admin"
+	admin "github.com/osmai4603-collab/accountant_integration/internal/admin/port"
 )
 
 var ErrAdminEventNotFound = errors.New("postgres admin: scoped event not found")

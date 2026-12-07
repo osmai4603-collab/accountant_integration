@@ -6,14 +6,15 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+	adminport "github.com/osmai4603-collab/accountant_integration/internal/admin/port"
 	"github.com/osmai4603-collab/accountant_integration/internal/connectors"
 	"github.com/osmai4603-collab/accountant_integration/internal/security"
 )
 
 // Type aliases and errors for backward compatibility; canonical definitions live in internal/connectors.
 type ConnectorRegistration = connectors.ConnectorRegistration
-type ConnectorAdminStore = connectors.ConnectorAdminStore
-type ConnectorSystemChecker = connectors.ConnectorSystemChecker
+type ConnectorAdminStore = adminport.ConnectorAdminStore
+type ConnectorSystemChecker = adminport.ConnectorSystemChecker
 
 var (
 	ErrConnectorSystemNotFound = connectors.ErrConnectorSystemNotFound

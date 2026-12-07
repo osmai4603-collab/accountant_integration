@@ -11,6 +11,8 @@ import (
 	"strings"
 	"time"
 
+	adminport "github.com/osmai4603-collab/accountant_integration/internal/admin/port"
+
 	"github.com/google/uuid"
 )
 
@@ -31,10 +33,7 @@ var ErrInvalidEventCursor = errors.New("admin: invalid event cursor")
 
 // EventCursor is the keyset boundary for listing events ordered by
 // (received_at DESC, event_id DESC).
-type EventCursor struct {
-	ReceivedAt time.Time
-	EventID    string
-}
+type EventCursor = adminport.EventCursor
 
 // NormalizeEventLimit preserves the historical API behaviour: non-positive,
 // non-numeric, and above-cap values fall back to the default page size.

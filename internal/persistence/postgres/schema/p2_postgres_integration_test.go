@@ -77,6 +77,7 @@ func newIsolatedIntegrationDB(t *testing.T) *pgxpool.Pool {
 		"000014_outbox_fencing_and_terminal_status.up.sql",
 		"000015_convoy_unblock_audit.up.sql",
 		"000016_engine_submission_failure_details.up.sql",
+		"000017_outbox_fencing_token.up.sql",
 	} {
 		migration, err := os.ReadFile(filepath.Join("../../../../migrations", name))
 		if err != nil {
@@ -434,16 +435,21 @@ func TestP2OutboxLeaseFencingAndTerminalMigration(t *testing.T) {
 	if err != nil || !ok || message.ID != id.String() {
 		t.Fatalf("claim outbox message: ok=%v id=%q err=%v", ok, message.ID, err)
 	}
-	if err := store.MarkDelivered(ctx, message.ID, "sha256=test", "worker-b"); err == nil {
+	if err := store.MarkDelivered(ctx, message.ID, "sha256=test", "worker-b", message.FencingToken); err == nil {
 		t.Fatal("stale worker delivered an outbox message")
 	}
-	if err := store.MarkRetry(ctx, message.ID, time.Now().Add(time.Minute), "PUBLISH_FAILED", "worker-b"); err == nil {
+	if err := store.MarkRetry(ctx, message.ID, time.Now().Add(time.Minute), "PUBLISH_FAILED", "worker-b", message.FencingToken); err == nil {
 		t.Fatal("stale worker scheduled an outbox retry")
 	}
-	if err := store.MarkDeadLetter(ctx, message.ID, "OUTBOX_ATTEMPTS_EXHAUSTED", "worker-b"); err == nil {
+	if err := store.MarkDeadLetter(ctx, message.ID, "OUTBOX_ATTEMPTS_EXHAUSTED", "worker-b", message.FencingToken); err == nil {
 		t.Fatal("stale worker dead-lettered an outbox message")
 	}
-	if err := store.MarkDeadLetter(ctx, message.ID, "OUTBOX_ATTEMPTS_EXHAUSTED", "worker-a"); err != nil {
+	if message.FencingToken > 0 {
+		if err := store.MarkDelivered(ctx, message.ID, "sha256=stale", "worker-a", message.FencingToken-1); err == nil {
+			t.Fatal("stale fencing token delivered an outbox message")
+		}
+	}
+	if err := store.MarkDeadLetter(ctx, message.ID, "OUTBOX_ATTEMPTS_EXHAUSTED", "worker-a", message.FencingToken); err != nil {
 		t.Fatalf("lease owner dead-lettered message: %v", err)
 	}
 	var status string

@@ -143,12 +143,12 @@ func (s *LifecycleStore) Transition(ctx context.Context, transition orchestratio
 	if err != nil {
 		return 0, fmt.Errorf("postgres lifecycle: compare-and-swap transition: %w", err)
 	}
-	if transition.RecordAttempt || transition.To == contracts.StatusSubmitted || transition.From == contracts.StatusSubmitted || transition.EngineResult != nil {
+	if transition.RecordAttempt {
 		if err := s.recordAttempt(ctx, tx, transition); err != nil {
 			return 0, err
 		}
 	}
-	if transition.To == contracts.StatusSubmitted || transition.From == contracts.StatusSubmitted || transition.EngineResult != nil {
+	if transition.RecordSubmission {
 		if err := s.recordSubmission(ctx, tx, transition); err != nil {
 			return 0, err
 		}
