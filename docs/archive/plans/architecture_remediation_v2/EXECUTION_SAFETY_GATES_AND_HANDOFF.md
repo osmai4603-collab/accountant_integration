@@ -1,6 +1,9 @@
 # دليل بوابات السلامة (`G0`–`G8`) وعقد التسليم (`execution-safety` v2.0.0)
 
-- **المرجع:** [execution-safety/SKILL.md](../../../.agent/skills/execution_plan_safety/execution-safety/SKILL.md) و[execute-plan-lifecycle/SKILL.md](../../../.agent/skills/execution_plan_safety/execute-plan-lifecycle/SKILL.md)
+> [!NOTE]
+> **وثيقة مؤرشفة:** هذا الدليل تابع لخطة مكتملة. راجع [الخطة الرئيسية](../architecture_remediation_v2_impl_plan.md) و[حالة المشروع المعتمدة](../../../../CURRENT_PROJECT_STATUS.md).
+
+- **المرجع:** [execution-safety/SKILL.md](../../../../.agent/skills/execution_plan_safety/execution-safety/SKILL.md) و[execute-plan-lifecycle/SKILL.md](../../../../.agent/skills/execution_plan_safety/execute-plan-lifecycle/SKILL.md)
 - **إصدار عقد التسليم:** `handoff_schema_version: "1.0"`
 
 ---

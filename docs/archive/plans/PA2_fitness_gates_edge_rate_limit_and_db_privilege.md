@@ -1,7 +1,10 @@
 # المرحلة `P2` — بوابات اللياقة المعمارية وتوثيق الحافة وأقل امتياز
 
+> [!NOTE]
+> **وثيقة مؤرشفة:** الخطة منفذة ومغلقة. لا تُستخدم كمصدر للحالة الحالية؛ راجع [حالة المشروع المعتمدة](../../../CURRENT_PROJECT_STATUS.md) وسجلات الإغلاق [ARD-PA2-01](../../ard/ARD-PA2-01.md) إلى [ARD-PA2-03](../../ard/ARD-PA2-03.md).
+
 - **الخطة الرئيسية:** [post_audit_remediation_impl_plan.md](post_audit_remediation_impl_plan.md)
-- **المرجع المعماري:** `ARCH-006` و`ARCH-003` و`ARCH-005` و`ARCH-008` في [ARCHITECTURE_AUDIT_REPORT_2026-12-07.md](../archive/analysis_reports/ARCHITECTURE_AUDIT_REPORT_AR.md)
+- **المرجع المعماري:** `ARCH-006` و`ARCH-003` و`ARCH-005` و`ARCH-008` في [ARCHITECTURE_AUDIT_REPORT_2026-12-07.md](../analysis_reports/ARCHITECTURE_AUDIT_REPORT_AR.md)
 
 ---
 

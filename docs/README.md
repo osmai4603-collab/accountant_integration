@@ -20,17 +20,20 @@
 | [`analysis/`](./analysis/) | تحليلات وبحوث وتقييمات | نشط (تاريخي/تحليلي) |
 | [`analysis/evaluation/`](./analysis/evaluation/) | تقارير التقييم | نشط (أحدث تقييم: `PROJECT_EVALUATION_P21_AR.md`) |
 | [`analysis/proposals/`](./analysis/proposals/) | مقترحات مستقبلية غير منفذة (لا تُستخدم كمصدر حالة) | مقترح/مرجعي |
+| [`plans/`](./plans/) | خطط التنفيذ النشطة فقط؛ لا توجد خطط نشطة حالياً | حاوية نشطة |
 | [`references/architectures/`](./references/architectures/) | مراجع معمارية نظرية دائمة | مرجعي |
 | [`ard/`](./ard/) | سجلات قرارات/أدلة إغلاق المراحل | نشط (سجل أدلة) |
 | [`archive/`](./archive/) | وثائق تاريخية مؤرشفة (لا تُستخدم كمصدر حالة) | مؤرشف |
 | [`archive/analysis/`](./archive/analysis/) | تحليلات/تقييمات سابقة مؤرشفة | مؤرشف |
 | [`archive/analysis_reports/`](./archive/analysis_reports/) | مراجعات وتقارير ARCH التنفيذية المؤرشفة بتاريخ 2026-12-07 وما قبلها | مؤرشف/خط أساس تاريخي |
-| [`archive/plans/`](./archive/plans/) | خطط تنفيذ منتهية (`P1`–`P21` وغيرها) | مؤرشف/مكتمل |
+| [`archive/plans/`](./archive/plans/) | خطط التنفيذ المكتملة وملفات مراحلها (`P1`–`P21` وغيرها) | مؤرشف/مكتمل |
 | [`archive/plans/architecture_remediation_impl_plan.md`](./archive/plans/architecture_remediation_impl_plan.md) | الخطة المكتملة P1–P3 لمعالجة الفجوات المعمارية والموثوقية | مؤرشف/سياق تاريخي |
 | [`archive/plans/P1_critical_containment_and_ufis_resilience.md`](./archive/plans/P1_critical_containment_and_ufis_resilience.md) | تفاصيل المرحلة P1 المكتملة | مؤرشف/سياق تاريخي |
 | [`archive/plans/P2_outbox_fencing_and_pipeline_unification.md`](./archive/plans/P2_outbox_fencing_and_pipeline_unification.md) | تفاصيل المرحلة P2 المكتملة | مؤرشف/سياق تاريخي |
 | [`archive/plans/P3_config_hardening_and_rate_limit_bounds.md`](./archive/plans/P3_config_hardening_and_rate_limit_bounds.md) | تفاصيل المرحلة P3 المكتملة | مؤرشف/سياق تاريخي |
-| [`plans/post_audit_remediation_impl_plan.md`](./plans/post_audit_remediation_impl_plan.md) | خطة PA1–PA3 لمعالجة نتائج التدقيق المعماري اللاحق | منفذة/مؤرشف عند استبدالها بخطة أحدث |
+| [`archive/plans/post_audit_remediation_impl_plan.md`](./archive/plans/post_audit_remediation_impl_plan.md) | خطة PA1–PA3 لمعالجة نتائج التدقيق المعماري اللاحق | مكتملة/مؤرشفة |
+| [`archive/plans/sales_only_focus_impl_plan.md`](./archive/plans/sales_only_focus_impl_plan.md) | خطة حصر المنظومة في قطاع المبيعات | مكتملة/مؤرشفة |
+| [`archive/plans/architecture_remediation_v2_impl_plan.md`](./archive/plans/architecture_remediation_v2_impl_plan.md) | خطة معالجة الملاحظات المعمارية v2 وملفات مراحلها | مكتملة/مؤرشفة |
 
 ## قواعد الإغلاق والأرشفة
 
@@ -38,6 +41,7 @@
 - توثيق إغلاق المراحل من `P14` فصاعداً يعتمد على سجلات `ARD-Pxx-yy.md` داخل `docs/ard/` بوصفها أدلة الإغلاق النشطة، مع اعتماد [../CURRENT_PROJECT_STATUS.md](../CURRENT_PROJECT_STATUS.md) كمصدر الحقيقة الوحيد للحالة الحالية.
 - حقل `Commit: غير متاح` في سجلات `ard/` يعني أن سجل الإغلاق كُتب كلقطة مهمة قبل تثبيت الالتزام على `main`؛ ويُستدل على الالتزام النهائي من حالة المستودع/سجل الحالة المعتمد.
 - أي ملف يُنقل إلى `docs/archive/` يجب أن يحمل شارة أرشفة (`> [!NOTE]`) تشير إلى البديل/المرجع المعتمد.
+- تحفظ الخطط قيد التنفيذ في [`plans/`](./plans/)؛ وعند اكتمالها تُنقل الخطة وجميع ملفات مراحلها إلى [`archive/plans/`](./archive/plans/) وتُحدّث الروابط وسجل هذا الدليل.
 
 ## هرمية مصادر الحقيقة (مصدر الحقيقة المعتمد)
 

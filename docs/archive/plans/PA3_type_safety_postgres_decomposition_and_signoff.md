@@ -1,13 +1,16 @@
 # المرحلة `P3` — سلامة الأنواع وتفكيك حزمة التخزين وبوابة الاعتماد الشاملة
 
+> [!NOTE]
+> **وثيقة مؤرشفة:** الخطة منفذة ومغلقة. لا تُستخدم كمصدر للحالة الحالية؛ راجع [حالة المشروع المعتمدة](../../../CURRENT_PROJECT_STATUS.md) وسجلات الإغلاق [ARD-PA3-01](../../ard/ARD-PA3-01.md) و[ARD-PA3-02](../../ard/ARD-PA3-02.md) و[ARD-P3-03](../../ard/ARD-P3-03.md).
+
 - **الخطة الرئيسية:** [post_audit_remediation_impl_plan.md](post_audit_remediation_impl_plan.md)
-- **المرجع المعماري:** `ARCH-007` و`ARCH-004` في [ARCHITECTURE_AUDIT_REPORT_2026-12-07.md](../archive/analysis_reports/ARCHITECTURE_AUDIT_REPORT_AR.md)
+- **المرجع المعماري:** `ARCH-007` و`ARCH-004` في [ARCHITECTURE_AUDIT_REPORT_2026-12-07.md](../analysis_reports/ARCHITECTURE_AUDIT_REPORT_AR.md)
 
 ---
 
 ## `P3-01` — استبدال `interface{}` في `prepareClaimed` بمنفذ `CanonicalEventStore` صريح (`ARCH-007`)
 
-1. **المشكلة التي تحلها:** تقبل دالة `prepareClaimed` في [internal/orchestration/prepare.go](../../internal/orchestration/prepare.go) معامل `canonicalStore interface{}` وتجري `canonicalStore.(CanonicalEventStore)` وقت التشغيل، مما يخفي الاعتمادية عن توقيع الدالة ويسمح بتخطي حفظ الحدث القياسي بصمت.
+1. **المشكلة التي تحلها:** تقبل دالة `prepareClaimed` في [internal/orchestration/prepare.go](../../../internal/orchestration/prepare.go) معامل `canonicalStore interface{}` وتجري `canonicalStore.(CanonicalEventStore)` وقت التشغيل، مما يخفي الاعتمادية عن توقيع الدالة ويسمح بتخطي حفظ الحدث القياسي بصمت.
 2. **الهدف الذي تحققه:** استبدال `interface{}` بواجهة `CanonicalEventStore` الصريحة لتحقيق أمان الأنواع وقت الترجمة (`compile-time type safety`).
 3. **نطاق المهمة:**
    - *يشمل:* `internal/orchestration/prepare.go`، ومواضع استدعائها في `processor.go` / `ufis_processor.go` (إن تغيرت)، و`internal/orchestration/processor_test.go`.

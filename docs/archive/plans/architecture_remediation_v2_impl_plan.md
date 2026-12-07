@@ -1,19 +1,22 @@
 # الخطة التنفيذية — معالجة الملاحظات المعمارية (`architecture_remediation_v2`)
 
+> [!NOTE]
+> **وثيقة مؤرشفة:** اكتملت مهام الخطة واعتمدت مراحلها. لا تُستخدم كمصدر للحالة الحالية؛ راجع [حالة المشروع المعتمدة](../../../CURRENT_PROJECT_STATUS.md) وسجلات الإغلاق في [docs/ard/](../../ard/).
+
 - **نوع الخطة:** `architecture_remediation_v2`
 - **الغرض:** معالجة المخاطر المعمارية، وانتهاكات حدود المسؤوليات، والاقتران التشغيلي، وضعف الترابط المرصودة في تقرير المراجعة المعمارية المستقلة مع الالتزام التام ببوابات سلامة التنفيذ.
-- **المرجع:** [ARCHITECTURE_AUDIT_REPORT_AR.md](../docs/analysis_audit/ARCHITECTURE_AUDIT_REPORT_AR.md) (المراجعة `ad1eabf`، بتاريخ `2026-12-08`)
+- **المرجع:** [ARCHITECTURE_AUDIT_REPORT_AR.md](../../analysis_audit/ARCHITECTURE_AUDIT_REPORT_AR.md) (المراجعة `ad1eabf`، بتاريخ `2026-12-08`)
 - **معيار الحوكمة:** مهارة `execute-plan-lifecycle` (`v2.0.0`) + مهارة `execution-safety` (`v2.0.0`) + عقد التسليم (`handoff_schema_version: 1.0`)
 - **تاريخ الإنشاء:** 2026-12-08
 - **آخر تحديث:** 2026-12-08
 
 > **هيكل تقسيم الخطة:**  
-> تم حفظ الخطة الرئيسية هنا في `docs/architecture_remediation_v2_impl_plan.md`، وتفصيل خطوات التنفيذ العميقة وبوابات السلامة في المجلد المخصص [docs/plans/architecture_remediation_v2/](plans/architecture_remediation_v2/):
+> حُفظت الخطة الرئيسية وملفات مراحلها معاً في [مجلد أرشيف الخطط](.) بعد اكتمال التنفيذ:
 >
-> - [P1 — فك الاقتران التشغيلي وتحسين المسار الحرج لـ UFIS](plans/architecture_remediation_v2/P1_operational_decoupling_and_ufis_hotpath.md)
-> - [P2 — فصل حدود الطبقات وتحصين Outbox وتنظيف التخزين](plans/architecture_remediation_v2/P2_boundary_refactoring_and_outbox_fencing.md)
-> - [P3 — توحيد التنسيق وفحص الأداء وتحديث اللياقة والتوثيق](plans/architecture_remediation_v2/P3_orchestration_unification_and_verification.md)
-> - [دليل بوابات السلامة (`G0`–`G8`) وعقد التسليم](plans/architecture_remediation_v2/EXECUTION_SAFETY_GATES_AND_HANDOFF.md)
+> - [P1 — فك الاقتران التشغيلي وتحسين المسار الحرج لـ UFIS](architecture_remediation_v2/P1_operational_decoupling_and_ufis_hotpath.md)
+> - [P2 — فصل حدود الطبقات وتحصين Outbox وتنظيف التخزين](architecture_remediation_v2/P2_boundary_refactoring_and_outbox_fencing.md)
+> - [P3 — توحيد التنسيق وفحص الأداء وتحديث اللياقة والتوثيق](architecture_remediation_v2/P3_orchestration_unification_and_verification.md)
+> - [دليل بوابات السلامة (`G0`–`G8`) وعقد التسليم](architecture_remediation_v2/EXECUTION_SAFETY_GATES_AND_HANDOFF.md)
 
 ---
 
@@ -31,13 +34,13 @@
 
 | المهمة | المرحلة | الحالة | الاعتماديات | سبب الحجب/الإجراء المطلوب | ملف ARD |
 | --- | --- | --- | --- | --- | --- |
-| `P1-01` | `P1` | منفذة ومتحققة | لا شيء | أزيلت جاهزية المحرك من startup/readiness، وواجهات Worker وReplay محمية وفق الخطة | [ARD-P1-remediation-v2-01.md](ard/ARD-P1-remediation-v2-01.md) |
-| `P1-02` | `P1` | منفذة ومتحققة | لا شيء | المسار الجديد PENDING يتجاوز GetStatus ويحتفظ بمسار الاستئناف | [ARD-P1-remediation-v2-02.md](ard/ARD-P1-remediation-v2-02.md) |
-| `P2-01` | `P2` | منفذة ومتحققة | `P1` (اكتمال جميع مهامها واعتماد المرحلة) | منفذ ومتحقق ضمن اعتماد P2 | [ARD-P2-remediation-v2.md](ard/ARD-P2-remediation-v2.md) |
-| `P2-02` | `P2` | منفذة ومتحققة | `P1` (اكتمال جميع مهامها واعتماد المرحلة) | منفذ ومتحقق ضمن اعتماد P2 | [ARD-P2-remediation-v2.md](ard/ARD-P2-remediation-v2.md) |
-| `P2-03` | `P2` | منفذة ومتحققة | `P1` (اكتمال جميع مهامها واعتماد المرحلة) | منفذ ومتحقق ضمن اعتماد P2 | [ARD-P2-remediation-v2.md](ard/ARD-P2-remediation-v2.md) |
-| `P3-01` | `P3` | منفذة ومتحققة | `P2` (اكتمال جميع مهامها واعتماد المرحلة) | تم توحيد Submit/status lookup وإضافة تعليق الإيقاف التدريجي لمسار P2 | [ARD-P3-remediation-v2-01.md](ard/ARD-P3-remediation-v2-01.md) |
-| `P3-02` | `P3` | منفذة ومتحققة؛ الأداء PostgreSQL مسجل NOT_RUN حسب الخطة | `P2` (اكتمال جميع مهامها واعتماد المرحلة)، `P3-01` | أضيفت قاعدة os.Getenv/os.LookupEnv؛ لم تتوفر DSNs لـ EXPLAIN، فسُجلت النتيجة NOT_RUN صراحةً | [ARD-P3-remediation-v2-02.md](ard/ARD-P3-remediation-v2-02.md) |
+| `P1-01` | `P1` | منفذة ومتحققة | لا شيء | أزيلت جاهزية المحرك من startup/readiness، وواجهات Worker وReplay محمية وفق الخطة | [ARD-P1-remediation-v2-01.md](../../ard/ARD-P1-remediation-v2-01.md) |
+| `P1-02` | `P1` | منفذة ومتحققة | لا شيء | المسار الجديد PENDING يتجاوز GetStatus ويحتفظ بمسار الاستئناف | [ARD-P1-remediation-v2-02.md](../../ard/ARD-P1-remediation-v2-02.md) |
+| `P2-01` | `P2` | منفذة ومتحققة | `P1` (اكتمال جميع مهامها واعتماد المرحلة) | منفذ ومتحقق ضمن اعتماد P2 | [ARD-P2-remediation-v2.md](../../ard/ARD-P2-remediation-v2.md) |
+| `P2-02` | `P2` | منفذة ومتحققة | `P1` (اكتمال جميع مهامها واعتماد المرحلة) | منفذ ومتحقق ضمن اعتماد P2 | [ARD-P2-remediation-v2.md](../../ard/ARD-P2-remediation-v2.md) |
+| `P2-03` | `P2` | منفذة ومتحققة | `P1` (اكتمال جميع مهامها واعتماد المرحلة) | منفذ ومتحقق ضمن اعتماد P2 | [ARD-P2-remediation-v2.md](../../ard/ARD-P2-remediation-v2.md) |
+| `P3-01` | `P3` | منفذة ومتحققة | `P2` (اكتمال جميع مهامها واعتماد المرحلة) | تم توحيد Submit/status lookup وإضافة تعليق الإيقاف التدريجي لمسار P2 | [ARD-P3-remediation-v2-01.md](../../ard/ARD-P3-remediation-v2-01.md) |
+| `P3-02` | `P3` | منفذة ومتحققة؛ الأداء PostgreSQL مسجل NOT_RUN حسب الخطة | `P2` (اكتمال جميع مهامها واعتماد المرحلة)، `P3-01` | أضيفت قاعدة os.Getenv/os.LookupEnv؛ لم تتوفر DSNs لـ EXPLAIN، فسُجلت النتيجة NOT_RUN صراحةً | [ARD-P3-remediation-v2-02.md](../../ard/ARD-P3-remediation-v2-02.md) |
 
 ---
 
@@ -45,7 +48,7 @@
 
 ### المرحلة `P1` — فك الاقتران التشغيلي وتحسين المسار الحرج لـ UFIS
 
-> التفاصيل الكاملة والأمثلة التنفيذية في: [P1_operational_decoupling_and_ufis_hotpath.md](plans/architecture_remediation_v2/P1_operational_decoupling_and_ufis_hotpath.md)
+> التفاصيل الكاملة والأمثلة التنفيذية في: [P1_operational_decoupling_and_ufis_hotpath.md](architecture_remediation_v2/P1_operational_decoupling_and_ufis_hotpath.md)
 
 #### `P1-01` — فك اقتران جاهزية وإقلاع `cmd/admin` عن `cmd/worker` (`ARCH-001`)
 
@@ -85,7 +88,7 @@
 
 ### المرحلة `P2` — فصل حدود الطبقات وتحصين Outbox وتنظيف التخزين
 
-> التفاصيل الكاملة في: [P2_boundary_refactoring_and_outbox_fencing.md](plans/architecture_remediation_v2/P2_boundary_refactoring_and_outbox_fencing.md)
+> التفاصيل الكاملة في: [P2_boundary_refactoring_and_outbox_fencing.md](architecture_remediation_v2/P2_boundary_refactoring_and_outbox_fencing.md)
 
 #### `P2-01` — استخراج منافذ وعقود `internal/admin/port` (`ARCH-002`)
 
@@ -141,7 +144,7 @@
 
 ### المرحلة `P3` — توحيد التنسيق وفحص الأداء وتحديث اللياقة والتوثيق
 
-> التفاصيل الكاملة في: [P3_orchestration_unification_and_verification.md](plans/architecture_remediation_v2/P3_orchestration_unification_and_verification.md)
+> التفاصيل الكاملة في: [P3_orchestration_unification_and_verification.md](architecture_remediation_v2/P3_orchestration_unification_and_verification.md)
 
 #### `P3-01` — تقليص اقتران `internal/orchestration` وتوحيد بوابة الإرسال للمحرك (`ARCH-003`)
 

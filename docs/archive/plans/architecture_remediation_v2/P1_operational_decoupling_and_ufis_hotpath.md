@@ -1,6 +1,9 @@
 # المرحلة `P1` — فك الاقتران التشغيلي وتحسين المسار الحرج لـ UFIS
 
-- **الخطة الأم:** [architecture_remediation_v2_impl_plan.md](../../architecture_remediation_v2_impl_plan.md)
+> [!NOTE]
+> **وثيقة مؤرشفة:** تفاصيل التنفيذ تاريخية بعد إغلاق الخطة. راجع [الخطة الرئيسية](../architecture_remediation_v2_impl_plan.md) و[حالة المشروع المعتمدة](../../../../CURRENT_PROJECT_STATUS.md).
+
+- **الخطة الأم:** [architecture_remediation_v2_impl_plan.md](../architecture_remediation_v2_impl_plan.md)
 - **الاعتمادية:** لا شيء (نقطة البداية).
 - **المهام:** `P1-01`، `P1-02` (مجموعة التوازي `G-P1`: مسموح بالتنفيذ المتوازي لعدم تداخل الملفات).
 
@@ -10,9 +13,9 @@
 
 ### السياق الفني الدقيق
 
-1. في [cmd/admin/main.go](../../../cmd/admin/main.go#L66-L72)، يستدعي `run()` الدالة `engineStatus.Ping(startupCtx)` ضمن `errors.Join(...)`، وإذا فشل الاتصال بـ `worker` يتوقف إقلاع `cmd/admin` بالكامل.
-2. في [cmd/admin/main.go](../../../cmd/admin/main.go#L146-L152)، تُدرج `readinessCheck` (`/readyz`) أيضاً `engineStatus.Ping(checkCtx)`؛ مما يعني أن توقف `worker` أو دخوله في `DrainDelay` يحوّل `/readyz` لـ `admin` إلى `503`.
-3. في [cmd/worker/main.go](../../../cmd/worker/main.go#L99-L103)، إذا فشل `net.Listen("tcp", cfg.WorkerHealthAddr)` فإن العامل يطبع تحذيراً فقط ويعطل خادم الصحة ونقطة `/internal/v1/engine/events/status` دون إيقاف نفسه.
+1. في [cmd/admin/main.go](../../../../cmd/admin/main.go#L66-L72)، يستدعي `run()` الدالة `engineStatus.Ping(startupCtx)` ضمن `errors.Join(...)`، وإذا فشل الاتصال بـ `worker` يتوقف إقلاع `cmd/admin` بالكامل.
+2. في [cmd/admin/main.go](../../../../cmd/admin/main.go#L146-L152)، تُدرج `readinessCheck` (`/readyz`) أيضاً `engineStatus.Ping(checkCtx)`؛ مما يعني أن توقف `worker` أو دخوله في `DrainDelay` يحوّل `/readyz` لـ `admin` إلى `503`.
+3. في [cmd/worker/main.go](../../../../cmd/worker/main.go#L99-L103)، إذا فشل `net.Listen("tcp", cfg.WorkerHealthAddr)` فإن العامل يطبع تحذيراً فقط ويعطل خادم الصحة ونقطة `/internal/v1/engine/events/status` دون إيقاف نفسه.
 
 ### خطوات التنفيذ التفصيلية
 
@@ -39,7 +42,7 @@
 
 ### السياق الفني الدقيق
 
-في [internal/orchestration/ufis_posting.go](../../../internal/orchestration/ufis_posting.go#L15-L62):
+في [internal/orchestration/ufis_posting.go](../../../../internal/orchestration/ufis_posting.go#L15-L62):
 
 - في `L16`: إذا كان `member.Status == "PENDING"`، يتم استدعاء `p.apply(...)` لتحويله إلى `"SUBMITTED"` ثم يُحدّث `member.Status = "SUBMITTED"` (`L24`).
 - في `L26`: الشرط `if member.Status == "SUBMITTED" || member.Status == "RECONCILIATION_REQUIRED"` ينطبق فوراً على العضو الذي كان `PENDING` قبل سطرين، فيستدعي `p.engine.GetStatus(...)` دون مبرر قبل `p.engine.Submit(...)`.
