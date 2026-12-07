@@ -13,6 +13,7 @@ import (
 )
 
 func (p *UFISProcessor) processMember(ctx context.Context, item *WorkItem, set *UFISPostingSet, member *UFISPostingMember, command ufisCommand) error {
+	wasPending := member.Status == "PENDING"
 	if member.Status == "PENDING" {
 		parentTo := contracts.EventStatus("")
 		if item.Status == contracts.StatusProcessing {
@@ -23,7 +24,7 @@ func (p *UFISProcessor) processMember(ctx context.Context, item *WorkItem, set *
 		}
 		member.Status = "SUBMITTED"
 	}
-	if member.Status == "SUBMITTED" || member.Status == "RECONCILIATION_REQUIRED" {
+	if !wasPending && (member.Status == "SUBMITTED" || member.Status == "RECONCILIATION_REQUIRED") {
 		lookupCtx, cancel := context.WithTimeout(ctx, p.engineWait)
 		result, lookupErr := p.engine.GetStatus(lookupCtx, command.result.Command.CompanyID, command.result.Command.SourceSystem, command.result.Command.IdempotencyKey)
 		cancel()

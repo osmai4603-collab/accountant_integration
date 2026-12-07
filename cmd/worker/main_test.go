@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"net"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -45,6 +46,45 @@ func (f *fakeOutboxBatchProcessor) ProcessOne(context.Context) (bool, error) {
 
 func discardLogger() *slog.Logger {
 	return slog.New(slog.NewTextHandler(io.Discard, nil))
+}
+
+func TestWorkerHealthListenerFailsWhenStatusEndpointIsRequired(t *testing.T) {
+	occupied, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer occupied.Close()
+
+	cfg := config.Config{
+		WorkerHealthAddr:  occupied.Addr().String(),
+		EngineStatusToken: "required-status-token",
+	}
+	listener, err := bindWorkerHealthListener(cfg)
+	if listener != nil {
+		listener.Close()
+		t.Fatal("bindWorkerHealthListener() returned a listener for an occupied required status port")
+	}
+	if err == nil {
+		t.Fatal("bindWorkerHealthListener() returned nil error for occupied required status port")
+	}
+}
+
+func TestWorkerHealthListenerAllowsOptionalBindFailure(t *testing.T) {
+	occupied, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer occupied.Close()
+
+	cfg := config.Config{WorkerHealthAddr: occupied.Addr().String()}
+	listener, err := bindWorkerHealthListener(cfg)
+	if listener != nil {
+		listener.Close()
+		t.Fatal("bindWorkerHealthListener() returned a listener for an occupied optional status port")
+	}
+	if err == nil {
+		t.Fatal("bindWorkerHealthListener() returned nil error for occupied optional status port")
+	}
 }
 
 func TestRunWorkerRuntimeCleansUpOnceOnPostInitializationError(t *testing.T) {

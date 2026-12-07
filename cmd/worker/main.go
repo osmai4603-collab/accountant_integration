@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
@@ -25,6 +26,17 @@ func main() {
 			Error("Worker exited with error", "error", err)
 		os.Exit(1)
 	}
+}
+
+func bindWorkerHealthListener(cfg config.Config) (net.Listener, error) {
+	if cfg.WorkerHealthAddr == "" {
+		return nil, nil
+	}
+	listener, err := net.Listen("tcp", cfg.WorkerHealthAddr)
+	if err != nil {
+		return nil, err
+	}
+	return listener, nil
 }
 
 func run() error {
@@ -96,8 +108,11 @@ func runWorkerRuntime(ctx context.Context, cfg config.Config, logger *slog.Logge
 		logger.Info("worker health server disabled; set WORKER_HEALTH_ADDR to enable probes")
 		healthDone <- nil
 	default:
-		listener, listenErr := net.Listen("tcp", cfg.WorkerHealthAddr)
+		listener, listenErr := bindWorkerHealthListener(cfg)
 		if listenErr != nil {
+			if cfg.EngineStatusToken != "" {
+				return fmt.Errorf("worker required health server failed to bind %s: %w", cfg.WorkerHealthAddr, listenErr)
+			}
 			logger.Warn("worker health server disabled; failed to bind",
 				"addr", cfg.WorkerHealthAddr, "error", listenErr)
 			healthDone <- nil

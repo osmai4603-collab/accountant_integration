@@ -528,6 +528,20 @@ func TestUFISProcessorRunsProformaToZeroImpactOutcome(t *testing.T) {
 	}
 }
 
+func TestUFISProcessorPendingMemberSubmitsWithoutStatusLookup(t *testing.T) {
+	fixture := newUFISFixture(t, []contracts.PostingPolicy{contracts.PostingPolicyIndependent}, nil, 1, false)
+	if err := fixture.processor.ProcessClaimed(context.Background(), fixture.item); err != nil {
+		t.Fatal(err)
+	}
+	key := fixture.singleCommandKey(t)
+	if fixture.engine.lookupCount[key] != 0 {
+		t.Fatalf("PENDING member status lookups = %d, want 0", fixture.engine.lookupCount[key])
+	}
+	if fixture.engine.submitCount[key] != 1 {
+		t.Fatalf("PENDING member submissions = %d, want 1", fixture.engine.submitCount[key])
+	}
+}
+
 func TestUFISProcessorResumesUnknownEngineResultByStatusLookup(t *testing.T) {
 	fixture := newUFISFixture(t, []contracts.PostingPolicy{contracts.PostingPolicyIndependent}, nil, 1, false)
 	plan, _ := fixture.processor.planner.Plan(context.Background(), contracts.EconomicEvent{Envelope: fixture.item.Envelope})
@@ -546,7 +560,7 @@ func TestUFISProcessorResumesUnknownEngineResultByStatusLookup(t *testing.T) {
 	if err := fixture.processor.ProcessClaimed(context.Background(), next); err != nil {
 		t.Fatal(err)
 	}
-	if fixture.engine.submitCount[key] != 1 || fixture.engine.lookupCount[key] != 2 {
+	if fixture.engine.submitCount[key] != 1 || fixture.engine.lookupCount[key] != 1 {
 		t.Fatalf("resume resubmitted unknown command: submit=%d lookup=%d", fixture.engine.submitCount[key], fixture.engine.lookupCount[key])
 	}
 	if fixture.evaluator.calls != 1 {
@@ -877,6 +891,14 @@ func TestUFISProcessorCircuitBreakerStillEnforcesRetryBudget(t *testing.T) {
 func TestUFISProcessorStatusLookupUnknownKeepsHalfOpenProbe(t *testing.T) {
 	fixture := newUFISFixture(t, []contracts.PostingPolicy{contracts.PostingPolicyIndependent}, nil, 1, false)
 	key := fixture.singleCommandKey(t)
+	fixture.engine.submitResults[key] = []port.EngineResult{{Status: port.StatusInProgress}}
+	if err := fixture.processor.ProcessClaimed(context.Background(), fixture.item); err != nil {
+		t.Fatal(err)
+	}
+	if fixture.posting.status != contracts.StatusReconciliationRequired {
+		t.Fatalf("ambiguous submission parent status = %s, want RECONCILIATION_REQUIRED", fixture.posting.status)
+	}
+
 	breaker, err := reliability.NewCircuitBreaker(1, 5*time.Millisecond)
 	if err != nil {
 		t.Fatal(err)
@@ -888,12 +910,12 @@ func TestUFISProcessorStatusLookupUnknownKeepsHalfOpenProbe(t *testing.T) {
 		t.Fatal("half-open probe was not admitted")
 	}
 	fixture.engine.statusResults[key] = port.EngineResult{Status: port.StatusInProgress}
-
-	if err := fixture.processor.ProcessClaimed(context.Background(), fixture.item); err != nil {
+	next := fixture.posting.reclaim(fixture.item, contracts.StatusReconciliationRequired)
+	if err := fixture.processor.ProcessClaimed(context.Background(), next); err != nil {
 		t.Fatal(err)
 	}
-	if fixture.engine.submitCount[key] != 0 {
-		t.Fatalf("half-open probe holder submitted through another path: %d", fixture.engine.submitCount[key])
+	if fixture.engine.submitCount[key] != 1 {
+		t.Fatalf("half-open probe holder resubmitted through another path: %d", fixture.engine.submitCount[key])
 	}
 	if fixture.posting.status != contracts.StatusReconciliationRequired {
 		t.Fatalf("status lookup unknown parent status = %s, want RECONCILIATION_REQUIRED", fixture.posting.status)

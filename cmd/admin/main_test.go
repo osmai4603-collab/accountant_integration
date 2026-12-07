@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -39,11 +40,14 @@ func (s *stubEventStore) GetEvent(context.Context, string, uuid.UUID, string) (a
 	return s.event, nil
 }
 
-type stubReplayRunner struct{ calls int }
+type stubReplayRunner struct {
+	calls int
+	err   error
+}
 
 func (r *stubReplayRunner) Replay(context.Context, string, uuid.UUID, string) error {
 	r.calls++
-	return nil
+	return r.err
 }
 
 type stubReconciliationRunner struct{}
@@ -198,6 +202,22 @@ func TestAdminAllowsTenantScopedRequestAndAuditsIt(t *testing.T) {
 	mux.ServeHTTP(response, request)
 	if response.Code != http.StatusOK || events.listCalls != 1 {
 		t.Fatalf("status = %d list calls = %d; body=%s", response.Code, events.listCalls, response.Body.String())
+	}
+}
+
+func TestAdminReplayReturns503WhenEngineStatusUnavailable(t *testing.T) {
+	company := uuid.New()
+	mux, _, replay, _, _, secret := newAdminTestServer(t)
+	replay.err = errors.New("statusclient: engine status request failed: connection refused")
+	request := httptest.NewRequest(http.MethodPost, "/admin/v1/events/event-1/replay?company_id="+company.String(), strings.NewReader(`{"reason":"reviewed"}`))
+	request.Header.Set("Authorization", "Bearer "+signedAdminToken(t, secret, "tenant-a", []uuid.UUID{company}, security.RoleReplayOperator))
+	response := httptest.NewRecorder()
+	mux.ServeHTTP(response, request)
+	if response.Code != http.StatusServiceUnavailable {
+		t.Fatalf("status = %d; want %d; body=%s", response.Code, http.StatusServiceUnavailable, response.Body.String())
+	}
+	if replay.calls != 1 {
+		t.Fatalf("replay calls = %d; want 1", replay.calls)
 	}
 }
 

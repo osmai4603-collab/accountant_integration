@@ -63,12 +63,12 @@ func run() error {
 		integrationPool.Close()
 		return err
 	}
-	if err := errors.Join(integrationPool.Ping(startupCtx), engineStatus.Ping(startupCtx),
+	if err := errors.Join(integrationPool.Ping(startupCtx),
 		schemapostgres.CheckIntegrationSchema(startupCtx, integrationPool),
 		ufispostgres.CheckUFISAdminSchema(startupCtx, integrationPool)); err != nil {
 		integrationPool.Close()
 		engineStatus.Close()
-		return errors.New("admin dependencies are unavailable: integration database, schema, or worker engine-status service")
+		return errors.New("admin dependencies are unavailable: integration database or integration schema")
 	}
 	verifier, err := security.NewVerifier([]byte(cfg.AdminTokenHMACSecret))
 	if err != nil {
@@ -146,7 +146,7 @@ func run() error {
 	readinessCheck := func(ctx context.Context) error {
 		checkCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
 		defer cancel()
-		return errors.Join(integrationPool.Ping(checkCtx), engineStatus.Ping(checkCtx),
+		return errors.Join(integrationPool.Ping(checkCtx),
 			schemapostgres.CheckIntegrationSchema(checkCtx, integrationPool),
 			ufispostgres.CheckUFISAdminSchema(checkCtx, integrationPool))
 	}
