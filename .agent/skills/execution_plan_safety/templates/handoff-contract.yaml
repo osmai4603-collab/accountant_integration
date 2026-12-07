@@ -1,0 +1,57 @@
+schema_version: "1.0"
+skill_version: "2.0.0"
+task_id: "<task-id>"
+phase_id: "<phase-id>"
+scope:
+  included: []
+  excluded: []
+changed_files:
+  - path: "<path>"
+    change: "created|modified|deleted"
+    reason: "<reason>"
+preserved_preexisting_changes: []
+gate_results:
+  - gate_id: "G0"
+    status: "PASS|FAIL|BLOCKED|NOT_APPLICABLE"
+    checked_at: "<ISO-8601>"
+    executor: "<agent/person>"
+    action_or_command: "<command/action>"
+    exit_code: null
+    evidence_ref: "<path-or-id>"
+    limitations: []
+risk:
+  score: null
+  level: "LOW|MEDIUM|HIGH|CRITICAL|UNKNOWN"
+  factors: {}
+parallelism:
+  classification: "SAFE|CONDITIONAL|SEQUENTIAL|UNKNOWN"
+  ownership: []
+  constraints: []
+evidence:
+  - evidence_id: "E-001"
+    acceptance_criterion: "<criterion-id-or-text>"
+    type: "test|static|integration|review|operational"
+    source: "<command-or-path>"
+    created_at: "<ISO-8601>"
+    code_revision: "<commit-or-unknown>"
+    status: "CURRENT|STALE|INCOMPLETE"
+    result: "PASS|FAIL|NOT_RUN|BLOCKED"
+tests:
+  - command: "<command>"
+    environment: "<environment>"
+    exit_code: null
+    result: "PASS|FAIL|NOT_RUN|BLOCKED"
+independent_review:
+  required: true
+  reviewer: "<reviewer-or-unavailable>"
+  result: "PASS|FINDINGS|NOT_AVAILABLE|NOT_APPLICABLE"
+  findings: []
+integration:
+  pre_merge: []
+  post_merge: []
+blockers: []
+known_risks: []
+next_step: "<next-safe-step>"
+commit:
+  id: "<commit-or-unavailable>"
+  reason_if_unavailable: "<reason>"
