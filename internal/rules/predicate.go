@@ -68,6 +68,9 @@ func (p eligibilityPredicate) validate() error {
 		if strings.TrimSpace(condition.Field) == "" {
 			return fmt.Errorf("%w: condition %d field is required", ErrInvalidPredicate, index)
 		}
+		if !supportedField(condition.Field) {
+			return fmt.Errorf("%w: condition %d field %q", ErrInvalidPredicate, index, condition.Field)
+		}
 		if strings.TrimSpace(condition.Operator) == "" {
 			return fmt.Errorf("%w: condition %d operator is required", ErrInvalidPredicate, index)
 		}
@@ -79,6 +82,22 @@ func (p eligibilityPredicate) validate() error {
 		}
 	}
 	return nil
+}
+
+// supportedField returns whether a predicate may read the supplied derived event
+// field. The list intentionally excludes accounting identifiers: rules decide
+// eligibility and measurement only, while mapping owns accounts.
+func supportedField(field string) bool {
+	switch field {
+	case "amount", "derived_seq",
+		"derived_event_id", "parent_event_id", "parent_idempotency_key", "sub_idempotency_key",
+		"tenant_id", "company_id", "ledger_id", "source_system", "financial_event_code",
+		"source_line_key", "semantic_target_key", "business_discriminator",
+		"rule_id", "rule_version", "knowledge_release_id", "currency":
+		return true
+	default:
+		return false
+	}
 }
 
 func supportedOperator(operator string) bool {

@@ -132,7 +132,7 @@
   2. تثبيت مرجع `KnowledgeRelease` المعتمد مع كل تقييم.
   3. تقييم محددات الأهلية وأساس القياس وإصدار قرارات الأهلية أو التأجيل.
   4. توثيق حالات انعدام الأثر المالي (`NO_FINANCIAL_IMPACT`) بأدلة غير قابلة لإعادة الكتابة المتعارضة (`ErrDecisionConflict`).
-- **الاعتماديات:** يعتمد داخلياً على `internal/contracts` فقط (مع `shopspring/decimal`). وتعتمد عليه `internal/mapping` و`internal/orchestration` و`internal/persistence/postgres/orchestration` و`cmd/worker`.
+- **الاعتماديات:** يعتمد داخلياً على `internal/contracts` فقط (مع `shopspring/decimal`). وتعتمد عليه `internal/mapping` و`internal/orchestration` و`internal/persistence/postgres/orchestration` و`internal/admin` و`cmd/worker`.
 - **مستوى الاعتمادية:** **المستوى 1 (خدمة نطاق مستقلة) — اقتران صادر منخفض (Low Outbound Coupling).**
 
 ---
@@ -170,7 +170,7 @@
   - `internal/identity`: **لا يعتمد على أي مكون داخلي** (يعتمد فقط على `google/uuid` والمكتبة القياسية).
   - `internal/routing`: يعتمد على `internal/contracts` فقط.
   - `internal/mapping`: يعتمد على `internal/contracts` و`internal/engine/port` و`internal/identity` و`internal/routing` و`internal/rules` (مع `shopspring/decimal`).
-  - وتعتمد على هذه الحزم `internal/orchestration` و`internal/persistence/postgres/orchestration` و`cmd/worker`.
+  - وتعتمد على هذه الحزم `internal/orchestration` و`internal/persistence/postgres/orchestration` و`internal/admin` و`cmd/worker`.
 - **مستوى الاعتمادية:** **المستوى 2 (طبقة تجميع وربط النطاق)** — **اقتران صادر معدوم في `identity`، ومنخفض في `routing`، ومتوسط إلى عالٍ نسبياً في `mapping` (Medium-High Fan-Out)** لكونه يجمع مخرجات الهوية والتوجيه والقواعد والعقود لبناء `EngineCommand`.
 
 ---
@@ -254,7 +254,7 @@
 - **الاعتماديات:**
   - `internal/reconciliation`: **لا يعتمد على أي مكون داخلي** (يعتمد فقط على `shopspring/decimal` والمكتبة القياسية).
   - `internal/security`: **لا يعتمد على أي مكون داخلي** (المكتبة القياسية فقط).
-  - `internal/admin`: يعتمد على `internal/connectors` و`internal/netguard` و`internal/reconciliation` و`internal/reliability` و`internal/security`.
+  - `internal/admin`: يعتمد على `internal/connectors` و`internal/netguard` و`internal/reconciliation` و`internal/reliability` و`internal/security` و`internal/rules` و`internal/mapping`. يستهلك تحقق القواعد وقالب القيد من المصدر الرسمي في `rules` و`mapping` دون تكرار قواعد قبول متباينة، ويبقى اتجاه الاعتمادية نحو الداخل (`Level 3 -> Level 2/1`) حصراً.
   - `cmd/admin`: يُركّب `internal/reliability` فوق `port.EngineStatusReader` المنفذ عبر `internal/engine/statusclient` نحو `cmd/worker`؛ لا يستورد `internal/engine/gateway` ولا يفتح اتصالاً بقاعدة المحرك.
 - **مستوى الاعتمادية:**
   - `reconciliation` و`security`: **المستوى 0 (مستقلان) — اقتران صادر معدوم (Zero Outbound Coupling).**
@@ -403,7 +403,7 @@
 | `observability`, `server` (`2.13`) | المستوى 1 | `security` (لـ `observability`)، `config` (لـ `server`) | منخفضة (Low) |
 | `mapping` (`2.8`) | المستوى 2 | `contracts`, `engine/port`, `identity`, `routing`, `rules` | متوسطة–عالية نسبياً (Medium-High) |
 | `reliability` (`2.11`) | المستوى 2 | `contracts`, `engine/port`, `netguard`, `tracecontext` | متوسطة (Medium) |
-| `admin` (`2.12`) | المستوى 3 | `connectors`, `netguard`, `reconciliation`, `reliability`, `security` | متوسطة (Medium) |
+| `admin` (`2.12`) | المستوى 3 | `connectors`, `netguard`, `reconciliation`, `reliability`, `security`, `rules`, `mapping` | متوسطة–عالية نسبياً (Medium-High) |
 | `orchestration` (`2.9`) | المستوى 3 | `contracts`, `normalization`, `validation`, `identity`, `routing`, `rules`, `derivation`, `mapping`, `engine/port`, `reliability`, `tracecontext` | عالية مقصودة (High Fan-Out) |
 | `engine/gateway` (`2.10`) | المستوى 4 | `engine/port` (+ SDK المحرك و`pgxpool` خارجياً) | منخفضة داخلياً / عالية ومعزولة خارجياً |
 | `persistence/postgres/*`, `cmd/*` (`2.13`) | المستوى 4 | المنافذ والعقود الداخلية (+ `pgx/v5` والمكتبات الخارجية) | عالية مقصودة (Adapters & Roots) |

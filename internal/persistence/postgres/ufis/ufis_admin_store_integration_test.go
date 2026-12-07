@@ -272,9 +272,14 @@ func ruleAdminDefinition(ruleID, version string, company uuid.UUID, from time.Ti
 }
 
 func mappingAdminDefinition(mappingID, version string, company uuid.UUID, from time.Time, to *time.Time) json.RawMessage {
+	template, _ := json.Marshal(map[string]any{
+		"journal_id":        uuid.NewString(),
+		"debit_account_id":  uuid.NewString(),
+		"credit_account_id": uuid.NewString(),
+	})
 	raw, _ := json.Marshal(admin.AccountingMappingDefinition{
 		MappingID: mappingID, Version: version, FinancialEventCode: "SALE_REVENUE", NameAr: "خريطة",
-		Description: "test mapping", JournalTemplate: json.RawMessage(`{"lines":[]}`), FunctionalCurrency: "SAR",
+		Description: "test mapping", JournalTemplate: template, FunctionalCurrency: "SAR",
 		Scope:         admin.UFISScope{Type: "COMPANY", TenantID: "tenant-p2-test", CompanyID: &company},
 		EffectiveFrom: from, EffectiveTo: to,
 	})

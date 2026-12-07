@@ -4,10 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/osmai4603-collab/accountant_integration/internal/contracts"
+	"github.com/osmai4603-collab/accountant_integration/internal/mapping"
+	"github.com/osmai4603-collab/accountant_integration/internal/rules"
 )
 
 type UFISKind string
@@ -100,21 +104,16 @@ func ValidateUFISDefinition(kind UFISKind, raw json.RawMessage) error {
 				definition.EventCode, definition.RecognitionBasis, definition.MeasurementBasis,
 				definition.ReasonCode, definition.Outcome, definition.ReversalPolicy) ||
 			!isJSONType(definition.EligibilityPredicate, '{') ||
-			strings.Contains(string(definition.EligibilityPredicate), "account_id") ||
-			strings.Contains(string(definition.EligibilityPredicate), "gl_account") ||
-			strings.Contains(string(definition.EligibilityPredicate), "ledger_account") ||
-			(definition.Outcome != "NO_FINANCIAL_IMPACT" && definition.Outcome != "SINGLE_DERIVATION" && definition.Outcome != "MULTIPLE_DERIVATIONS") ||
-			(definition.ReversalPolicy != "COMPENSATE" && definition.ReversalPolicy != "REVERSE" && definition.ReversalPolicy != "NONE") ||
 			!validUFISWindow(definition.Scope, definition.EffectiveFrom, definition.EffectiveTo) {
 			return ErrInvalidUFISDefinition
+		}
+		if err := rules.ValidateRuleDefinition(definition.toRule()); err != nil {
+			return fmt.Errorf("%w: %w", ErrInvalidUFISDefinition, err)
 		}
 	case UFISMapping:
 		var definition AccountingMappingDefinition
 		if json.Unmarshal(raw, &definition) != nil ||
 			blank(definition.MappingID, definition.Version, definition.FinancialEventCode, definition.NameAr, definition.Description) ||
-			!isJSONType(definition.JournalTemplate, '{') ||
-			strings.Contains(string(definition.JournalTemplate), "eligibility_predicate") ||
-			strings.Contains(string(definition.JournalTemplate), "recognition_basis") ||
 			len(definition.FunctionalCurrency) != 3 || definition.FunctionalCurrency != strings.ToUpper(definition.FunctionalCurrency) ||
 			definition.FunctionalCurrency[0] < 'A' || definition.FunctionalCurrency[0] > 'Z' ||
 			definition.FunctionalCurrency[1] < 'A' || definition.FunctionalCurrency[1] > 'Z' ||
@@ -122,8 +121,45 @@ func ValidateUFISDefinition(kind UFISKind, raw json.RawMessage) error {
 			!validUFISWindow(definition.Scope, definition.EffectiveFrom, definition.EffectiveTo) {
 			return ErrInvalidUFISDefinition
 		}
+		if err := mapping.ValidateJournalTemplate(definition.JournalTemplate); err != nil {
+			return fmt.Errorf("%w: %w", ErrInvalidUFISDefinition, err)
+		}
 	}
 	return nil
+}
+
+// toRule projects the administrative definition onto the canonical rules model.
+// The validation-only ID is generated here because persisted rule records own
+// their own database identity.
+func (definition FinancialRuleDefinition) toRule() rules.Rule {
+	companyID := uuid.Nil
+	if definition.Scope.CompanyID != nil {
+		companyID = *definition.Scope.CompanyID
+	}
+	knowledgeReleaseID := uuid.Nil
+	if definition.KnowledgeReleaseID != nil {
+		knowledgeReleaseID = *definition.KnowledgeReleaseID
+	}
+	return rules.Rule{
+		ID:                   uuid.New(),
+		RuleID:               definition.RuleID,
+		Version:              definition.Version,
+		NameAr:               definition.NameAr,
+		Description:          definition.Description,
+		EventCode:            definition.EventCode,
+		EligibilityPredicate: definition.EligibilityPredicate,
+		RecognitionBasis:     definition.RecognitionBasis,
+		MeasurementBasis:     definition.MeasurementBasis,
+		ReasonCode:           definition.ReasonCode,
+		Outcome:              contracts.DerivationOutcome(definition.Outcome),
+		ReversalPolicy:       rules.ReversalPolicy(definition.ReversalPolicy),
+		ScopeType:            rules.ScopeType(definition.Scope.Type),
+		TenantID:             definition.Scope.TenantID,
+		CompanyID:            companyID,
+		KnowledgeReleaseID:   knowledgeReleaseID,
+		EffectiveFrom:        definition.EffectiveFrom,
+		EffectiveTo:          definition.EffectiveTo,
+	}
 }
 
 func validUFISWindow(scope UFISScope, from time.Time, to *time.Time) bool {

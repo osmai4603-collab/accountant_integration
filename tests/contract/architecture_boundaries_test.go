@@ -131,6 +131,35 @@ var _ = postgres.New
 	}
 }
 
+func TestArchitectureImportBoundariesRejectsInwardDependencyFixture(t *testing.T) {
+	root := t.TempDir()
+	fixtureFile := filepath.Join(root, "internal", "rules", "validate.go")
+	if err := os.MkdirAll(filepath.Dir(fixtureFile), 0o755); err != nil {
+		t.Fatalf("create fixture directory: %v", err)
+	}
+	fixture := `package rules
+
+import "github.com/osmai4603-collab/accountant_integration/internal/admin"
+
+var _ = admin.ValidateUFISDefinition
+`
+	if err := os.WriteFile(fixtureFile, []byte(fixture), 0o644); err != nil {
+		t.Fatalf("write fixture: %v", err)
+	}
+
+	violations, err := findArchitectureViolations(root)
+	if err != nil {
+		t.Fatalf("scan inward dependency fixture: %v", err)
+	}
+	want := "internal/rules and internal/mapping must not import internal/admin"
+	for _, violation := range violations {
+		if violation.rule == want {
+			return
+		}
+	}
+	t.Fatalf("fixture violations did not include rule %q: %v", want, violations)
+}
+
 func findArchitectureViolations(root string) ([]architectureViolation, error) {
 	var violations []architectureViolation
 
@@ -193,6 +222,15 @@ func findArchitectureViolations(root string) ([]architectureViolation, error) {
 					violations = append(violations, architectureViolation{
 						file: relativeFile, importPath: importPath,
 						rule: "cmd/admin must not import internal/engine/gateway",
+					})
+				}
+
+				if (packagePath == integrationModule+"/internal/rules" ||
+					packagePath == integrationModule+"/internal/mapping") &&
+					importPath == integrationModule+"/internal/admin" {
+					violations = append(violations, architectureViolation{
+						file: relativeFile, importPath: importPath,
+						rule: "internal/rules and internal/mapping must not import internal/admin",
 					})
 				}
 

@@ -51,7 +51,7 @@ func (s *UFISAdminStore) CreateDraft(ctx context.Context, kind admin.UFISKind, d
 	actor, role, reason string, supersedes *uuid.UUID) (admin.UFISVersion, error) {
 	if s == nil || s.pool == nil || !admin.ValidateUFISKind(kind) ||
 		strings.TrimSpace(actor) == "" || strings.TrimSpace(role) == "" || strings.TrimSpace(reason) == "" ||
-		admin.ValidateUFISDefinition(kind, definition) != nil {
+		!json.Valid(definition) {
 		return admin.UFISVersion{}, admin.ErrInvalidUFISDefinition
 	}
 	id := uuid.New()
