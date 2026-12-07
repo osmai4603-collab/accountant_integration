@@ -45,7 +45,7 @@ func (s scopedStatusSecrets) StatusSecretCandidates(context.Context, string, str
 func signStatusRequest(t *testing.T, secret []byte, now time.Time, method, sourceSystem, eventID, tenantID, companyID string) (timestamp, signature string) {
 	t.Helper()
 	timestamp = strconv.FormatInt(now.Unix(), 10)
-	canonical := canonicalStatusPayload(method, sourceSystem, eventID, tenantID, companyID)
+	canonical := connectors.CanonicalStatusPayload(method, sourceSystem, eventID, tenantID, companyID)
 	mac := hmac.New(sha256.New, secret)
 	_, _ = mac.Write([]byte(timestamp + "."))
 	_, _ = mac.Write(canonical)

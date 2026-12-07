@@ -1,16 +1,9 @@
 package main
 
 import (
-	"context"
-	"crypto/hmac"
-	"crypto/sha256"
-	"crypto/subtle"
-	"encoding/hex"
 	"errors"
 	"net/http"
-	"strconv"
 	"strings"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/osmai4603-collab/accountant_integration/internal/connectors"
@@ -22,18 +15,31 @@ import (
 // Canonical payload: "<METHOD>\n<v1-path>\ntenant_id=<tenant>&company_id=<company>"
 // This binds the signature to the exact scoped status query.
 func statusHandler(lookup *ingestion.StatusService, secrets connectors.SecretProvider) http.Handler {
+	verifier, err := connectors.NewStatusVerifier(secrets)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err != nil {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "status authentication unavailable"})
+			return
+		}
 		sourceSystem := strings.TrimSpace(r.PathValue("connector"))
 		eventID := strings.TrimSpace(r.PathValue("event_id"))
 		tenantID := strings.TrimSpace(r.URL.Query().Get("tenant_id"))
 		companyRaw := strings.TrimSpace(r.URL.Query().Get("company_id"))
-		companyID, err := uuid.Parse(companyRaw)
-		if sourceSystem == "" || eventID == "" || tenantID == "" || err != nil || companyID == uuid.Nil {
+		companyID, parseErr := uuid.Parse(companyRaw)
+		if sourceSystem == "" || eventID == "" || tenantID == "" || parseErr != nil || companyID == uuid.Nil {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid status query"})
 			return
 		}
 
-		if err := verifyStatusSignature(r, secrets, sourceSystem, tenantID, companyRaw, eventID); err != nil {
+		if err := verifier.Verify(r.Context(), connectors.StatusAuthRequest{
+			Method:       r.Method,
+			SourceSystem: sourceSystem,
+			EventID:      eventID,
+			TenantID:     tenantID,
+			CompanyID:    companyID,
+			Timestamp:    r.Header.Get(connectors.DefaultTimestampHeader),
+			Signature:    r.Header.Get(connectors.DefaultSignatureHeader),
+		}); err != nil {
 			status := http.StatusServiceUnavailable
 			switch {
 			case errors.Is(err, connectors.ErrInvalidTimestamp):
@@ -69,77 +75,4 @@ func statusHandler(lookup *ingestion.StatusService, secrets connectors.SecretPro
 		}
 		writeJSON(w, http.StatusOK, result)
 	})
-}
-
-func verifyStatusSignature(r *http.Request, secrets connectors.SecretProvider, sourceSystem, tenantID, companyID, eventID string) error {
-	timestamp := strings.TrimSpace(r.Header.Get(connectors.DefaultTimestampHeader))
-	signature := strings.TrimSpace(r.Header.Get(connectors.DefaultSignatureHeader))
-	seconds, err := strconv.ParseInt(timestamp, 10, 64)
-	if err != nil {
-		return connectors.ErrInvalidTimestamp
-	}
-	now := time.Now().UTC()
-	stamp := time.Unix(seconds, 0)
-	if delta := now.Sub(stamp); delta > connectors.DefaultTolerance || delta < -connectors.DefaultTolerance {
-		return connectors.ErrStaleTimestamp
-	}
-	if after, ok := strings.CutPrefix(signature, "sha256="); ok {
-		signature = after
-	}
-	provided, err := hex.DecodeString(signature)
-	if err != nil || len(provided) != sha256.Size {
-		return connectors.ErrInvalidSignature
-	}
-
-	canonical := canonicalStatusPayload(r.Method, sourceSystem, eventID, tenantID, companyID)
-	parsedCompanyID, err := uuid.Parse(companyID)
-	if err != nil || parsedCompanyID == uuid.Nil {
-		return connectors.ErrInvalidSignature
-	}
-	candidates, err := statusSecretCandidates(r.Context(), secrets, sourceSystem, tenantID, parsedCompanyID)
-	if err != nil {
-		return err
-	}
-	valid := 0
-	for _, candidate := range candidates {
-		valid |= verifyStatusHMAC(candidate.Current, timestamp, canonical, provided)
-		if len(candidate.Previous) > 0 && now.Before(candidate.GraceUntil) {
-			valid |= verifyStatusHMAC(candidate.Previous, timestamp, canonical, provided)
-		}
-	}
-	if valid != 1 {
-		return connectors.ErrInvalidSignature
-	}
-	return nil
-}
-
-func canonicalStatusPayload(method, sourceSystem, eventID, tenantID, companyID string) []byte {
-	// Deterministic payload bound to the exact scoped status query.
-	return []byte(strings.ToUpper(strings.TrimSpace(method)) + "\n" +
-		"/v1/inbound/" + sourceSystem + "/events/" + eventID + "\n" +
-		"tenant_id=" + tenantID + "&company_id=" + companyID)
-}
-
-type statusScopedSecretProvider interface {
-	StatusSecretCandidates(context.Context, string, string, uuid.UUID) ([]connectors.SecretCandidate, error)
-}
-
-func statusSecretCandidates(ctx context.Context, secrets connectors.SecretProvider, sourceSystem, tenantID string, companyID uuid.UUID) ([]connectors.SecretCandidate, error) {
-	if scoped, ok := secrets.(statusScopedSecretProvider); ok {
-		return scoped.StatusSecretCandidates(ctx, sourceSystem, tenantID, companyID)
-	}
-	// Status queries must never fall back to source-system-wide credentials: the
-	// secret must be bound to this exact active tenant/company connector record.
-	return nil, connectors.ErrUnknownConnector
-}
-
-func verifyStatusHMAC(secret []byte, timestamp string, canonical, provided []byte) int {
-	if len(secret) == 0 {
-		return 0
-	}
-	mac := hmac.New(sha256.New, secret)
-	_, _ = mac.Write([]byte(timestamp))
-	_, _ = mac.Write([]byte("."))
-	_, _ = mac.Write(canonical)
-	return subtle.ConstantTimeCompare(mac.Sum(nil), provided)
 }

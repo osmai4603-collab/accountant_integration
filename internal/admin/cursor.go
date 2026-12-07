@@ -126,13 +126,6 @@ func DecodeSignedEventCursor(secret []byte, tenantID string, companyID uuid.UUID
 	return DecodeEventCursor(encodedPayload)
 }
 
-func (h *Handler) encodeSignedEventCursor(tenantID string, companyID uuid.UUID, cursor EventCursor) string {
-	return EncodeSignedEventCursor(h.cursorSecret, tenantID, companyID, cursor)
-}
-
-func (h *Handler) decodeSignedEventCursor(tenantID string, companyID uuid.UUID, value string) (EventCursor, error) {
-	return DecodeSignedEventCursor(h.cursorSecret, tenantID, companyID, value)
-}
 
 func computeEventCursorMAC(secret []byte, tenantID string, companyID uuid.UUID, encodedPayload string) []byte {
 	mac := hmac.New(sha256.New, secret)

@@ -262,6 +262,23 @@ func findArchitectureViolations(root string) ([]architectureViolation, error) {
 					})
 				}
 
+				if packagePath == integrationModule+"/cmd/api" &&
+					(importPath == "crypto/hmac" || importPath == "crypto/subtle") {
+					violations = append(violations, architectureViolation{
+						file: relativeFile, importPath: importPath,
+						rule: "cmd/api must not implement request-signing crypto directly (use internal/connectors verifiers)",
+					})
+				}
+
+				if packagePath == integrationModule+"/internal/admin" &&
+					strings.HasPrefix(filepath.Base(relativeFile), "service") &&
+					importPath == "net/http" {
+					violations = append(violations, architectureViolation{
+						file: relativeFile, importPath: importPath,
+						rule: "internal/admin service layer must not import net/http",
+					})
+				}
+
 				if packagePath == integrationModule+"/cmd/admin" &&
 					importPath == integrationModule+"/internal/persistence/postgres/orchestration" {
 					violations = append(violations, architectureViolation{

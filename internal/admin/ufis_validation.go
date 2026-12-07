@@ -8,38 +8,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/osmai4603-collab/accountant_integration/internal/security"
 )
-
-func (h *Handler) requireDefinitionScope(principal security.ActorPrincipal, kind UFISKind, raw json.RawMessage) error {
-	var scope UFISScope
-	if kind == UFISRule {
-		var definition FinancialRuleDefinition
-		if json.Unmarshal(raw, &definition) != nil {
-			return ErrInvalidUFISDefinition
-		}
-		scope = definition.Scope
-	} else {
-		var definition AccountingMappingDefinition
-		if json.Unmarshal(raw, &definition) != nil {
-			return ErrInvalidUFISDefinition
-		}
-		scope = definition.Scope
-	}
-	switch scope.Type {
-	case "GLOBAL":
-		return nil
-	case "TENANT":
-		if scope.TenantID != principal.TenantID {
-			return security.ErrForbidden
-		}
-		return nil
-	case "COMPANY":
-		return h.tenant.RequireCompany(principal, scope.TenantID, *scope.CompanyID)
-	default:
-		return ErrInvalidUFISDefinition
-	}
-}
 
 func validateDefinitionStrict(kind UFISKind, raw json.RawMessage) error {
 	if !json.Valid(raw) {

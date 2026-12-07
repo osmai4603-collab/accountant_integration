@@ -242,7 +242,7 @@ func TestEventListingSupportsCursorAndTimeFilters(t *testing.T) {
 		"status":     {"POSTED"},
 		"from":       {from.Format(time.RFC3339)},
 		"to":         {to.Format(time.RFC3339)},
-		"cursor":     {handler.encodeSignedEventCursor("tenant-a", company, EventCursor{ReceivedAt: cursorAt.Add(time.Hour), EventID: "event-9"})},
+		"cursor":     {EncodeSignedEventCursor(handler.service.cursorSecret, "tenant-a", company, EventCursor{ReceivedAt: cursorAt.Add(time.Hour), EventID: "event-9"})},
 	}
 	request := httptest.NewRequest(http.MethodGet, "/admin/v1/events?"+values.Encode(), nil)
 	request.Header.Set("Authorization", "Bearer "+signedToken(t, secret, company, security.RoleReadOnlyAudit))
@@ -268,7 +268,7 @@ func TestEventListingSupportsCursorAndTimeFilters(t *testing.T) {
 	if len(body.Events) != 1 || body.Events[0].EventID != "event-2" {
 		t.Fatalf("events = %#v", body.Events)
 	}
-	if want := handler.encodeSignedEventCursor("tenant-a", company, next); body.NextCursor != want {
+	if want := EncodeSignedEventCursor(handler.service.cursorSecret, "tenant-a", company, next); body.NextCursor != want {
 		t.Fatalf("next_cursor = %q; want %q", body.NextCursor, want)
 	}
 	if len(audit.records) != 1 || audit.records[0].Action != "EVENTS_LISTED" {

@@ -3,39 +3,11 @@ package admin
 import (
 	"bytes"
 	"encoding/json"
-	"net/http"
 	"net/url"
 	"strings"
 
-	"github.com/google/uuid"
 	"github.com/osmai4603-collab/accountant_integration/internal/netguard"
-	"github.com/osmai4603-collab/accountant_integration/internal/security"
 )
-
-func connectorCompanyScope(w http.ResponseWriter, r *http.Request, h *Handler, p security.ActorPrincipal, action string) (uuid.UUID, bool) {
-	companyID, err := uuid.Parse(strings.TrimSpace(r.URL.Query().Get("company_id")))
-	if err != nil {
-		writeError(w, http.StatusBadRequest, "COMPANY_SCOPE_REQUIRED")
-		return uuid.Nil, false
-	}
-	if err := h.tenant.RequireCompany(p, p.TenantID, companyID); err != nil {
-		if h.auditDenied(w, r, p, action, companyID.String()) {
-			writeError(w, http.StatusForbidden, "FORBIDDEN")
-		}
-		return uuid.Nil, false
-	}
-	return companyID, true
-}
-
-func connectorPathScope(w http.ResponseWriter, r *http.Request, h *Handler, p security.ActorPrincipal, action string) (uuid.UUID, uuid.UUID, bool) {
-	id, err := uuid.Parse(strings.TrimSpace(r.PathValue("id")))
-	if err != nil || id == uuid.Nil {
-		writeError(w, http.StatusBadRequest, "INVALID_CONNECTOR_SYSTEM_ID")
-		return uuid.Nil, uuid.Nil, false
-	}
-	companyID, ok := connectorCompanyScope(w, r, h, p, action)
-	return id, companyID, ok
-}
 
 func validSecretRef(value string) bool {
 	if len(value) == 0 || len(value) > 200 {
