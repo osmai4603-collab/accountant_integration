@@ -45,7 +45,7 @@ func (p *Processor) recordSubmissionFailure(ctx context.Context, item WorkItem, 
 			FailureMessage: "engine submission outcome is unknown",
 			EngineResult:   &result, MappingID: mapped.MappingID,
 			MappingVersion: mapped.MappingVersion,
-			RecordAttempt: true,
+			RecordAttempt:  true,
 		})
 		if err != nil {
 			return err
@@ -61,42 +61,35 @@ func (p *Processor) recordSubmissionFailure(ctx context.Context, item WorkItem, 
 }
 
 func (p *Processor) applyEngineResult(ctx context.Context, item WorkItem, from contracts.EventStatus, expectedVersion int64, mapped mapping.MappingResult, result port.EngineResult) error {
+	recordCircuitOutcome(p.circuit, result, true)
 	switch result.Status {
 	case port.StatusPosted:
-		p.circuit.RecordSuccess()
 		return p.transitionAtVersion(ctx, item, from, expectedVersion, contracts.StatusPosted, "", "", "", &result, mapped.MappingID, mapped.MappingVersion)
 	case port.StatusRetryableFailure:
-		p.circuit.RecordFailure()
-		if item.RetryAttempt+1 >= p.retryPolicy.MaxAttempts {
-			return p.transitionAtVersion(ctx, item, from, expectedVersion, contracts.StatusTerminalFailed, "RETRY_ATTEMPTS_EXHAUSTED", result.FailureClass, result.Message, &result, mapped.MappingID, mapped.MappingVersion)
-		}
-		return p.scheduleRetry(ctx, item, from, expectedVersion, mapped, result.FailureCode, result.FailureClass, result.Message)
+		return p.scheduleRetry(ctx, item, from, expectedVersion, mapped, result.FailureCode, result.FailureClass, result.Message, &result)
 	case port.StatusEngineRejected:
-		p.circuit.RecordSuccess()
 		return p.transitionAtVersion(ctx, item, from, expectedVersion, contracts.StatusEngineRejected, result.FailureCode, result.FailureClass, result.Message, &result, mapped.MappingID, mapped.MappingVersion)
 	default:
 		return p.transitionAtVersion(ctx, item, from, expectedVersion, contracts.StatusReconciliationRequired, "ENGINE_RESULT_UNKNOWN", "reconciliation", "engine did not return a confirmed terminal result", &result, mapped.MappingID, mapped.MappingVersion)
 	}
 }
 
-func (p *Processor) scheduleRetry(ctx context.Context, item WorkItem, from contracts.EventStatus, version int64, mapped mapping.MappingResult, code, class, message string) error {
-	if item.RetryAttempt+1 >= p.retryPolicy.MaxAttempts || !p.retryBudget.TryAcquire(time.Now()) {
-		if item.RetryAttempt+1 >= p.retryPolicy.MaxAttempts {
-			code = "RETRY_ATTEMPTS_EXHAUSTED"
-		} else {
-			code = "RETRY_BUDGET_EXHAUSTED"
-		}
-		return p.transitionAtVersion(ctx, item, from, version, contracts.StatusTerminalFailed, code, class, message, nil, mapped.MappingID, mapped.MappingVersion)
-	}
-	nextRetryAt, err := p.retryPolicy.NextRetryAt(item.RetryAttempt+1, time.Now())
+func (p *Processor) scheduleRetry(ctx context.Context, item WorkItem, from contracts.EventStatus, version int64, mapped mapping.MappingResult, code, class, message string, result *port.EngineResult) error {
+	decision, err := decideRetry(p.retryPolicy, p.retryBudget, item.RetryAttempt, time.Now())
 	if err != nil {
 		return err
+	}
+	if decision.exhausted {
+		if decision.failureCode != "RETRY_ATTEMPTS_EXHAUSTED" {
+			result = nil
+		}
+		return p.transitionAtVersion(ctx, item, from, version, contracts.StatusTerminalFailed, decision.failureCode, class, message, result, mapped.MappingID, mapped.MappingVersion)
 	}
 	_, err = p.store.Transition(ctx, EventTransition{
 		EventID: item.Envelope.EventID, From: from, To: contracts.StatusRetryWait,
 		ExpectedVersion: version, FencingToken: item.FencingToken, AttemptCount: item.AttemptCount,
 		FailureCode: code, FailureClass: class, FailureMessage: message,
-		MappingID: mapped.MappingID, MappingVersion: mapped.MappingVersion, NextRetryAt: nextRetryAt,
+		MappingID: mapped.MappingID, MappingVersion: mapped.MappingVersion, NextRetryAt: decision.nextRetryAt,
 		RecordAttempt: true,
 	})
 	return err

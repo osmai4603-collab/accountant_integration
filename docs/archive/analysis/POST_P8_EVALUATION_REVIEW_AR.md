@@ -70,7 +70,7 @@
 
 التقييم السابق أشار إلى غياب واجهات إدارة إعدادات الربط واعتمادها في `cmd/admin`. بعد `P7`:
 
-- أُضيفت واجهات UFIS في [internal/admin/ufis_handler.go](../../../internal/admin/ufis_handler.go) وتشمل:
+- أُضيفت واجهات UFIS في [internal/admin/ufis_handler.go](../../../internal/admin/ufis_http.go) وتشمل:
   - `GET /admin/v1/ufis/rules` و`POST /admin/v1/ufis/rules`
   - `GET /admin/v1/ufis/mappings` و`POST /admin/v1/ufis/mappings`
   - مسارات دورة الحياة: `publish`، `suspend`، `resume`، `retire`، `supersede`، `republish`.

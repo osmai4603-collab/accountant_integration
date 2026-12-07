@@ -31,7 +31,7 @@
 
 ### `P20-02` — تفكيك ملفات الإدارة الكبيرة في `internal/admin`
 
-- **المشكلة التي تحلها:** تتجاوز ثلاثة ملفات في `internal/admin` حاجز `470` سطراً: [handler.go](../../../internal/admin/handler.go) (`537`)، [ufis_handler.go](../../../internal/admin/ufis_handler.go) (`508`)، و[connectors.go](../../../internal/admin/connectors.go) (`471`)، مما يزيد تعقيد الصيانة.
+- **المشكلة التي تحلها:** تتجاوز ثلاثة ملفات في `internal/admin` حاجز `470` سطراً: [handler.go](../../../internal/admin/handler.go) (`537`)، [ufis_handler.go](../../../internal/admin/ufis_http.go) (`508`)، و[connectors.go](../../../internal/admin/connectors_http.go) (`471`)، مما يزيد تعقيد الصيانة.
 - **الهدف الذي تحققه:** تقسيم معالجات الإدارة ومفككات الطلب/الاستجابة والتحقق إلى ملفات متماسكة داخل `internal/admin` دون تغيير أي مسار HTTP أو عقد `OpenAPI`.
 - **نطاق المهمة:** إعادة هيكلة داخلية في `internal/admin/` فقط مع الإبقاء على `openapi-admin.yaml` ومسارات HTTP كما هي.
 - **خطوات التنفيذ:**

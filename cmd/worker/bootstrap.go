@@ -18,6 +18,7 @@ import (
 	"github.com/osmai4603-collab/accountant_integration/internal/mapping"
 	"github.com/osmai4603-collab/accountant_integration/internal/normalization"
 	"github.com/osmai4603-collab/accountant_integration/internal/orchestration"
+	"github.com/osmai4603-collab/accountant_integration/internal/outboxhttp"
 	ingestionpostgres "github.com/osmai4603-collab/accountant_integration/internal/persistence/postgres/ingestion"
 	orchestrationpostgres "github.com/osmai4603-collab/accountant_integration/internal/persistence/postgres/orchestration"
 	schemapostgres "github.com/osmai4603-collab/accountant_integration/internal/persistence/postgres/schema"
@@ -104,7 +105,7 @@ func initWorkerRuntime(ctx context.Context, cfg config.Config, logger *slog.Logg
 	if err != nil {
 		return fail(err)
 	}
-	var ufisProcessor *orchestration.UFISProcessor
+	var ufisProcessor orchestration.UFISHandler
 	if len(cfg.UFISEventTypes) > 0 {
 		planStore, storeErr := orchestrationpostgres.NewDerivationPlanStore(integrationPool)
 		if storeErr != nil {
@@ -156,10 +157,10 @@ func initWorkerRuntime(ctx context.Context, cfg config.Config, logger *slog.Logg
 		if storeErr != nil {
 			return fail(storeErr)
 		}
-		publisher, publisherErr := reliability.NewSigningPublisherWithPolicy(
+		publisher, publisherErr := outboxhttp.NewSigningPublisherWithPolicy(
 			[]byte(cfg.OutboxHMACSecret),
 			10*time.Second,
-			reliability.SigningPublisherPolicy{
+			outboxhttp.SigningPublisherPolicy{
 				RequireHTTPS: cfg.OutboxRequireHTTPS,
 				AllowedHosts: cfg.OutboxAllowedHosts,
 			},

@@ -231,7 +231,7 @@
   3. عزل الأحداث المتعثرة نهائياً مع حفظ سبب العزل وسجل المحاولات الكامل.
   4. تنفيذ إعادة التشغيل المصرح بها مع منع تكرار الأثر المالي عبر التحقق من حالة المحرك أولاً (`Check-Before-Replay`)، ودعم العكس التعويضي عند فشل مجموعة ترحيل ذرية.
   5. ضمان تسليم الإشعارات الصادرة للأنظمة الطالبة بشكل موثوق مع حماية `Outbox` من التضارب المتزامن.
-- **الاعتماديات:** يعتمد على `internal/contracts` و`internal/engine/port` و`internal/netguard` و`internal/tracecontext`. وتعتمد عليه `internal/orchestration` و`internal/admin` و`internal/persistence/postgres/admin` و`internal/persistence/postgres/ingestion` و`cmd/worker` و`cmd/admin`.
+- **الاعتماديات:** يعتمد على `internal/contracts` و`internal/engine/port` و`internal/tracecontext` فقط. يستهلك `OutboxRelay` واجهتي `OutboxPublisher` و`OutboxSigner` المجردتين، ويتولى محوّل النقل `internal/outboxhttp` تنفيذ تسليم HTTP الموقَّع والمحمي بـ `netguard`. وتعتمد عليه `internal/orchestration` و`internal/admin` و`internal/persistence/postgres/admin` و`internal/persistence/postgres/ingestion` و`cmd/worker` و`cmd/admin`.
 - **مستوى الاعتمادية:** **المستوى 2 (مكون اعتمادية مساند للتدفق) — اقتران صادر متوسط (Medium Outbound Coupling).**
 
 ---
@@ -265,7 +265,7 @@
 
 ### 2.13 مكونات البنية التشغيلية والرصد والتخزين المساندة (Cross-Cutting & Infrastructure Support)
 
-تحيط بالمكونات المنطقية الاثني عشر حزمُ دعم تقنية وتشغيلية معزولة تخدم الطبقة كاملة دون احتواء منطق أعمال أو قواعد محاسبية:
+تحيط بالمكونات المنطقية حزمُ دعم تقنية وتشغيلية معزولة تخدم الطبقة كاملة دون احتواء منطق أعمال أو قواعد محاسبية:
 
 1. **الرصد والتتبع والمقاييس (`internal/observability`, `internal/tracecontext`):**
    - توفير التسجيل المهيكل (`slog`) مع حجب تلقائي للأسرار والبيانات الحساسة (`redacting_handler.go`)، وتجميع مؤشرات التشغيل والمقاييس المخزنة مؤقتاً (`CachedMetricsSource` في `metrics.go`)، وتمرير سياق التتبع الموزع (`traceparent.go`).
@@ -273,15 +273,19 @@
    - إدارة بدء التشغيل، فحوصات الحيوية والجاهزية (`HealthRegistry`)، مرحلة التصريف والإغلاق الآمن (`lifecycle.go`)، تحديد معدل الطلبات (`rate_limit.go`)، حماية الاتصالات الصادرة ضد SSRF (`NewPublicHTTPClient`)، وتحميل إعدادات التشغيل.
 3. **طبقة الاستمرارية والترحيلات (`internal/persistence/postgres`, `cmd/migrate`, `migrations/`):**
    - تنفيذ واجهات التخزين الدائمة (`Inbox`, `Outbox`, `DLQ`, `Replay`, `Mappings`, `Reconciliation`, `UFIS`, `PostingSets`, `Rules`, `ConnectorLeases`, `Status`) وإدارة ترحيلات قاعدة البيانات، دون تسريب تفاصيل SQL إلى نطاق الأعمال.
+4. **محوّل تسليم الإشعارات الصادرة (`internal/outboxhttp`):**
+   - تنفيذ واجهتي `reliability.OutboxPublisher` و`reliability.OutboxSigner` لتوقيع الحمولة (`HMAC-SHA256`) وتسليمها عبر HTTP، مع حماية SSRF (`netguard.NewPublicHTTPClient`) وفرض HTTPS وقائمة المضيفين المسموحين. يبقى هذا المحوّل في المستوى 4 ولا يستورد منطق أعمال أو قواعد ارتباط.
 
 - **الاعتماديات:**
   - `internal/tracecontext` و`internal/netguard` و`internal/config`: **لا تعتمد على أي مكون داخلي**.
+  - `internal/outboxhttp`: يعتمد على `internal/reliability` و`internal/netguard` و`internal/tracecontext` فقط.
   - `internal/observability`: يعتمد على `internal/security` فقط.
   - `internal/server`: يعتمد على `internal/config` فقط.
   - `internal/persistence/postgres/*`: تعتمد على `pgx/v5` وعلى عقود ومنافذ المكونات التي تنفّذ تخزينها (`contracts`, `engine/port`, `ingestion`, `orchestration`, `identity`, `mapping`, `rules`, `derivation`, `reconciliation`, `reliability`, `connectors`, `admin`, `observability`, `security`).
   - `cmd/*` (`api`, `worker`, `admin`, `migrate`): نقاط التركيب والتشغيل (Composition Roots) التي تربط جميع المكونات والمحوّلات.
 - **مستوى الاعتمادية:**
   - `tracecontext` و`netguard` و`config` و`observability` و`server`: **المستوى 0–1 (خدمات بنية تحتية مستقلة أو منخفضة الاقتران).**
+  - `outboxhttp`: **المستوى 4 (محوّل نقل خارجي) — اقتران داخلي منخفض تجاه `reliability` و`netguard`، واقتران خارجي عالٍ ومعزول تجاه مستقبلي HTTP.**
   - `persistence/postgres/*` و`cmd/*`: **المستوى 4 (طبقة المحوّلات ونقاط التركيب / Adapters & Composition Roots) — اقتران صادر عالٍ مقصود (Intentional High Fan-Out)** باتجاه الداخل، دون أن يعتمد عليها أي مكون من مكونات النطاق.
 
 ---
@@ -301,7 +305,7 @@
 | **بوابة المحرك (`2.10`)** | الترجمة لعقد المحرك العام وتطبيع رده، وامتلاك دورة حياة SDK ومحوّل تخزين المحرك | احتواء منطق إعادة المحاولة أو التطبيع القطاعي، أو تسريب تفاصيل المحرك لبقية المكونات |
 | **الاعتمادية والاسترداد (`2.11`)** | `Retry` / `RetryBudget` / `CircuitBreaker` / `DLQ` / `Replay` / `Outbox` / التعويض الذري | تعديل قيد مرحّل، إعادة إرسال رفض محاسبي نهائي آلياً، حذف أحداث فاشلة |
 | **المطابقة والأمن والتحكم (`2.12`)** | المطابقة ثلاثية الأطراف وبنود الترحيل، العزل، سجل التدقيق، إدارة الإعدادات وقواميس UFIS، وفك احتجاز القافلة المُدقَّق | تنفيذ عمليات محاسبية، تجاوز عزل الشركة، الاتصال بالمحرك لتعديل سياساته، أو تعديل حالة الحدث المحاسبية عند فك الاحتجاز |
-| **البنية المساندة (`2.13`)** | الرصد والمقاييس، دورة حياة HTTP و`netguard`، تنفيذ واجهات التخزين (`persistence`) | احتواء منطق أعمال أو قواعد تطبيع أو اشتقاق أو ترحيل محاسبي |
+| **البنية المساندة (`2.13`)** | الرصد والمقاييس، دورة حياة HTTP و`netguard`، تسليم الإشعارات الصادرة الموقَّع (`outboxhttp`)، تنفيذ واجهات التخزين (`persistence`) | احتواء منطق أعمال أو قواعد تطبيع أو اشتقاق أو ترحيل محاسبي |
 
 ---
 
@@ -371,7 +375,7 @@
       - **التحكم الإداري:** بوابة للمشغّلين لإدارة الأنظمة المتصلة والموصلات والخرائط وقواميس وقواعد وحزم معرفة UFIS ومراقبة الأحداث ومعالجة الفشل دون التدخل المباشر في المحرك.
 
 13. **المكونات المساندة (`Cross-Cutting & Infrastructure Support`)**
-    - **دورها:** توفير خدمات الرصد والمقاييس والتتبع (`observability` و`tracecontext`)، وإدارة دورة حياة الخادم والحماية الطرفية (`server` و`netguard` و`config`)، وتنفيذ التخزين الدائم والترحيلات (`persistence/postgres` و`cmd/migrate`) دون أي منطق أعمال أو قواعد محاسبية.
+    - **دورها:** توفير خدمات الرصد والمقاييس والتتبع (`observability` و`tracecontext`)، وإدارة دورة حياة الخادم والحماية الطرفية (`server` و`netguard` و`config`)، وتسليم الإشعارات الصادرة الموقَّع عبر HTTP (`outboxhttp`)، وتنفيذ التخزين الدائم والترحيلات (`persistence/postgres` و`cmd/migrate`) دون أي منطق أعمال أو قواعد محاسبية.
 
 ---
 
@@ -380,7 +384,7 @@
 تتبع الطبقة **قاعدة اتجاه الاعتمادية نحو الداخل (Inward Dependency Rule)** بحيث تعتمد الطبقات الخارجية ومحوّلات البنية التحتية على العقود والمنافذ المجردة، ولا يحدث العكس:
 
 ```text
-[المستوى 4: المحوّلات ونقاط التركيب: cmd/*, persistence/postgres/*, engine/gateway]
+[المستوى 4: المحوّلات ونقاط التركيب: cmd/*, persistence/postgres/*, engine/gateway, outboxhttp]
       │
       ▼
 [المستوى 3: التنسيق وبوابات التطبيق: orchestration, admin]
@@ -403,8 +407,9 @@
 | `normalization` (`2.4`), `validation` (`2.5`), `rules` (`2.6`), `derivation` (`2.7`), `routing` (`2.8`) | المستوى 1 | `contracts` | منخفضة (Low) |
 | `observability`, `server` (`2.13`) | المستوى 1 | `security` (لـ `observability`)، `config` (لـ `server`) | منخفضة (Low) |
 | `mapping` (`2.8`) | المستوى 2 | `contracts`, `engine/port`, `identity`, `routing`, `rules` | متوسطة–عالية نسبياً (Medium-High) |
-| `reliability` (`2.11`) | المستوى 2 | `contracts`, `engine/port`, `netguard`, `tracecontext` | متوسطة (Medium) |
+| `reliability` (`2.11`) | المستوى 2 | `contracts`, `engine/port`, `tracecontext` | متوسطة (Medium) |
 | `admin` (`2.12`) | المستوى 3 | `connectors`, `netguard`, `reconciliation`, `reliability`, `security`, `rules`, `mapping` | متوسطة–عالية نسبياً (Medium-High) |
 | `orchestration` (`2.9`) | المستوى 3 | `contracts`, `normalization`, `validation`, `identity`, `routing`, `rules`, `derivation`, `mapping`, `engine/port`, `reliability`, `tracecontext` | عالية مقصودة (High Fan-Out) |
 | `engine/gateway` (`2.10`) | المستوى 4 | `engine/port` (+ SDK المحرك و`pgxpool` خارجياً) | منخفضة داخلياً / عالية ومعزولة خارجياً |
+| `outboxhttp` (`2.13`) | المستوى 4 | `reliability`, `netguard`, `tracecontext` | منخفضة داخلياً / عالية ومعزولة خارجياً |
 | `persistence/postgres/*`, `cmd/*` (`2.13`) | المستوى 4 | المنافذ والعقود الداخلية (+ `pgx/v5` والمكتبات الخارجية) | عالية مقصودة (Adapters & Roots) |

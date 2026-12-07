@@ -62,24 +62,19 @@ func (p *UFISProcessor) processMember(ctx context.Context, item *WorkItem, set *
 }
 
 func (p *UFISProcessor) scheduleCircuitRetry(ctx context.Context, item *WorkItem, set *UFISPostingSet, member *UFISPostingMember, command ufisCommand) error {
-	code := "CIRCUIT_BREAKER_OPEN"
-	if item.RetryAttempt+1 >= p.retryPolicy.MaxAttempts {
-		code = "RETRY_ATTEMPTS_EXHAUSTED"
-	} else if !p.retryBudget.TryAcquire(time.Now()) {
-		code = "RETRY_BUDGET_EXHAUSTED"
-	} else {
-		at, err := p.retryPolicy.NextRetryAt(item.RetryAttempt+1, time.Now())
-		if err != nil {
-			return err
-		}
-		if err := p.apply(ctx, item, set, UFISPostingMutation{CommandKey: member.CommandKey, MemberFrom: member.Status,
-			MemberTo: "PENDING", SetTo: "PENDING", ParentTo: contracts.StatusRetryWait, NextRetryAt: at}); err != nil {
-			return err
-		}
-		member.Status = "PENDING"
-		return nil
+	decision, err := decideRetry(p.retryPolicy, p.retryBudget, item.RetryAttempt, time.Now())
+	if err != nil {
+		return err
 	}
-	return p.failRetryAttempt(ctx, item, set, member, command, "SUBMIT", code, port.EngineResult{})
+	if decision.exhausted {
+		return p.failRetryAttempt(ctx, item, set, member, command, "SUBMIT", decision.failureCode, port.EngineResult{})
+	}
+	if err := p.apply(ctx, item, set, UFISPostingMutation{CommandKey: member.CommandKey, MemberFrom: member.Status,
+		MemberTo: "PENDING", SetTo: "PENDING", ParentTo: contracts.StatusRetryWait, NextRetryAt: decision.nextRetryAt}); err != nil {
+		return err
+	}
+	member.Status = "PENDING"
+	return nil
 }
 
 func (p *UFISProcessor) failRetryAttempt(ctx context.Context, item *WorkItem, set *UFISPostingSet, member *UFISPostingMember,
@@ -118,10 +113,8 @@ func (p *UFISProcessor) persistUnknown(ctx context.Context, item *WorkItem, set 
 func (p *UFISProcessor) applyCommandResult(ctx context.Context, item *WorkItem, set *UFISPostingSet, member *UFISPostingMember,
 	command ufisCommand, operation string, result port.EngineResult, submitErr error) error {
 	from := member.Status
+	recordCircuitOutcome(p.circuit, result, operation == "SUBMIT")
 	if result.Status == port.StatusPosted {
-		if operation == "SUBMIT" {
-			p.circuit.RecordSuccess()
-		}
 		if from == "RECONCILIATION_REQUIRED" {
 			// The status lookup confirmed the original command; no new submit occurs.
 		}
@@ -134,37 +127,22 @@ func (p *UFISProcessor) applyCommandResult(ctx context.Context, item *WorkItem, 
 		return nil
 	}
 	if result.Status == port.StatusRetryableFailure {
-		if operation == "SUBMIT" {
-			p.circuit.RecordFailure()
-		}
-		code := "RETRYABLE_FAILURE"
-		exhausted := false
-		if item.RetryAttempt+1 >= p.retryPolicy.MaxAttempts {
-			code = "RETRY_ATTEMPTS_EXHAUSTED"
-			exhausted = true
-		} else if !p.retryBudget.TryAcquire(time.Now()) {
-			code = "RETRY_BUDGET_EXHAUSTED"
-			exhausted = true
-		}
-		if exhausted {
-			return p.failRetryAttempt(ctx, item, set, member, command, operation, code, result)
-		}
-		attempt := p.attempt(command, operation, code, result, item)
-		at, err := p.retryPolicy.NextRetryAt(item.RetryAttempt+1, time.Now())
+		decision, err := decideRetry(p.retryPolicy, p.retryBudget, item.RetryAttempt, time.Now())
 		if err != nil {
 			return err
 		}
+		if decision.exhausted {
+			return p.failRetryAttempt(ctx, item, set, member, command, operation, decision.failureCode, result)
+		}
+		attempt := p.attempt(command, operation, "RETRYABLE_FAILURE", result, item)
 		if err := p.apply(ctx, item, set, UFISPostingMutation{CommandKey: member.CommandKey, MemberFrom: from, MemberTo: "PENDING",
-			SetTo: "PENDING", ParentTo: contracts.StatusRetryWait, NextRetryAt: at, Attempt: attempt}); err != nil {
+			SetTo: "PENDING", ParentTo: contracts.StatusRetryWait, NextRetryAt: decision.nextRetryAt, Attempt: attempt}); err != nil {
 			return err
 		}
 		member.Status = "PENDING"
 		return nil
 	}
 	if result.Status == port.StatusEngineRejected {
-		if operation == "SUBMIT" {
-			p.circuit.RecordSuccess()
-		}
 		attempt := p.attempt(command, operation, "ENGINE_REJECTED", result, item)
 		if err := p.apply(ctx, item, set, UFISPostingMutation{CommandKey: member.CommandKey, MemberFrom: from, MemberTo: "FAILED",
 			SetTo: "SUBMITTING", FailureCode: nonEmpty(result.FailureCode, "ENGINE_REJECTED"), Attempt: attempt}); err != nil {

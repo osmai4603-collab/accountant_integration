@@ -1,6 +1,11 @@
 package schema
 
 import (
+	adminpkg "github.com/osmai4603-collab/accountant_integration/internal/admin"
+	adminpostgres "github.com/osmai4603-collab/accountant_integration/internal/persistence/postgres/admin"
+	securitypostgres "github.com/osmai4603-collab/accountant_integration/internal/persistence/postgres/security"
+	"github.com/osmai4603-collab/accountant_integration/internal/security"
+	"github.com/osmai4603-collab/accountant_integration/internal/reconciliation"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -70,6 +75,7 @@ func newIsolatedIntegrationDB(t *testing.T) *pgxpool.Pool {
 		"000012_p15_connector_pull_leases.up.sql",
 		"000013_p19_inbox_events_pagination_index.up.sql",
 		"000014_outbox_fencing_and_terminal_status.up.sql",
+		"000015_convoy_unblock_audit.up.sql",
 	} {
 		migration, err := os.ReadFile(filepath.Join("../../../../migrations", name))
 		if err != nil {
@@ -186,6 +192,95 @@ func TestLifecycleStoreEnforcesConvoyAndRejectsStaleFencing(t *testing.T) {
 		t.Fatalf("later convoy item should remain blocked after TERMINAL_FAILED: ok=%v err=%v", ok, err)
 	}
 }
+
+func TestLifecycleStoreAllowsConvoyAfterControlledBypass(t *testing.T) {
+	pool := newIsolatedIntegrationDB(t)
+	inbox, err := ingestionpostgres.NewInboxStore(pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lifecycle, err := ingestionpostgres.NewLifecycleStore(pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	adminStore, err := adminpostgres.NewAdminStore(pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	auditStore, err := securitypostgres.NewAuditStore(pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	verifier, err := security.NewVerifier([]byte("0123456789abcdef0123456789abcdef"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	replay := &p2BypassReplayStub{}
+	recon := &p2BypassReconStub{}
+	disc := &p2BypassDiscrepancyStub{}
+	adminSvc, err := adminpkg.NewService(adminpkg.Dependencies{
+		Events: adminStore, Replay: replay, Convoy: adminStore,
+		Reconciliation: recon, Discrepancies: disc, Audit: auditStore, Verifier: verifier,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	company := uuid.New()
+	orderingKey := "convoy-bypass-" + uuid.NewString()
+	base := time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)
+	first, err := inbox.Save(context.Background(), testInboxEvent([]byte(`{"n":1}`), company, base, "convoy-bypass-1", "convoy-bypass-1", orderingKey))
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := inbox.Save(context.Background(), testInboxEvent([]byte(`{"n":2}`), company, base.Add(time.Second), "convoy-bypass-2", "convoy-bypass-2", orderingKey))
+	if err != nil {
+		t.Fatal(err)
+	}
+	item, ok, err := lifecycle.ClaimNext(context.Background(), "worker-p2-bypass", time.Minute, orchestration.ClaimPolicy{AllowUFISResumeWhenPostedSetExists: true})
+	if err != nil || !ok || item.Envelope.EventID != first.EventID {
+		t.Fatalf("ClaimNext() = %#v, %v, %v", item, ok, err)
+	}
+	version, err := lifecycle.Transition(context.Background(), orchestration.EventTransition{
+		EventID: item.Envelope.EventID, From: contracts.StatusProcessing, To: contracts.StatusTerminalFailed,
+		ExpectedVersion: item.Version, FencingToken: item.FencingToken,
+		FailureCode: "TEST_TERMINAL_FAILURE", FailureClass: "test",
+	})
+	if err != nil || version != item.Version+1 {
+		t.Fatalf("terminal transition version=%d err=%v", version, err)
+	}
+	// Still blocked before bypass (default convoy behavior preserved).
+	if _, ok, err := lifecycle.ClaimNext(context.Background(), "worker-p2-bypass-2", time.Minute, orchestration.ClaimPolicy{AllowUFISResumeWhenPostedSetExists: true}); err != nil || ok {
+		t.Fatalf("later convoy item should remain blocked before bypass: ok=%v err=%v", ok, err)
+	}
+	// Controlled, audited bypass via admin.Service.
+	principal := security.ActorPrincipal{ActorID: "op-1", TenantID: "tenant-p2-test", CompanyIDs: []uuid.UUID{company}, Roles: []security.Role{security.RoleReplayOperator}}
+	if err := adminSvc.BypassConvoyBlock(context.Background(), principal, "corr-bypass-1", adminpkg.BypassConvoyRequest{CompanyID: company, EventID: first.EventID, Reason: "manual unblock after triage"}); err != nil {
+		t.Fatalf("BypassConvoyBlock() error = %v", err)
+	}
+	// Idempotent second call.
+	if err := adminSvc.BypassConvoyBlock(context.Background(), principal, "corr-bypass-2", adminpkg.BypassConvoyRequest{CompanyID: company, EventID: first.EventID, Reason: "manual unblock after triage"}); err != nil {
+		t.Fatalf("BypassConvoyBlock() second call error = %v", err)
+	}
+	next, ok, err := lifecycle.ClaimNext(context.Background(), "worker-p2-bypass-3", time.Minute, orchestration.ClaimPolicy{AllowUFISResumeWhenPostedSetExists: true})
+	if err != nil || !ok || next.Envelope.EventID != second.EventID {
+		t.Fatalf("ClaimNext after bypass = %#v, %v, %v", next, ok, err)
+	}
+	// Audit record must exist for the bypass.
+	var auditCount int
+	if err := pool.QueryRow(context.Background(), `SELECT count(*) FROM audit_records WHERE action='CONVOY_BLOCK_BYPASS_REQUESTED' AND target_id=$1`, first.EventID).Scan(&auditCount); err != nil {
+		t.Fatal(err)
+	}
+	if auditCount < 1 {
+		t.Fatalf("expected convoy bypass audit record, got %d", auditCount)
+	}
+}
+
+type p2BypassReplayStub struct{}
+func (p2BypassReplayStub) Replay(context.Context, string, uuid.UUID, string) error { return nil }
+type p2BypassReconStub struct{}
+func (p2BypassReconStub) Run(context.Context, reconciliation.RunRequest) (reconciliation.Run, error) { return reconciliation.Run{}, nil }
+type p2BypassDiscrepancyStub struct{}
+func (p2BypassDiscrepancyStub) ResolveDiscrepancy(context.Context, string, uuid.UUID, uuid.UUID, string, string, string) error { return nil }
 
 func TestLifecycleStoreAllowsConvoyAfterNoFinancialImpact(t *testing.T) {
 	pool := newIsolatedIntegrationDB(t)

@@ -106,7 +106,7 @@
 1. **تضخم بعض الملفات المحورية:**
    - رغم تفكيك بعض الملفات في `P16-04`، لا تزال هناك ملفات كبيرة تجمع مسؤوليات متعددة، أبرزها:
      - [main.go](../../../cmd/worker/main.go) (`735` سطراً): يجمع التهيئة، دورة التشغيل، تصريف `Outbox`، وجدولة `REST Pull`.
-     - [handler.go](../../../internal/admin/handler.go) (`537` سطراً)، و[ufis_handler.go](../../../internal/admin/ufis_handler.go) (`508` أسطر)، و[connectors.go](../../../internal/admin/connectors.go) (`471` سطراً).
+     - [handler.go](../../../internal/admin/handler.go) (`537` سطراً)، و[ufis_handler.go](../../../internal/admin/ufis_http.go) (`508` أسطر)، و[connectors.go](../../../internal/admin/connectors_http.go) (`471` سطراً).
      - [connector_runtime_store.go](../../../internal/persistence/postgres/connectors/connector_runtime_store.go) (`517` سطراً)، و[rules_store.go](../../../internal/persistence/postgres/orchestration/rules_store.go) (`488` سطراً)، و[gateway.go](../../../internal/engine/gateway/gateway.go) (`470` سطراً).
 2. **مؤشر الترقيم (`Cursor`) غير موقّع (`P17-01`):**
    - مؤشر `base64url` في `internal/admin/handler.go` غير موقّع بـ HMAC؛ ورغم أنه لا يسمح بتجاوز `tenant_id`/`company_id` (بسبب فرضها من التوكن)، فإن توقيعه يمنع العبث بنقطة البداية أو كشف بنية الحقول الداخلية.

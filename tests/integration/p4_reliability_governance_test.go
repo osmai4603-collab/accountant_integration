@@ -12,6 +12,7 @@ import (
 	"github.com/osmai4603-collab/accountant_integration/internal/contracts"
 	"github.com/osmai4603-collab/accountant_integration/internal/engine/port"
 	"github.com/osmai4603-collab/accountant_integration/internal/orchestration"
+	"github.com/osmai4603-collab/accountant_integration/internal/outboxhttp"
 	adminpostgres "github.com/osmai4603-collab/accountant_integration/internal/persistence/postgres/admin"
 	ingestionpostgres "github.com/osmai4603-collab/accountant_integration/internal/persistence/postgres/ingestion"
 	reconciliationpostgres "github.com/osmai4603-collab/accountant_integration/internal/persistence/postgres/reconciliation"
@@ -286,7 +287,7 @@ func TestP4OutboxRelayPersistsRetryAndCompletesDelivery(t *testing.T) {
 		t.Fatal(err)
 	}
 	publisher := &toggleOutboxPublisher{}
-	signer, err := reliability.NewSigningPublisher([]byte("01234567890123456789012345678901"), time.Second)
+	signer, err := outboxhttp.NewSigningPublisher([]byte("01234567890123456789012345678901"), time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}

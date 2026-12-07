@@ -69,10 +69,20 @@ type EventTransition struct {
 	NextRetryAt     time.Time
 	// Side effect intents (Phase 3 ARCH-002). When set, persistence layer should
 	// execute them inside the same transaction instead of inferring from To.
-	RecordAttempt         bool
-	RecordDeadLetter      bool
-	EnqueueOutboxNotify   bool
+	RecordAttempt       bool
+	RecordDeadLetter    bool
+	EnqueueOutboxNotify bool
 }
+
+// UFISHandler is the internal seam that keeps Processor decoupled from the
+// concrete P6 pipeline. The legacy P2 path can be exercised, replaced, or
+// retired without reaching into UFISProcessor internals.
+type UFISHandler interface {
+	ShouldProcess(ctx context.Context, item WorkItem, eventTypes map[string]struct{}) (bool, error)
+	ProcessClaimed(ctx context.Context, item WorkItem) error
+}
+
+var _ UFISHandler = (*UFISProcessor)(nil)
 
 type Processor struct {
 	store          LifecycleStore
@@ -89,7 +99,7 @@ type Processor struct {
 	retryPolicy    reliability.RetryPolicy
 	retryBudget    *reliability.RetryBudget
 	circuit        *reliability.CircuitBreaker
-	ufis           *UFISProcessor
+	ufis           UFISHandler
 	ufisEventTypes map[string]struct{}
 }
 
@@ -100,7 +110,7 @@ type ProcessorOptions struct {
 	RetryPolicy    reliability.RetryPolicy
 	RetryBudget    *reliability.RetryBudget
 	CircuitBreaker *reliability.CircuitBreaker
-	UFISProcessor  *UFISProcessor
+	UFISProcessor  UFISHandler
 	UFISEventTypes []string
 }
 
@@ -215,7 +225,7 @@ func (p *Processor) ProcessOne(ctx context.Context) (bool, error) {
 		return true, p.fail(ctx, item, contracts.StatusTerminalFailed, "MAPPING_FAILED", "mapping", err.Error())
 	}
 	if !p.circuit.Allow() {
-		return true, p.scheduleRetry(ctx, item, contracts.StatusProcessing, item.Version, mapped, "CIRCUIT_BREAKER_OPEN", "retryable", "engine circuit breaker is open")
+		return true, p.scheduleRetry(ctx, item, contracts.StatusProcessing, item.Version, mapped, "CIRCUIT_BREAKER_OPEN", "retryable", "engine circuit breaker is open", nil)
 	}
 
 	submittedVersion, err := p.store.Transition(ctx, EventTransition{

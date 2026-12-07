@@ -138,6 +138,7 @@ func NewIsolatedIntegrationDB(t *testing.T) *pgxpool.Pool {
 		"000012_p15_connector_pull_leases.up.sql",
 		"000013_p19_inbox_events_pagination_index.up.sql",
 		"000014_outbox_fencing_and_terminal_status.up.sql",
+		"000015_convoy_unblock_audit.up.sql",
 	} {
 		migration, err := os.ReadFile(filepath.Join("../../../../migrations", name))
 		if err != nil {

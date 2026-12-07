@@ -92,12 +92,17 @@ func CheckIntegrationSchema(ctx context.Context, pool *pgxpool.Pool) error {
 			WHERE conrelid = (current_schema() || '.outbox_messages')::regclass
 			  AND conname = 'outbox_messages_status_check'
 			  AND pg_get_constraintdef(oid) LIKE '%DEAD_LETTER%'
+		   )
+		   AND EXISTS (
+			SELECT 1 FROM information_schema.columns
+			WHERE table_schema=current_schema() AND table_name='inbox_events'
+			  AND column_name='convoy_bypassed_at'
 		   )`).Scan(&ready)
 	if err != nil {
 		return fmt.Errorf("postgres: inspect integration schema: %w", err)
 	}
 	if !ready {
-		return errors.New("postgres: integration schema is missing; apply migrations/000001_init_integration_core.up.sql through migrations/000014_outbox_fencing_and_terminal_status.up.sql")
+		return errors.New("postgres: integration schema is missing; apply migrations/000001_init_integration_core.up.sql through migrations/000015_convoy_unblock_audit.up.sql")
 	}
 	return nil
 }

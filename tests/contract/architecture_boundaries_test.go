@@ -160,6 +160,40 @@ var _ = admin.ValidateUFISDefinition
 	t.Fatalf("fixture violations did not include rule %q: %v", want, violations)
 }
 
+func TestArchitectureImportBoundariesRejectsReliabilityTransportFixture(t *testing.T) {
+	root := t.TempDir()
+	fixtureFile := filepath.Join(root, "internal", "reliability", "transport.go")
+	if err := os.MkdirAll(filepath.Dir(fixtureFile), 0o755); err != nil {
+		t.Fatalf("create fixture directory: %v", err)
+	}
+	fixture := `package reliability
+
+import (
+	"net/http"
+
+	"github.com/osmai4603-collab/accountant_integration/internal/netguard"
+)
+
+var _ = http.DefaultClient
+var _ = netguard.NewPublicHTTPClient
+`
+	if err := os.WriteFile(fixtureFile, []byte(fixture), 0o644); err != nil {
+		t.Fatalf("write fixture: %v", err)
+	}
+
+	violations, err := findArchitectureViolations(root)
+	if err != nil {
+		t.Fatalf("scan reliability transport fixture: %v", err)
+	}
+	want := "internal/reliability must not implement HTTP transport (use internal/outboxhttp)"
+	for _, violation := range violations {
+		if violation.rule == want {
+			return
+		}
+	}
+	t.Fatalf("fixture violations did not include rule %q: %v", want, violations)
+}
+
 func findArchitectureViolations(root string) ([]architectureViolation, error) {
 	var violations []architectureViolation
 
@@ -249,6 +283,14 @@ func findArchitectureViolations(root string) ([]architectureViolation, error) {
 					violations = append(violations, architectureViolation{
 						file: relativeFile, importPath: importPath,
 						rule: "internal/ingestion must not import internal/connectors",
+					})
+				}
+
+				if packagePath == integrationModule+"/internal/reliability" &&
+					(importPath == "net/http" || importPath == integrationModule+"/internal/netguard") {
+					violations = append(violations, architectureViolation{
+						file: relativeFile, importPath: importPath,
+						rule: "internal/reliability must not implement HTTP transport (use internal/outboxhttp)",
 					})
 				}
 
