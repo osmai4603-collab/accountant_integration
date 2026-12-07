@@ -5,7 +5,7 @@
 
 - **نوع الخطة:** `architecture_remediation_v2`
 - **الغرض:** معالجة المخاطر المعمارية، وانتهاكات حدود المسؤوليات، والاقتران التشغيلي، وضعف الترابط المرصودة في تقرير المراجعة المعمارية المستقلة مع الالتزام التام ببوابات سلامة التنفيذ.
-- **المرجع:** [ARCHITECTURE_AUDIT_REPORT_AR.md](../../analysis_audit/ARCHITECTURE_AUDIT_REPORT_AR.md) (المراجعة `ad1eabf`، بتاريخ `2026-12-08`)
+- **المرجع:** [ARCHITECTURE_AUDIT_REPORT_2026-12-08_AR.md](../analysis_reports/ARCHITECTURE_AUDIT_REPORT_2026-12-08_AR.md) (المراجعة `ad1eabf`، بتاريخ `2026-12-08`)
 - **معيار الحوكمة:** مهارة `execute-plan-lifecycle` (`v2.0.0`) + مهارة `execution-safety` (`v2.0.0`) + عقد التسليم (`handoff_schema_version: 1.0`)
 - **تاريخ الإنشاء:** 2026-12-08
 - **آخر تحديث:** 2026-12-08

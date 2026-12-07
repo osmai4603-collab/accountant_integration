@@ -1,5 +1,8 @@
 # تقرير المراجعة المعمارية المستقلة (Independent Software Architecture Review)
 
+> [!NOTE]
+> **وثيقة مؤرشفة:** هذا التقرير لقطة تدقيق بتاريخ 2026-12-08، ولا يمثل الحالة الحالية بعد إغلاق خطة المعالجة. راجع [حالة المشروع المعتمدة](../../../CURRENT_PROJECT_STATUS.md) وسجلات الإغلاق في [docs/ard/](../../ard/).
+
 > **المشروع / المستودع:** `accountant_integration` (`github.com/osmai4603-collab/accountant_integration`)  
 > **المراجعة / Commit:** `ad1eabf` (مع تعديل غير مُثبّت في `docs/analysis/proposals/console-architecture-proposal-ar.md`)  
 > **تاريخ المراجعة:** 2026-12-08  
