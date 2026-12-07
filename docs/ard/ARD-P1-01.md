@@ -89,7 +89,7 @@
 | `internal/persistence/postgres/ingestion/lifecycle_store.go` | عُدّل | أضيفت `NO_FINANCIAL_IMPACT` إلى قائمة الحالات غير الحاجزة في استعلام `ClaimNext`. |
 | `internal/persistence/postgres/p2_postgres_integration_test.go` | عُدّل | أضيف اختبار `NO_FINANCIAL_IMPACT` وأُضيف تأكيد استمرار الحجب بعد `TERMINAL_FAILED`. |
 | `docs/ard/ARD-P1-01.md` | عُدّل | توثيق ملحق التنفيذ والقرارات والأدلة. |
-| `docs/plans/architecture_remediation_impl_plan.md` | سيُحدَّث | تسجيل تنفيذ المهمة واعتماد القرار. |
+| `docs/archive/plans/architecture_remediation_impl_plan.md` | مؤرشف | سجل تنفيذ المهمة واعتماد القرار محفوظ تاريخيًا. |
 
 ## إثبات معايير القبول
 

@@ -1,8 +1,11 @@
 # الخطة التنفيذية الشاملة لمعالجة المشكلة المعمارية `ARCH-007`
 
+> [!NOTE]
+> **وثيقة مؤرشفة:** خطة تاريخية لمعالجة `ARCH-007`. لا تمثل دليل إغلاق أو حالة تنفيذ قيد التشغيل؛ انظر [سجلات ARD](../../ard/) و[حالة المشروع](../../../CURRENT_PROJECT_STATUS.md).
+
 > **المشكلة المستهدفة:** `ARCH-007` — فجوة تنظيف الموارد عند أخطاء بدء تشغيل `cmd/worker` وقصور اختبارات الحدود المعمارية  
 > **المرجع:** [ARCHITECTURE_AUDIT_REPORT_AR.md](./ARCHITECTURE_AUDIT_REPORT_AR.md) (القسم 7 — `ARCH-007`، والقسمان 9 و16)  
-> **الوثيقة المعمارية المرجعية:** [INTEGRATION_COMPONENTS_AND_BOUNDARIES_SPEC_AR.md](../architecture/INTEGRATION_COMPONENTS_AND_BOUNDARIES_SPEC_AR.md)  
+> **الوثيقة المعمارية المرجعية:** [INTEGRATION_COMPONENTS_AND_BOUNDARIES_SPEC_AR.md](../../architecture/INTEGRATION_COMPONENTS_AND_BOUNDARIES_SPEC_AR.md)  
 > **التنسيق مع الخطط السابقة:** [ARCH-001](./ARCH_001_REMEDIATION_EXECUTION_PLAN_AR.md)، [ARCH-002](./ARCH_002_REMEDIATION_EXECUTION_PLAN_AR.md)، [ARCH-002B](./ARCH_002B_POSTGRES_ORCHESTRATION_FOLLOWUP_EXECUTION_PLAN_AR.md)، [ARCH-003](./ARCH_003_REMEDIATION_EXECUTION_PLAN_AR.md)، [ARCH-004](./ARCH_004_REMEDIATION_EXECUTION_PLAN_AR.md)، [ARCH-005](./ARCH_005_REMEDIATION_EXECUTION_PLAN_AR.md)، و[ARCH-006](./ARCH_006_REMEDIATION_EXECUTION_PLAN_AR.md)  
 > **خط أساس التقرير:** الالتزام `20d7588` كما هو مثبت في تقرير التدقيق؛ الخطة تراعي كذلك مواضع التنفيذ الظاهرة في مساحة العمل بتاريخ `2026-12-07`  
 > **تاريخ الإعداد:** `2026-12-07`  

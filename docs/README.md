@@ -24,8 +24,12 @@
 | [`ard/`](./ard/) | سجلات قرارات/أدلة إغلاق المراحل | نشط (سجل أدلة) |
 | [`archive/`](./archive/) | وثائق تاريخية مؤرشفة (لا تُستخدم كمصدر حالة) | مؤرشف |
 | [`archive/analysis/`](./archive/analysis/) | تحليلات/تقييمات سابقة مؤرشفة | مؤرشف |
+| [`archive/analysis_reports/`](./archive/analysis_reports/) | مراجعات وتقارير ARCH التنفيذية المؤرشفة بتاريخ 2026-12-07 وما قبلها | مؤرشف/خط أساس تاريخي |
 | [`archive/plans/`](./archive/plans/) | خطط تنفيذ منتهية (`P1`–`P21` وغيرها) | مؤرشف/مكتمل |
-| [`plans/architecture_remediation_impl_plan.md`](./plans/architecture_remediation_impl_plan.md) | خطة P1–P3 لمعالجة الفجوات المعمارية والموثوقية | منفذة/مؤرشف عند استبدالها بخطة أحدث |
+| [`archive/plans/architecture_remediation_impl_plan.md`](./archive/plans/architecture_remediation_impl_plan.md) | الخطة المكتملة P1–P3 لمعالجة الفجوات المعمارية والموثوقية | مؤرشف/سياق تاريخي |
+| [`archive/plans/P1_critical_containment_and_ufis_resilience.md`](./archive/plans/P1_critical_containment_and_ufis_resilience.md) | تفاصيل المرحلة P1 المكتملة | مؤرشف/سياق تاريخي |
+| [`archive/plans/P2_outbox_fencing_and_pipeline_unification.md`](./archive/plans/P2_outbox_fencing_and_pipeline_unification.md) | تفاصيل المرحلة P2 المكتملة | مؤرشف/سياق تاريخي |
+| [`archive/plans/P3_config_hardening_and_rate_limit_bounds.md`](./archive/plans/P3_config_hardening_and_rate_limit_bounds.md) | تفاصيل المرحلة P3 المكتملة | مؤرشف/سياق تاريخي |
 | [`plans/post_audit_remediation_impl_plan.md`](./plans/post_audit_remediation_impl_plan.md) | خطة PA1–PA3 لمعالجة نتائج التدقيق المعماري اللاحق | منفذة/مؤرشف عند استبدالها بخطة أحدث |
 
 ## قواعد الإغلاق والأرشفة

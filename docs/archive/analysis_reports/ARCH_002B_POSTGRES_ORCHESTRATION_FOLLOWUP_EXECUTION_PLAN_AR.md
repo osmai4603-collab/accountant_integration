@@ -1,8 +1,11 @@
 # الخطة التنفيذية المنفصلة لمعالجة بقايا `internal/persistence/postgres/orchestration` خارج نطاق `ARCH-002`
 
+> [!NOTE]
+> **وثيقة مؤرشفة:** خطة متابعة تاريخية، وليس دليلًا لحالة التنفيذ الحالية. انظر [سجلات ARD](../../ard/) و[حالة المشروع](../../../CURRENT_PROJECT_STATUS.md).
+
 > **نوع الوثيقة:** خطة متابعة / توسعة (Follow-up) خارج نطاق تنفيذ `ARCH-002` المكتمل بالنص الأصلي  
 > **المشكلة/الدافع:** بقاء استيراد حزمة `internal/persistence/postgres/orchestration` (أو استخدامها عبر `orchestrationpostgres`) في مسارات تشغيل واختبار غير مغطاة صراحة في `ARCH_002_REMEDIATION_EXECUTION_PLAN_AR.md`، مع ضرورة تجنّب التضارب مع `ARCH-003` (المعالجة الخاصة بـ UFIS في `admin`/`rules`/`mapping`).  
-> **المرجعان المعماريان:** [INTEGRATION_COMPONENTS_AND_BOUNDARIES_SPEC_AR.md](../architecture/INTEGRATION_COMPONENTS_AND_BOUNDARIES_SPEC_AR.md)، [ARCHITECTURE_AUDIT_REPORT_AR.md](./ARCHITECTURE_AUDIT_REPORT_AR.md)  
+> **المرجعان المعماريان:** [INTEGRATION_COMPONENTS_AND_BOUNDARIES_SPEC_AR.md](../../architecture/INTEGRATION_COMPONENTS_AND_BOUNDARIES_SPEC_AR.md)، [ARCHITECTURE_AUDIT_REPORT_AR.md](./ARCHITECTURE_AUDIT_REPORT_AR.md)  
 > **الخطط ذات الصلة:** [ARCH_001_REMEDIATION_EXECUTION_PLAN_AR.md](./ARCH_001_REMEDIATION_EXECUTION_PLAN_AR.md)، [ARCH_002_REMEDIATION_EXECUTION_PLAN_AR.md](./ARCH_002_REMEDIATION_EXECUTION_PLAN_AR.md)، [ARCH_003_REMEDIATION_EXECUTION_PLAN_AR.md](./ARCH_003_REMEDIATION_EXECUTION_PLAN_AR.md)  
 > **المراجعة المرجعية للشيفرة:** الالتزام `20d7588` (فرع `main`) وقت إعداد هذا المستند  
 > **تاريخ الإعداد:** `2026-12-07`  

@@ -1,8 +1,11 @@
 # الخطة التنفيذية الشاملة لمعالجة المشكلة المعمارية `ARCH-003`
 
+> [!NOTE]
+> **وثيقة مؤرشفة:** خطة تاريخية لمعالجة `ARCH-003`. لا تمثل دليل إغلاق أو حالة تنفيذ قيد التشغيل؛ انظر [سجلات ARD](../../ard/) و[حالة المشروع](../../../CURRENT_PROJECT_STATUS.md).
+
 > **المشكلة المستهدفة:** `ARCH-003` — ازدواجية نماذج وقواعد التحقق لـ `UFIS` بين `internal/admin` و`internal/rules` (و`internal/mapping`) مع تباين قواعد القبول  
 > **المرجع:** [ARCHITECTURE_AUDIT_REPORT_AR.md](./ARCHITECTURE_AUDIT_REPORT_AR.md) (القسم 7 — `ARCH-003`، والقسم 8 و16)  
-> **الوثيقة المعمارية المرجعية:** [INTEGRATION_COMPONENTS_AND_BOUNDARIES_SPEC_AR.md](../architecture/INTEGRATION_COMPONENTS_AND_BOUNDARIES_SPEC_AR.md)  
+> **الوثيقة المعمارية المرجعية:** [INTEGRATION_COMPONENTS_AND_BOUNDARIES_SPEC_AR.md](../../architecture/INTEGRATION_COMPONENTS_AND_BOUNDARIES_SPEC_AR.md)  
 > **التنسيق مع الخطط السابقة:** [ARCH_001_REMEDIATION_EXECUTION_PLAN_AR.md](./ARCH_001_REMEDIATION_EXECUTION_PLAN_AR.md) و[ARCH_002_REMEDIATION_EXECUTION_PLAN_AR.md](./ARCH_002_REMEDIATION_EXECUTION_PLAN_AR.md)  
 > **المراجعة المرجعية للشيفرة:** الالتزام `20d7588` (فرع `main`)  
 > **تاريخ الإعداد:** `2026-12-07`  

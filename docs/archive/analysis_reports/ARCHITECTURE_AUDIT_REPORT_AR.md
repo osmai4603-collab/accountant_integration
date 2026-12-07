@@ -1,5 +1,8 @@
 # المراجعة المعمارية المستقلة للبرمجيات (Independent Software Architecture Review)
 
+> [!NOTE]
+> **وثيقة مؤرشفة:** هذا التقرير خط أساس تاريخي لتدقيق معمارية بتاريخ 2026-12-07. لا يُستخدم كمصدر للحالة الحالية؛ المصدر المعتمد هو [CURRENT_PROJECT_STATUS.md](../../../CURRENT_PROJECT_STATUS.md)، بينما تبقى سجلات الأدلة في [docs/ard](../../ard/).
+
 > المشروع / المستودع: `accountant_integration` (`github.com/osmai4603-collab/accountant_integration`)  
 > خط الأساس الأصلي: `20d7588` (فرع `main`)؛ إعادة التقييم: `HEAD c0313f6` مع تغييرات محلية غير ملتزمة<br>
 > تاريخ المراجعة: `2026-12-07`  

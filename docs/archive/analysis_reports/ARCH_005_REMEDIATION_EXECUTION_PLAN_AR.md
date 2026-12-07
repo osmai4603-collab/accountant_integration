@@ -1,8 +1,11 @@
 # الخطة التنفيذية الشاملة لمعالجة المشكلة المعمارية `ARCH-005`
 
+> [!NOTE]
+> **وثيقة مؤرشفة:** خطة تاريخية لمعالجة `ARCH-005`. لا تمثل دليل إغلاق أو حالة تنفيذ قيد التشغيل؛ انظر [سجلات ARD](../../ard/) و[حالة المشروع](../../../CURRENT_PROJECT_STATUS.md).
+
 > **المشكلة المستهدفة:** `ARCH-005` — خطر توقف طابور المفتاح الترتيبي (`Head-of-Line Blocking`) في `Sequential Convoy`  
 > **المرجع:** [ARCHITECTURE_AUDIT_REPORT_AR.md](./ARCHITECTURE_AUDIT_REPORT_AR.md) (القسم 7 — `ARCH-005`، والقسم 16 و18)  
-> **الوثيقة المعمارية المرجعية:** [INTEGRATION_COMPONENTS_AND_BOUNDARIES_SPEC_AR.md](../architecture/INTEGRATION_COMPONENTS_AND_BOUNDARIES_SPEC_AR.md)  
+> **الوثيقة المعمارية المرجعية:** [INTEGRATION_COMPONENTS_AND_BOUNDARIES_SPEC_AR.md](../../architecture/INTEGRATION_COMPONENTS_AND_BOUNDARIES_SPEC_AR.md)  
 > **التنسيق مع الخطط السابقة:** [ARCH-001](./ARCH_001_REMEDIATION_EXECUTION_PLAN_AR.md)، [ARCH-002](./ARCH_002_REMEDIATION_EXECUTION_PLAN_AR.md)، [ARCH-003](./ARCH_003_REMEDIATION_EXECUTION_PLAN_AR.md)، و[ARCH-004](./ARCH_004_REMEDIATION_EXECUTION_PLAN_AR.md)  
 > **المراجعة المرجعية للشيفرة:** الالتزام `20d7588` (فرع `main`) مع مراعاة وجود `orchestration.ClaimPolicy` في `ClaimNext`  
 > **تاريخ الإعداد:** `2026-12-07`  

@@ -1,7 +1,7 @@
 # المرحلة `P3` — سلامة الأنواع وتفكيك حزمة التخزين وبوابة الاعتماد الشاملة
 
 - **الخطة الرئيسية:** [post_audit_remediation_impl_plan.md](post_audit_remediation_impl_plan.md)
-- **المرجع المعماري:** `ARCH-007` و`ARCH-004` في [ARCHITECTURE_AUDIT_REPORT_2026-12-07.md](../analysis_reports/ARCHITECTURE_AUDIT_REPORT_AR.md)
+- **المرجع المعماري:** `ARCH-007` و`ARCH-004` في [ARCHITECTURE_AUDIT_REPORT_2026-12-07.md](../archive/analysis_reports/ARCHITECTURE_AUDIT_REPORT_AR.md)
 
 ---
 

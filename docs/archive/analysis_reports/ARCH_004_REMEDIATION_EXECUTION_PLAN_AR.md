@@ -1,8 +1,11 @@
 # الخطة التنفيذية الشاملة لمعالجة المشكلة المعمارية `ARCH-004`
 
+> [!NOTE]
+> **وثيقة مؤرشفة:** خطة تاريخية لمعالجة `ARCH-004`. لا تمثل دليل إغلاق أو حالة تنفيذ قيد التشغيل؛ انظر [سجلات ARD](../../ard/) و[حالة المشروع](../../../CURRENT_PROJECT_STATUS.md).
+
 > **المشكلة المستهدفة:** `ARCH-004` — خلط طبقة النقل (`net/http`) بمنطق التطبيق والتخويل في `internal/admin` و`cmd/api`  
 > **المرجع:** [ARCHITECTURE_AUDIT_REPORT_AR.md](./ARCHITECTURE_AUDIT_REPORT_AR.md) (القسم 7 — `ARCH-004`، والقسم 8 و16)  
-> **الوثيقة المعمارية المرجعية:** [INTEGRATION_COMPONENTS_AND_BOUNDARIES_SPEC_AR.md](../architecture/INTEGRATION_COMPONENTS_AND_BOUNDARIES_SPEC_AR.md)  
+> **الوثيقة المعمارية المرجعية:** [INTEGRATION_COMPONENTS_AND_BOUNDARIES_SPEC_AR.md](../../architecture/INTEGRATION_COMPONENTS_AND_BOUNDARIES_SPEC_AR.md)  
 > **التنسيق مع الخطط السابقة:** [ARCH-001](./ARCH_001_REMEDIATION_EXECUTION_PLAN_AR.md)، [ARCH-002](./ARCH_002_REMEDIATION_EXECUTION_PLAN_AR.md)، و[ARCH-003](./ARCH_003_REMEDIATION_EXECUTION_PLAN_AR.md)  
 > **المراجعة المرجعية للشيفرة:** الالتزام `20d7588` (فرع `main`)  
 > **تاريخ الإعداد:** `2026-12-07`  

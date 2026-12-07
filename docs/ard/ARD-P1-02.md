@@ -93,8 +93,8 @@
 | `internal/orchestration/ufis_processor_test.go` | عُدّل | ثمانية اختبارات موثوقية تغطي السقف والميزانية والقاطع والتعويض الذرّي وعدم إفلات حصة `half-open`. | داخل النطاق |
 | `cmd/worker/bootstrap.go` | عُدّل | تمرير `retryBudget` و`circuitBreaker` المشتركين إلى `NewUFISProcessor`. | داخل النطاق |
 | `docs/ard/ARD-P1-02.md` | عُدّل | إضافة ملحق تنفيذ خطة المعالجة المعمارية مع الأدلة والقرارات. | توثيق التنفيذ |
-| `docs/plans/P1_critical_containment_and_ufis_resilience.md` | عُدّل | تعليم معايير قبول المهمة. | توثيق التنفيذ |
-| `docs/plans/architecture_remediation_impl_plan.md` | عُدّل | تسجيل حالة `P1-02` ومرجع ARD. | توثيق التنفيذ |
+| `docs/archive/plans/P1_critical_containment_and_ufis_resilience.md` | مؤرشف | تعليمات معايير قبول المهمة محفوظة تاريخيًا. | توثيق التنفيذ |
+| `docs/archive/plans/architecture_remediation_impl_plan.md` | مؤرشف | حالة `P1-02` ومرجع ARD محفوظان تاريخيًا. | توثيق التنفيذ |
 
 ## 3. إثبات معايير القبول
 

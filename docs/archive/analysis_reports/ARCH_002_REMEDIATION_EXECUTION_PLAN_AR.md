@@ -1,5 +1,8 @@
 # الخطة التنفيذية الشاملة لمعالجة المشكلة المعمارية `ARCH-002`
 
+> [!NOTE]
+> **وثيقة مؤرشفة:** خطة تاريخية لمعالجة `ARCH-002`. لا تمثل الحالة الحالية أو دليل إغلاق قيد التنفيذ؛ انظر [سجلات ARD](../../ard/) و[حالة المشروع](../../../CURRENT_PROJECT_STATUS.md).
+
 > **المشكلة المستهدفة:** `ARCH-002` — تسرب منطق الأعمال وتنسيق الآثار الجانبية إلى `internal/persistence/postgres/*` وتداخل حزم المحوّلات  
 > **المرجع:** [ARCHITECTURE_AUDIT_REPORT_AR.md](./ARCHITECTURE_AUDIT_REPORT_AR.md) (القسم 7 — `ARCH-002`، والأقسام 8 و9 و10 و15)  
 > **التنسيق مع `ARCH-001`:** راجع [ARCH_001_REMEDIATION_EXECUTION_PLAN_AR.md](./ARCH_001_REMEDIATION_EXECUTION_PLAN_AR.md) لمواضع التقاطع المشتركة  

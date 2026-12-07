@@ -1,5 +1,8 @@
 # المرحلة `P2` — تحصين Outbox وتوحيد التمهيد ومواءمة التوثيق
 
+> [!NOTE]
+> **وثيقة مؤرشفة:** الخطة والمهام مكتملتان تاريخيًا؛ الحالة المعتمدة في [CURRENT_PROJECT_STATUS.md](../../../CURRENT_PROJECT_STATUS.md)، والأدلة في [docs/ard](../../ard/).
+
 - **المرجع الرئيسي:** [architecture_remediation_impl_plan.md](architecture_remediation_impl_plan.md)
 - **الاعتمادية:** اكتمال جميع مهام `P1` واعتماد المرحلة `P1` في سجل الاعتماد.
 - **حالة الاعتماد:** `APPROVED` — اعتمدت المرحلة بعد التحقق الناجح من الاختبارات والفحص الساكن وروابط التوثيق في 2026-12-06.
@@ -10,8 +13,8 @@
 ## `P2-01` — إضافة Fencing إلى `OutboxStore` ومعالجة نهائية لاستنفاد محاولات Outbox
 
 - **المشكلة التي تحلها:**
-  1. دالتا `MarkDelivered` و`MarkRetry` في [outbox_store.go](../../internal/persistence/postgres/ingestion/outbox_store.go#L62-L96) تتحققان من `WHERE id=$1 AND status='PROCESSING'` فقط دون `lease_owner` أو `fencing_token`، مما يسمح لعامل انتهى ترخيصه بتعديل حالة رسالة التقطها عامل آخر.
-  2. في [outbox.go](../../internal/reliability/outbox.go#L74-L79)، عند بلوغ `MaxAttempts` تُجدول الرسالة في `RETRY_WAIT` كل 24 ساعة إلى الأبد بدل نقلها إلى حالة نهائية.
+  1. دالتا `MarkDelivered` و`MarkRetry` في [outbox_store.go](../../../internal/persistence/postgres/ingestion/outbox_store.go#L62-L96) تتحققان من `WHERE id=$1 AND status='PROCESSING'` فقط دون `lease_owner` أو `fencing_token`، مما يسمح لعامل انتهى ترخيصه بتعديل حالة رسالة التقطها عامل آخر.
+  2. في [outbox.go](../../../internal/reliability/outbox.go#L74-L79)، عند بلوغ `MaxAttempts` تُجدول الرسالة في `RETRY_WAIT` كل 24 ساعة إلى الأبد بدل نقلها إلى حالة نهائية.
 - **الهدف الذي تحققه:**
   ضمان ملكية التحديث عبر `lease_owner` (أو `fencing_token`)، ونقل رسائل Outbox المستنفدة للمحاولات إلى حالة نهائية (`DEAD_LETTER` أو `FAILED`) مدعومة بهجرة SQL آمنة.
 - **نطاق المهمة:**
@@ -36,7 +39,7 @@
 ### `P2-02` — توحيد خط أنابيب التمهيد بين `Processor` و`UFISProcessor`
 
 - **المشكلة التي تحلها:**
-  يكرر `UFISProcessor.ProcessClaimed` ([ufis_processor.go](../../internal/orchestration/ufis_processor.go#L114-L158)) نفس منطق التمهيد الموجود في `Processor.ProcessOne` ([processor.go](../../internal/orchestration/processor.go#L185-L230)): التطبيع، التحقق، حفظ الحدث المعياري (`SaveCanonicalEvent`)، تحليل الهوية، واختيار المسار.
+  يكرر `UFISProcessor.ProcessClaimed` ([ufis_processor.go](../../../internal/orchestration/ufis_processor.go#L114-L158)) نفس منطق التمهيد الموجود في `Processor.ProcessOne` ([processor.go](../../../internal/orchestration/processor.go#L185-L230)): التطبيع، التحقق، حفظ الحدث المعياري (`SaveCanonicalEvent`)، تحليل الهوية، واختيار المسار.
 - **الهدف الذي تحققه:**
   استخراج مرحلة تمهيد موحدة داخل `internal/orchestration` لمنع انحراف السلوك المستقبلي بين المسارين دون تغيير أي عقود خارجية.
 - **نطاق المهمة:**
@@ -60,7 +63,7 @@
 ### `P2-03` — مواءمة توثيق `cmd/migrate` في `README.md` مع الكود الفعلي
 
 - **المشكلة التي تحلها:**
-  يدّعي [README.md](../../README.md#L23) أن `cmd/migrate` يدعم `(up/down/version/force)`، بينما [cmd/migrate/main.go](../../cmd/migrate/main.go#L59-L81) لا يدعم سوى `up` و`status`.
+  يدّعي [README.md](../../../README.md#L23) أن `cmd/migrate` يدعم `(up/down/version/force)`، بينما [cmd/migrate/main.go](../../../cmd/migrate/main.go#L59-L81) لا يدعم سوى `up` و`status`.
 - **الهدف الذي تحققه:**
   إزالة التضارب التوثيقي لكي يعكس `README.md` الأوامر المدعومة فعلياً وطريقة التراجع المعتمدة.
 - **نطاق المهمة:**

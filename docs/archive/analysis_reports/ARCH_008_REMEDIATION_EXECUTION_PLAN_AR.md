@@ -1,8 +1,11 @@
 # الخطة التنفيذية الشاملة لمعالجة المشكلة المعمارية `ARCH-008`
 
+> [!NOTE]
+> **وثيقة مؤرشفة:** خطة تاريخية لمعالجة `ARCH-008`. لا تمثل دليل إغلاق أو حالة تنفيذ قيد التشغيل؛ انظر [سجلات ARD](../../ard/) و[حالة المشروع](../../../CURRENT_PROJECT_STATUS.md).
+
 > **المشكلة المستهدفة:** `ARCH-008` — مشاركة قاعدة بيانات واحدة في بيئة CI مقابل فصلها في الإنتاج  
 > **المرجع:** [ARCHITECTURE_AUDIT_REPORT_AR.md](./ARCHITECTURE_AUDIT_REPORT_AR.md) (القسم 7 — `ARCH-008` والقسم 16)  
-> **المواصفة المعمارية المرجعية:** [INTEGRATION_COMPONENTS_AND_BOUNDARIES_SPEC_AR.md](../architecture/INTEGRATION_COMPONENTS_AND_BOUNDARIES_SPEC_AR.md)  
+> **المواصفة المعمارية المرجعية:** [INTEGRATION_COMPONENTS_AND_BOUNDARIES_SPEC_AR.md](../../architecture/INTEGRATION_COMPONENTS_AND_BOUNDARIES_SPEC_AR.md)  
 > **التنسيق مع الخطط السابقة:** [ARCH-001](./ARCH_001_REMEDIATION_EXECUTION_PLAN_AR.md)، [ARCH-002](./ARCH_002_REMEDIATION_EXECUTION_PLAN_AR.md)، [ARCH-002B](./ARCH_002B_POSTGRES_ORCHESTRATION_FOLLOWUP_EXECUTION_PLAN_AR.md)، [ARCH-003](./ARCH_003_REMEDIATION_EXECUTION_PLAN_AR.md)، [ARCH-004](./ARCH_004_REMEDIATION_EXECUTION_PLAN_AR.md)، [ARCH-005](./ARCH_005_REMEDIATION_EXECUTION_PLAN_AR.md)، [ARCH-006](./ARCH_006_REMEDIATION_EXECUTION_PLAN_AR.md)، و[ARCH-007](./ARCH_007_REMEDIATION_EXECUTION_PLAN_AR.md)  
 > **تاريخ المراجعة:** `2026-12-07`  
 > **النطاق:** معالجة `ARCH-008` حصراً؛ هذه وثيقة خطة ولا تنفذ تغييرات الشيفرة أو الإعدادات.
@@ -13,10 +16,10 @@
 
 الاختلاف المراد إزالته هو في بيئة الاختبار فقط:
 
-- في [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml)، يوجّه كل من `INTEGRATION_DB_DSN` و`ENGINE_DB_DSN` إلى قاعدة PostgreSQL واحدة باسم `accountant_test`.
-- في [docker-compose.prod.yml](../../deploy/compose/docker-compose.prod.yml)، تتصل طبقة التكامل بقاعدة `accountant_integration`، بينما يتصل العامل بقاعدة المحرك `accountant_engine`. لا ينبغي تعديل هذا الفصل الإنتاجي.
-- يقرأ [tests/testsupport/fixture.go](../../tests/testsupport/fixture.go) متغيري الاتصال على نحو مستقل، وينشئ مخططاً معزولاً لكل fixture داخل كل قاعدة. لذلك لا يتطلب الاختبار الحالي تغيير واجهة fixture؛ المطلوب أن يشير المتغيران إلى قاعدتين فعليتين مختلفتين.
-- ينفذ [internal/persistence/postgres/testutil/isolated_db.go](../../internal/persistence/postgres/testutil/isolated_db.go) اختبارات التخزين على قاعدة التكامل وحدها، بينما يهيئ `testsupport` مخطط المحرك من خلال واجهة المحرك العامة.
+- في [`.github/workflows/ci.yml`](../../../.github/workflows/ci.yml)، يوجّه كل من `INTEGRATION_DB_DSN` و`ENGINE_DB_DSN` إلى قاعدة PostgreSQL واحدة باسم `accountant_test`.
+- في [docker-compose.prod.yml](../../../deploy/compose/docker-compose.prod.yml)، تتصل طبقة التكامل بقاعدة `accountant_integration`، بينما يتصل العامل بقاعدة المحرك `accountant_engine`. لا ينبغي تعديل هذا الفصل الإنتاجي.
+- يقرأ [tests/testsupport/fixture.go](../../../tests/testsupport/fixture.go) متغيري الاتصال على نحو مستقل، وينشئ مخططاً معزولاً لكل fixture داخل كل قاعدة. لذلك لا يتطلب الاختبار الحالي تغيير واجهة fixture؛ المطلوب أن يشير المتغيران إلى قاعدتين فعليتين مختلفتين.
+- ينفذ [internal/persistence/postgres/testutil/isolated_db.go](../../../internal/persistence/postgres/testutil/isolated_db.go) اختبارات التخزين على قاعدة التكامل وحدها، بينما يهيئ `testsupport` مخطط المحرك من خلال واجهة المحرك العامة.
 
 إن عزل المخططات المؤقتة داخل fixture لا يعادل فصل قواعد البيانات: توحيد القاعدة يسمح ببقاء افتراضات SQL أو الاعتماديات العابرة للمخططات غير المكتشفة. الحل المقترح هو خدمة PostgreSQL 16 واحدة مؤقتة في CI تحتوي قاعدتي اختبار مستقلتين، لا خدمتا PostgreSQL ولا أي تغيير في نموذج تشغيل الإنتاج.
 
@@ -116,13 +119,13 @@
 
 | الملف / السطح | الإجراء في تنفيذ ARCH-008 | مبرر النطاق |
 | --- | --- | --- |
-| [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml) | تعديل خدمة PostgreSQL وDSNين، إنشاء قاعدة المحرك، وإضافة تحقق الهوية قبل الترحيلات | هذا هو موضع الخلل المؤكد في تقرير التدقيق. |
-| [tests/testsupport/fixture.go](../../tests/testsupport/fixture.go) | توجيه DSNين مستقلين كما هو، ومواكبة قائمة الترحيلات المعزولة للمخطط الحالي | أظهر الاختبار الحي أن القائمة كانت تتوقف عند الترحيل 14؛ ثم كشف تشغيلها أن عقدة المخطط `engine_submissions` تفتقد حقولاً يستخدمها محول Replay. |
-| [internal/persistence/postgres/testutil/isolated_db.go](../../internal/persistence/postgres/testutil/isolated_db.go) | يبقى على قاعدة التكامل فقط، ويطبق آخر ترحيل | لضمان تطابق المخطط المعزول مع الترحيلات المعتمدة دون ربطه بقاعدة المحرك. |
-| [cmd/migrate/main.go](../../cmd/migrate/main.go) و[مجلد migrations](../../migrations) | إبقاء الترحيلات على قاعدة التكامل؛ إضافة ترحيل تصحيحي صغير للحقول التي يستخدمها `ReplayStore` | تحقق PostgreSQL الحي كشف أن `engine_submissions` يفتقد `failure_code` و`failure_message`، كما أن الجدول يسمح بسجلات متعددة للمفتاح نفسه؛ يصلح الترحيل المخطط، ويحدّث المحول أحدث سجل بدلاً من افتراض قيد uniqueness غير موجود. |
-| [deploy/compose/docker-compose.prod.yml](../../deploy/compose/docker-compose.prod.yml) | لا تغيير | الإنتاج يفصل القاعدتين بالفعل؛ يجب المحافظة على هذا الضبط. |
+| [`.github/workflows/ci.yml`](../../../.github/workflows/ci.yml) | تعديل خدمة PostgreSQL وDSNين، إنشاء قاعدة المحرك، وإضافة تحقق الهوية قبل الترحيلات | هذا هو موضع الخلل المؤكد في تقرير التدقيق. |
+| [tests/testsupport/fixture.go](../../../tests/testsupport/fixture.go) | توجيه DSNين مستقلين كما هو، ومواكبة قائمة الترحيلات المعزولة للمخطط الحالي | أظهر الاختبار الحي أن القائمة كانت تتوقف عند الترحيل 14؛ ثم كشف تشغيلها أن عقدة المخطط `engine_submissions` تفتقد حقولاً يستخدمها محول Replay. |
+| [internal/persistence/postgres/testutil/isolated_db.go](../../../internal/persistence/postgres/testutil/isolated_db.go) | يبقى على قاعدة التكامل فقط، ويطبق آخر ترحيل | لضمان تطابق المخطط المعزول مع الترحيلات المعتمدة دون ربطه بقاعدة المحرك. |
+| [cmd/migrate/main.go](../../../cmd/migrate/main.go) و[مجلد migrations](../../../migrations) | إبقاء الترحيلات على قاعدة التكامل؛ إضافة ترحيل تصحيحي صغير للحقول التي يستخدمها `ReplayStore` | تحقق PostgreSQL الحي كشف أن `engine_submissions` يفتقد `failure_code` و`failure_message`، كما أن الجدول يسمح بسجلات متعددة للمفتاح نفسه؛ يصلح الترحيل المخطط، ويحدّث المحول أحدث سجل بدلاً من افتراض قيد uniqueness غير موجود. |
+| [deploy/compose/docker-compose.prod.yml](../../../deploy/compose/docker-compose.prod.yml) | لا تغيير | الإنتاج يفصل القاعدتين بالفعل؛ يجب المحافظة على هذا الضبط. |
 | إعدادات Kubernetes وملفات `.env` | لا تغيير | لا يوجد دليل على مشاركة قواعد الإنتاج، وأسماء متغيرات التشغيل تظل كما هي. |
-| [tests/contract/architecture_boundaries_test.go](../../tests/contract/architecture_boundaries_test.go) | لا تغيير متوقع | فحص فرق قواعد البيانات مسؤولية إعداد CI، وليس اعتماداً أو حداً بين حزم Go. |
+| [tests/contract/architecture_boundaries_test.go](../../../tests/contract/architecture_boundaries_test.go) | لا تغيير متوقع | فحص فرق قواعد البيانات مسؤولية إعداد CI، وليس اعتماداً أو حداً بين حزم Go. |
 | [ARCHITECTURE_AUDIT_REPORT_AR.md](./ARCHITECTURE_AUDIT_REPORT_AR.md) | تحديث الحالة والأدلة بعد التنفيذ والنجاح فقط | إغلاق موثق للنتيجة المستهدفة وحدها. |
 
 ---

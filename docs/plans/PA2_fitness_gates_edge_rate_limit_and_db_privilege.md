@@ -1,7 +1,7 @@
 # المرحلة `P2` — بوابات اللياقة المعمارية وتوثيق الحافة وأقل امتياز
 
 - **الخطة الرئيسية:** [post_audit_remediation_impl_plan.md](post_audit_remediation_impl_plan.md)
-- **المرجع المعماري:** `ARCH-006` و`ARCH-003` و`ARCH-005` و`ARCH-008` في [ARCHITECTURE_AUDIT_REPORT_2026-12-07.md](../analysis_reports/ARCHITECTURE_AUDIT_REPORT_AR.md)
+- **المرجع المعماري:** `ARCH-006` و`ARCH-003` و`ARCH-005` و`ARCH-008` في [ARCHITECTURE_AUDIT_REPORT_2026-12-07.md](../archive/analysis_reports/ARCHITECTURE_AUDIT_REPORT_AR.md)
 
 ---
 

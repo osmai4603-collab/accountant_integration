@@ -1,5 +1,8 @@
 # المرحلة `P1` — الاحتواء الحرج وموثوقية مسار UFIS
 
+> [!NOTE]
+> **وثيقة مؤرشفة:** الخطة والمهام مكتملتان تاريخيًا؛ الحالة المعتمدة في [CURRENT_PROJECT_STATUS.md](../../../CURRENT_PROJECT_STATUS.md)، والأدلة في [docs/ard](../../ard/).
+
 - **المرجع الرئيسي:** [architecture_remediation_impl_plan.md](architecture_remediation_impl_plan.md)
 - **هدف المرحلة:** إزالة مخاطر الانسداد الدائم لطوابير `ordering_key` ومنع حلقات إعادة المحاولة غير المحدودة في مسار `UFISProcessor`.
 
@@ -8,7 +11,7 @@
 ## `P1-01` — إزالة انسداد طابور `ordering_key` عند حالة `NO_FINANCIAL_IMPACT`
 
 - **المشكلة التي تحلها:**
-  في [lifecycle_store.go](../../internal/persistence/postgres/ingestion/lifecycle_store.go#L52-L59)، يمنع استعلام `LifecycleStore.ClaimNext` سحب أي حدث يملك `ordering_key` إذا وُجد حدث أقدم بنفس المفتاح وحالته `NOT IN ('POSTED', 'REJECTED')`. وبما أن `NO_FINANCIAL_IMPACT` حالة نهائية صالحة في [lifecycle_fsm.go](../../internal/contracts/lifecycle_fsm.go#L120-L129)، فإن أي حدث يصل إلى `NO_FINANCIAL_IMPACT` يجمد جميع الأحداث اللاحقة لنفس `ordering_key` إلى الأبد.
+  في [lifecycle_store.go](../../../internal/persistence/postgres/ingestion/lifecycle_store.go#L52-L59)، يمنع استعلام `LifecycleStore.ClaimNext` سحب أي حدث يملك `ordering_key` إذا وُجد حدث أقدم بنفس المفتاح وحالته `NOT IN ('POSTED', 'REJECTED')`. وبما أن `NO_FINANCIAL_IMPACT` حالة نهائية صالحة في [lifecycle_fsm.go](../../../internal/contracts/lifecycle_fsm.go#L120-L129)، فإن أي حدث يصل إلى `NO_FINANCIAL_IMPACT` يجمد جميع الأحداث اللاحقة لنفس `ordering_key` إلى الأبد.
 - **الهدف الذي تحققه:**
   ضمان عدم حجب الأحداث اللاحقة التي تتشارك `ordering_key` بعد وصول الحدث السابق إلى `NO_FINANCIAL_IMPACT`، مع إبقاء الحجب الصارم عند `TERMINAL_FAILED` و`ENGINE_REJECTED` وفق القرار المعتمد (`CHG-002`).
 - **نطاق المهمة:**
@@ -32,7 +35,7 @@
 ### `P1-02` — فرض حد المحاولات وميزانية الإعادة وقاطع الدائرة في `UFISProcessor`
 
 - **المشكلة التي تحلها:**
-  على عكس المعالج الأساسي في [processor_engine.go](../../internal/orchestration/processor_engine.go#L67-L89)، لا يملك `UFISProcessor` ([ufis_processor.go](../../internal/orchestration/ufis_processor.go#L37-L54)) حقول `RetryBudget` أو `CircuitBreaker`، ولا يتحقق في [ufis_posting.go](../../internal/orchestration/ufis_posting.go#L97-L109) من `item.RetryAttempt+1 >= p.retryPolicy.MaxAttempts` عند استلام `gateway.StatusRetryableFailure`، مما يسمح بحلقة إعادة محاولة لا نهائية دون انتقال إلى `TERMINAL_FAILED` ودون حماية المحرك بقاطع الدائرة.
+  على عكس المعالج الأساسي في [processor_engine.go](../../../internal/orchestration/processor_engine.go#L67-L89)، لا يملك `UFISProcessor` ([ufis_processor.go](../../../internal/orchestration/ufis_processor.go#L37-L54)) حقول `RetryBudget` أو `CircuitBreaker`، ولا يتحقق في [ufis_posting.go](../../../internal/orchestration/ufis_posting.go#L97-L109) من `item.RetryAttempt+1 >= p.retryPolicy.MaxAttempts` عند استلام `gateway.StatusRetryableFailure`، مما يسمح بحلقة إعادة محاولة لا نهائية دون انتقال إلى `TERMINAL_FAILED` ودون حماية المحرك بقاطع الدائرة.
 - **الهدف الذي تحققه:**
   تطبيق نفس ضمانات الموثوقية (سقف `MaxAttempts`، `RetryBudget`، و`CircuitBreaker`) على مسار UFIS أسوةً بالمسار الأساسي.
 - **نطاق المهمة:**

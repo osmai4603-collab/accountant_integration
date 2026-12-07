@@ -1,5 +1,8 @@
 # المرحلة `P3` — تشديد التهيئة ومحدّد المعدل وبوابة التحقق الشامل
 
+> [!NOTE]
+> **وثيقة مؤرشفة:** الخطة والمهام مكتملتان تاريخيًا؛ الحالة المعتمدة في [CURRENT_PROJECT_STATUS.md](../../../CURRENT_PROJECT_STATUS.md)، والأدلة في [docs/ard](../../ard/).
+
 - **المرجع الرئيسي:** [architecture_remediation_impl_plan.md](architecture_remediation_impl_plan.md)
 - **الاعتمادية:** اكتمال جميع مهام `P2` واعتماد المرحلة `P2` في سجل الاعتماد.
 - **حالة الاعتماد:** `APPROVED` — اكتملت المهام الثلاث واعتمدت المرحلة بعد اجتياز بوابات PostgreSQL و`docker-build` و`docker-smoke`.
@@ -10,7 +13,7 @@
 ## `P3-01` — توحيد التحقق الصارم من المدد الزمنية في `internal/config`
 
 - **المشكلة التي تحلها:**
-  في [config.go](../../internal/config/config.go#L78-L88) و[L241-L250](../../internal/config/config.go#L241-L250)، تتجاهل `durationOrDefault` القيم الزمنية غير الصالحة بصمت وتعود للافتراضي لمتغيرات حساسة مثل `SHUTDOWN_GRACE_PERIOD` و`HTTP_*_TIMEOUT` و`DRAIN_DELAY` و`WORKER_POLL_INTERVAL`.
+  في [config.go](../../../internal/config/config.go#L78-L88) و[L241-L250](../../../internal/config/config.go#L241-L250)، تتجاهل `durationOrDefault` القيم الزمنية غير الصالحة بصمت وتعود للافتراضي لمتغيرات حساسة مثل `SHUTDOWN_GRACE_PERIOD` و`HTTP_*_TIMEOUT` و`DRAIN_DELAY` و`WORKER_POLL_INTERVAL`.
 - **الهدف الذي تحققه:**
   فشل إقلاع الخدمة صراحةً (Fail-Fast) عند إدخال مدة زمنية معطوبة في أي متغير بيئة.
 - **نطاق المهمة:**
@@ -33,7 +36,7 @@
 ### `P3-02` — وضع حد أقصى لحجم خريطة `RateLimiter.buckets`
 
 - **المشكلة التي تحلها:**
-  في [rate_limit.go](../../internal/server/rate_limit.go#L124-L175)، تنشئ `RateLimiter` دلوًا لكل مفتاح `host|sha256(Authorization)|connector` دون سقف أعلى لعدد المفاتيح داخل نافذة 10 دقائق، مما يعرّض الذاكرة للتضخم تحت هجمات ترويسات `Authorization` العشوائية.
+  في [rate_limit.go](../../../internal/server/rate_limit.go#L124-L175)، تنشئ `RateLimiter` دلوًا لكل مفتاح `host|sha256(Authorization)|connector` دون سقف أعلى لعدد المفاتيح داخل نافذة 10 دقائق، مما يعرّض الذاكرة للتضخم تحت هجمات ترويسات `Authorization` العشوائية.
 - **الهدف الذي تحققه:**
   تقييد استهلاك ذاكرة `RateLimiter` بحد أقصى محكم مع الحفاظ على دقة التحديد للعملاء الشرعيين.
 - **نطاق المهمة:**

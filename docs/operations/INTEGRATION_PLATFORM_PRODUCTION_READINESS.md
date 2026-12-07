@@ -18,7 +18,7 @@
 تُكمل هذه الوثيقة [سجل الحالة المعتمد (`CURRENT_PROJECT_STATUS.md`)](../../CURRENT_PROJECT_STATUS.md) ولا تحل محله:
 
 - يحتفظ `CURRENT_PROJECT_STATUS.md` بسجل تنفيذ المراحل `P1`–`P21` وأدلة إغلاقها على مستوى المنصة.
-- تتولى [خطة المعالجة المعمارية (`architecture_remediation_impl_plan.md`)](../plans/architecture_remediation_impl_plan.md) متابعة إغلاق الملاحظات المعمارية والموثوقية (`F-01` إلى `F-07`).
+- سُجّلت المعالجة المعمارية والموثوقية لـ (`F-01` إلى `F-07`) في [خطة المعالجة المعمارية المؤرشفة](../archive/plans/architecture_remediation_impl_plan.md).
 - تركز هذه الوثيقة على **بوابة الاعتماد الفعلي للتكاملات والقطاعات الخارجية** لمنع الخلط بين جاهزية البنية التحتية للمنصة وجاهزية ربط منتج خارجي بعينه.
 
 ---
@@ -194,7 +194,7 @@ Status, Reconciliation, Audit & Operations
 | `IPR-009` | غياب اختبارات توافق مستمرة مع إصدارات الموردين الخارجيين | انقطاع التكامل عند تحديث النظام الخارجي | عالية | وضع سياسة إصدارات واختبارات توافق دورية |
 | `IPR-010` | عدم كفاية مسار البيع وحده لإثبات بقية العمليات القطاعية | مخاطر محاسبية في السيناريوهات غير المختبرة | عالية | بناء مصفوفة اختبارات قبول حسب كل حدث وسيناريو مالي |
 
-*ملاحظة مرتبطة بالوضع الحالي:* تُعالج الملاحظات المعمارية والموثوقية الإضافية (`F-01` إلى `F-07`، مثل `ordering_key` و`UFISProcessor` و`OutboxStore` Fencing وتقييد ذاكرة `RateLimiter`) ضمن [خطة المعالجة المعمارية](../plans/architecture_remediation_impl_plan.md).
+*ملاحظة مرتبطة بالوضع الحالي:* الملاحظات المعمارية والموثوقية الإضافية (`F-01` إلى `F-07`، مثل `ordering_key` و`UFISProcessor` و`OutboxStore` Fencing وتقييد ذاكرة `RateLimiter`) موثقة في [خطة المعالجة المعمارية المؤرشفة](../archive/plans/architecture_remediation_impl_plan.md).
 
 ---
 
@@ -269,7 +269,7 @@ Status, Reconciliation, Audit & Operations
 
 - **حالة المشروع المعتمدة:** [`CURRENT_PROJECT_STATUS.md`](../../CURRENT_PROJECT_STATUS.md)
 - **تقييم ما بعد P21:** [`PROJECT_EVALUATION_P21_AR.md`](../analysis/evaluation/PROJECT_EVALUATION_P21_AR.md)
-- **خطة المعالجة المعمارية النشطة:** [`architecture_remediation_impl_plan.md`](../plans/architecture_remediation_impl_plan.md)
+- **خطة المعالجة المعمارية المؤرشفة:** [`architecture_remediation_impl_plan.md`](../archive/plans/architecture_remediation_impl_plan.md)
 - **سجلات الإغلاق والأدلة:** [`docs/ard/`](../ard/)
 - **عقود الواجهات:** [`openapi-inbound.yaml`](../api/openapi-inbound.yaml) و[`openapi-admin.yaml`](../api/openapi-admin.yaml)
 - **دليل التشغيل والاسترداد:** [`production-runbook-ar.md`](./production-runbook-ar.md)
