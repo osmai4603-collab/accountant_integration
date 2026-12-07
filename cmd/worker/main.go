@@ -39,6 +39,15 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	return runWorkerRuntime(ctx, cfg, logger, runtime)
+}
+
+func runWorkerRuntime(ctx context.Context, cfg config.Config, logger *slog.Logger, runtime *workerRuntime) (runErr error) {
+	defer func() {
+		cleanupCtx, cancelCleanup := context.WithTimeout(context.Background(), cfg.ShutdownGrace)
+		defer cancelCleanup()
+		runErr = errors.Join(runErr, runCleanup(cleanupCtx, logger, runtime.cleanup...))
+	}()
 
 	logger.Info("starting integration worker",
 		"env", cfg.AppEnv,
@@ -200,10 +209,7 @@ runLoop:
 		logger.Error("worker health server shutdown failed", "error", err)
 		healthErr = err
 	}
-
-	cleanupCtx, cancelCleanup := context.WithTimeout(context.Background(), cfg.ShutdownGrace)
-	defer cancelCleanup()
-	return errors.Join(healthErr, runCleanup(cleanupCtx, logger, runtime.cleanup...))
+	return healthErr
 }
 
 // runCleanup releases resources in reverse creation order.

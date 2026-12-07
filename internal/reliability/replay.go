@@ -31,14 +31,14 @@ type ReplayTarget struct {
 }
 
 type QueueReplayRequest struct {
-	EventID        string
-	TenantID       string
-	CompanyID      uuid.UUID
-	FromStatus     contracts.EventStatus
-	ToStatus       contracts.EventStatus
-	ExpectedVersion int64
-	FencingToken   int64
-	NextRetryAt    *time.Time
+	EventID           string
+	TenantID          string
+	CompanyID         uuid.UUID
+	FromStatus        contracts.EventStatus
+	ToStatus          contracts.EventStatus
+	ExpectedVersion   int64
+	FencingToken      int64
+	NextRetryAt       *time.Time
 	NewIdempotencyKey string
 }
 

@@ -20,23 +20,23 @@ jobs:
       postgres:
         image: postgres:16
         env:
-          POSTGRES_DB: accountant_test
+          POSTGRES_DB: accountant_integration_test
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
         ports:
           - 5432:5432
         options: >-
-          --health-cmd="pg_isready -U postgres -d accountant_test"
+          --health-cmd="pg_isready -U postgres -d accountant_integration_test"
           --health-interval=10s
           --health-timeout=5s
           --health-retries=10
 
     env:
-      INTEGRATION_DB_DSN: postgres://postgres:postgres@localhost:5432/accountant_test?sslmode=disable
-      ENGINE_DB_DSN: postgres://postgres:postgres@localhost:5432/accountant_test?sslmode=disable
+      INTEGRATION_DB_DSN: postgres://postgres:postgres@localhost:5432/accountant_integration_test?sslmode=disable
+      ENGINE_DB_DSN: postgres://postgres:postgres@localhost:5432/accountant_engine_test?sslmode=disable
       PGHOST: localhost
       PGPORT: "5432"
-      PGDATABASE: accountant_test
+      PGDATABASE: accountant_integration_test
       PGUSER: postgres
       PGPASSWORD: postgres
 
@@ -49,6 +49,50 @@ jobs:
         with:
           go-version: "1.26.x"
           cache: true
+
+      - name: Create engine test database
+        run: |
+          psql --no-psqlrc --set=ON_ERROR_STOP=1 --dbname=postgres \
+            --command='CREATE DATABASE accountant_engine_test'
+
+      - name: Verify test database identities
+        shell: bash
+        run: |
+          if [ -z "${INTEGRATION_DB_DSN:-}" ]; then
+            echo "::error::INTEGRATION_DB_DSN is required"
+            exit 1
+          fi
+          if [ -z "${ENGINE_DB_DSN:-}" ]; then
+            echo "::error::ENGINE_DB_DSN is required"
+            exit 1
+          fi
+
+          if ! integration_db="$(psql "$INTEGRATION_DB_DSN" --no-psqlrc --tuples-only --no-align \
+            --command='SELECT current_database()' 2>/dev/null)"; then
+            echo "::error::Could not connect using INTEGRATION_DB_DSN"
+            exit 1
+          fi
+          if [ "$integration_db" != "accountant_integration_test" ]; then
+            echo "::error::INTEGRATION_DB_DSN resolved to '$integration_db'; expected accountant_integration_test"
+            exit 1
+          fi
+
+          if ! engine_db="$(psql "$ENGINE_DB_DSN" --no-psqlrc --tuples-only --no-align \
+            --command='SELECT current_database()' 2>/dev/null)"; then
+            echo "::error::Could not connect using ENGINE_DB_DSN"
+            exit 1
+          fi
+          if [ "$engine_db" != "accountant_engine_test" ]; then
+            echo "::error::ENGINE_DB_DSN resolved to '$engine_db'; expected accountant_engine_test"
+            exit 1
+          fi
+          if [ "$integration_db" = "$engine_db" ]; then
+            echo "::error::Integration and engine DSNs resolved to the same database"
+            exit 1
+          fi
+
+          echo "INTEGRATION_DB_DSN database identity verified: $integration_db"
+          echo "ENGINE_DB_DSN database identity verified: $engine_db"
 
       - name: Check for unintended whitespace
         run: git diff --check

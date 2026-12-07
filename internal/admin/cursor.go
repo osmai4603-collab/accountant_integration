@@ -126,7 +126,6 @@ func DecodeSignedEventCursor(secret []byte, tenantID string, companyID uuid.UUID
 	return DecodeEventCursor(encodedPayload)
 }
 
-
 func computeEventCursorMAC(secret []byte, tenantID string, companyID uuid.UUID, encodedPayload string) []byte {
 	mac := hmac.New(sha256.New, secret)
 	writeCursorMACField(mac, []byte(eventCursorMACDomain))

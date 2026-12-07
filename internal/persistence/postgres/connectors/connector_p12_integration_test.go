@@ -19,8 +19,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/osmai4603-collab/accountant_integration/internal/admin"
 	"github.com/osmai4603-collab/accountant_integration/internal/connectors"
-	"github.com/osmai4603-collab/accountant_integration/internal/reconciliation"
 	securitypostgres "github.com/osmai4603-collab/accountant_integration/internal/persistence/postgres/security"
+	"github.com/osmai4603-collab/accountant_integration/internal/reconciliation"
 	"github.com/osmai4603-collab/accountant_integration/internal/security"
 )
 

@@ -1,19 +1,19 @@
 package schema
 
 import (
-	adminpkg "github.com/osmai4603-collab/accountant_integration/internal/admin"
-	adminpostgres "github.com/osmai4603-collab/accountant_integration/internal/persistence/postgres/admin"
-	securitypostgres "github.com/osmai4603-collab/accountant_integration/internal/persistence/postgres/security"
-	"github.com/osmai4603-collab/accountant_integration/internal/security"
-	"github.com/osmai4603-collab/accountant_integration/internal/reconciliation"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	adminpkg "github.com/osmai4603-collab/accountant_integration/internal/admin"
+	adminpostgres "github.com/osmai4603-collab/accountant_integration/internal/persistence/postgres/admin"
 	ingestionpostgres "github.com/osmai4603-collab/accountant_integration/internal/persistence/postgres/ingestion"
 	orchestrationpostgres "github.com/osmai4603-collab/accountant_integration/internal/persistence/postgres/orchestration"
+	securitypostgres "github.com/osmai4603-collab/accountant_integration/internal/persistence/postgres/security"
 	testutil "github.com/osmai4603-collab/accountant_integration/internal/persistence/postgres/testutil"
+	"github.com/osmai4603-collab/accountant_integration/internal/reconciliation"
+	"github.com/osmai4603-collab/accountant_integration/internal/security"
 	"os"
 	"path/filepath"
 	"strings"
@@ -76,6 +76,7 @@ func newIsolatedIntegrationDB(t *testing.T) *pgxpool.Pool {
 		"000013_p19_inbox_events_pagination_index.up.sql",
 		"000014_outbox_fencing_and_terminal_status.up.sql",
 		"000015_convoy_unblock_audit.up.sql",
+		"000016_engine_submission_failure_details.up.sql",
 	} {
 		migration, err := os.ReadFile(filepath.Join("../../../../migrations", name))
 		if err != nil {
@@ -276,11 +277,20 @@ func TestLifecycleStoreAllowsConvoyAfterControlledBypass(t *testing.T) {
 }
 
 type p2BypassReplayStub struct{}
+
 func (p2BypassReplayStub) Replay(context.Context, string, uuid.UUID, string) error { return nil }
+
 type p2BypassReconStub struct{}
-func (p2BypassReconStub) Run(context.Context, reconciliation.RunRequest) (reconciliation.Run, error) { return reconciliation.Run{}, nil }
+
+func (p2BypassReconStub) Run(context.Context, reconciliation.RunRequest) (reconciliation.Run, error) {
+	return reconciliation.Run{}, nil
+}
+
 type p2BypassDiscrepancyStub struct{}
-func (p2BypassDiscrepancyStub) ResolveDiscrepancy(context.Context, string, uuid.UUID, uuid.UUID, string, string, string) error { return nil }
+
+func (p2BypassDiscrepancyStub) ResolveDiscrepancy(context.Context, string, uuid.UUID, uuid.UUID, string, string, string) error {
+	return nil
+}
 
 func TestLifecycleStoreAllowsConvoyAfterNoFinancialImpact(t *testing.T) {
 	pool := newIsolatedIntegrationDB(t)

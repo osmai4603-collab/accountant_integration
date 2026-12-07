@@ -234,6 +234,18 @@ func TestP4ReplayChecksPostedStatusBeforeUpdatingLifecycle(t *testing.T) {
 	if worked, err := processor.ProcessOne(ctx); err != nil || !worked {
 		t.Fatalf("initial rejected processing worked=%v err=%v", worked, err)
 	}
+	var priorSubmissionCount int
+	if err := fixture.Integration.QueryRow(ctx, `
+		SELECT count(*) FROM engine_submissions WHERE event_id=$1 AND idempotency_key=$2`,
+		accepted.EventID, idempotencyKey).Scan(&priorSubmissionCount); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fixture.Integration.Exec(ctx, `
+		INSERT INTO engine_submissions (id, event_id, idempotency_key, status, submitted_at, updated_at)
+		VALUES ($1,$2,$3,'HISTORICAL',NOW()-INTERVAL '1 minute',NOW()-INTERVAL '1 minute')`,
+		uuid.New(), accepted.EventID, idempotencyKey); err != nil {
+		t.Fatal(err)
+	}
 	entryID := uuid.NewString()
 	status := &fixedStatusReader{result: port.EngineResult{Status: port.StatusPosted, EntryID: entryID}}
 	replayStore, err := adminpostgres.NewReplayStore(fixture.Integration)
@@ -255,12 +267,22 @@ func TestP4ReplayChecksPostedStatusBeforeUpdatingLifecycle(t *testing.T) {
 	if err := fixture.Integration.QueryRow(ctx, `SELECT engine_entry_id FROM engine_submissions WHERE event_id=$1 ORDER BY updated_at DESC LIMIT 1`, accepted.EventID).Scan(&storedEntryID); err != nil {
 		t.Fatal(err)
 	}
+	var submissionCount, historicalSubmissionCount int
+	if err := fixture.Integration.QueryRow(ctx, `
+		SELECT count(*), count(*) FILTER (WHERE status='HISTORICAL')
+		FROM engine_submissions WHERE event_id=$1 AND idempotency_key=$2`,
+		accepted.EventID, idempotencyKey).Scan(&submissionCount, &historicalSubmissionCount); err != nil {
+		t.Fatal(err)
+	}
 	var postedNotification int
 	if err := fixture.Integration.QueryRow(ctx, `SELECT count(*) FROM outbox_messages WHERE event_id=$1 AND idempotency_key=$2`, accepted.EventID, accepted.EventID+":POSTED").Scan(&postedNotification); err != nil {
 		t.Fatal(err)
 	}
-	if status.calls != 1 || rejected.calls != 1 || lifecycleStatus != string(contracts.StatusPosted) || storedEntryID.String() != entryID || postedNotification != 1 {
-		t.Fatalf("replay status calls=%d submit calls=%d lifecycle=%s entry=%s notifications=%d", status.calls, rejected.calls, lifecycleStatus, storedEntryID, postedNotification)
+	if status.calls != 1 || rejected.calls != 1 || lifecycleStatus != string(contracts.StatusPosted) ||
+		storedEntryID.String() != entryID || postedNotification != 1 ||
+		submissionCount != priorSubmissionCount+1 || historicalSubmissionCount != 1 {
+		t.Fatalf("replay status calls=%d submit calls=%d lifecycle=%s entry=%s notifications=%d submissions=%d historical=%d",
+			status.calls, rejected.calls, lifecycleStatus, storedEntryID, postedNotification, submissionCount, historicalSubmissionCount)
 	}
 }
 

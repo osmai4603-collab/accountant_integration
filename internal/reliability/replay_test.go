@@ -11,12 +11,12 @@ import (
 )
 
 type fakeReplayStore struct {
-	target ReplayTarget
-	loaded bool
-	posted bool
-	queued bool
-	rotate bool
-	order  *[]string
+	target  ReplayTarget
+	loaded  bool
+	posted  bool
+	queued  bool
+	rotate  bool
+	order   *[]string
 	lastReq QueueReplayRequest
 }
 

@@ -151,6 +151,7 @@ func TestP5MigrationRollsBackAndReappliesCleanly(t *testing.T) {
 
 	applyMigrationFile(t, pool, "000014_outbox_fencing_and_terminal_status.up.sql")
 	applyMigrationFile(t, pool, "000015_convoy_unblock_audit.up.sql")
+	applyMigrationFile(t, pool, "000016_engine_submission_failure_details.up.sql")
 	requireUfisTables(t, pool, true)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)

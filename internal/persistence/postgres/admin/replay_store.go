@@ -127,25 +127,40 @@ func (s *ReplayStore) recordAttemptAndSubmission(ctx context.Context, tx pgx.Tx,
 	if err != nil {
 		return fmt.Errorf("postgres replay: encode response: %w", err)
 	}
-	if _, err := tx.Exec(ctx, `
-		INSERT INTO engine_submissions (
-			id, event_id, idempotency_key, engine_entry_id, entry_number, status, amount, currency,
-			failure_code, failure_class, failure_message, response_summary, submitted_at, updated_at
-		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,NULL,NULL,NULL,$9::jsonb,NOW(),NOW())
-		ON CONFLICT (event_id, idempotency_key) DO UPDATE SET
-			engine_entry_id=EXCLUDED.engine_entry_id,
-			entry_number=EXCLUDED.entry_number,
-			status=EXCLUDED.status,
-			amount=EXCLUDED.amount,
-			currency=EXCLUDED.currency,
-			failure_code=NULL,
-			failure_class=NULL,
-			failure_message=NULL,
-			response_summary=EXCLUDED.response_summary,
-			updated_at=NOW()`,
-		uuid.NewString(), target.EventID, idempotencyKey, result.EntryID, result.EntryNumber, string(result.Status),
-		amount, currency, string(encoded)); err != nil {
+	tag, err := tx.Exec(ctx, `
+		UPDATE engine_submissions
+		SET engine_entry_id=$3,
+		    entry_number=$4,
+		    status=$5,
+		    amount=$6,
+		    currency=$7,
+		    failure_code=NULL,
+		    failure_class=NULL,
+		    failure_message=NULL,
+		    response_summary=$8::jsonb,
+		    updated_at=NOW()
+		WHERE id = (
+			SELECT id
+			FROM engine_submissions
+			WHERE event_id=$1 AND idempotency_key=$2
+			ORDER BY updated_at DESC, submitted_at DESC, id DESC
+			LIMIT 1
+		)`,
+		target.EventID, idempotencyKey, result.EntryID, result.EntryNumber, string(result.Status),
+		amount, currency, string(encoded))
+	if err != nil {
 		return fmt.Errorf("postgres replay: record submission: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO engine_submissions (
+				id, event_id, idempotency_key, engine_entry_id, entry_number, status, amount, currency,
+				failure_code, failure_class, failure_message, response_summary, submitted_at, updated_at
+			) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,NULL,NULL,NULL,$9::jsonb,NOW(),NOW())`,
+			uuid.NewString(), target.EventID, idempotencyKey, result.EntryID, result.EntryNumber, string(result.Status),
+			amount, currency, string(encoded)); err != nil {
+			return fmt.Errorf("postgres replay: record submission: %w", err)
+		}
 	}
 	return nil
 }

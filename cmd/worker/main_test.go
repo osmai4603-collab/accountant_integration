@@ -6,15 +6,18 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/osmai4603-collab/accountant_integration/internal/config"
 	"github.com/osmai4603-collab/accountant_integration/internal/connectors"
 	"github.com/osmai4603-collab/accountant_integration/internal/ingestion"
 	connectorpostgres "github.com/osmai4603-collab/accountant_integration/internal/persistence/postgres/connectors"
+	"github.com/osmai4603-collab/accountant_integration/internal/server"
 )
 
 type fakeOutboxBatchProcessor struct {
@@ -42,6 +45,67 @@ func (f *fakeOutboxBatchProcessor) ProcessOne(context.Context) (bool, error) {
 
 func discardLogger() *slog.Logger {
 	return slog.New(slog.NewTextHandler(io.Discard, nil))
+}
+
+func TestRunWorkerRuntimeCleansUpOnceOnPostInitializationError(t *testing.T) {
+	cleanupCalls := 0
+	cleanupErr := errors.New("cleanup failure")
+	runtime := &workerRuntime{
+		integrationPool: nil,
+		cleanup: []server.CleanupFunc{
+			func(context.Context) error {
+				cleanupCalls++
+				return cleanupErr
+			},
+		},
+	}
+	cfg := config.Config{ShutdownGrace: time.Second}
+
+	err := runWorkerRuntime(context.Background(), cfg, discardLogger(), runtime)
+	if err == nil {
+		t.Fatal("runWorkerRuntime() returned nil, want post-initialization metrics error")
+	}
+	if !strings.Contains(err.Error(), "postgres metrics") {
+		t.Fatalf("error = %v, want original metrics initialization error", err)
+	}
+	if !errors.Is(err, cleanupErr) {
+		t.Fatalf("error = %v, want joined cleanup error", err)
+	}
+	if cleanupCalls != 1 {
+		t.Fatalf("cleanup calls = %d, want 1", cleanupCalls)
+	}
+}
+
+func TestRunWorkerRuntimeCleansUpOnceOnNormalShutdown(t *testing.T) {
+	pool, err := pgxpool.New(context.Background(), "postgres://localhost:5432/unused?sslmode=disable")
+	if err != nil {
+		t.Fatalf("create lazy PostgreSQL pool: %v", err)
+	}
+	cleanupCalls := 0
+	runtime := &workerRuntime{
+		integrationPool: pool,
+		cleanup: []server.CleanupFunc{
+			func(context.Context) error {
+				cleanupCalls++
+				pool.Close()
+				return nil
+			},
+		},
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	cfg := config.Config{
+		ShutdownGrace:     time.Second,
+		WorkerPollWait:    time.Second,
+		WorkerConcurrency: 1,
+	}
+
+	if err := runWorkerRuntime(ctx, cfg, discardLogger(), runtime); err != nil {
+		t.Fatalf("runWorkerRuntime() = %v, want clean shutdown", err)
+	}
+	if cleanupCalls != 1 {
+		t.Fatalf("cleanup calls = %d, want 1", cleanupCalls)
+	}
 }
 
 func TestApplyLedgerIDUsesValidatedDefaultLedger(t *testing.T) {

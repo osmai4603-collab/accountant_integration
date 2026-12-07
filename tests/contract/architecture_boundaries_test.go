@@ -194,6 +194,120 @@ var _ = netguard.NewPublicHTTPClient
 	t.Fatalf("fixture violations did not include rule %q: %v", want, violations)
 }
 
+func TestArchitectureImportBoundariesRejectsAPIAdminPostgresFixture(t *testing.T) {
+	root := t.TempDir()
+	fixtureFile := filepath.Join(root, "cmd", "api", "main.go")
+	if err := os.MkdirAll(filepath.Dir(fixtureFile), 0o755); err != nil {
+		t.Fatalf("create fixture directory: %v", err)
+	}
+	fixture := `package api
+
+import "github.com/osmai4603-collab/accountant_integration/internal/persistence/postgres/admin"
+
+var _ = admin.AdminStore{}
+`
+	if err := os.WriteFile(fixtureFile, []byte(fixture), 0o644); err != nil {
+		t.Fatalf("write fixture: %v", err)
+	}
+
+	violations, err := findArchitectureViolations(root)
+	if err != nil {
+		t.Fatalf("scan cmd/api fixture: %v", err)
+	}
+	want := "cmd/api must not import internal/orchestration, internal/engine/gateway, or internal/persistence/postgres/admin"
+	for _, violation := range violations {
+		if violation.rule == want && violation.importPath == integrationModule+"/internal/persistence/postgres/admin" {
+			return
+		}
+	}
+	t.Fatalf("fixture violations did not include rule %q: %v", want, violations)
+}
+
+func TestArchitectureImportBoundariesRejectsAdminOrchestrationPostgresFixture(t *testing.T) {
+	root := t.TempDir()
+	fixtureFile := filepath.Join(root, "cmd", "admin", "main.go")
+	if err := os.MkdirAll(filepath.Dir(fixtureFile), 0o755); err != nil {
+		t.Fatalf("create fixture directory: %v", err)
+	}
+	fixture := `package admin
+
+import "github.com/osmai4603-collab/accountant_integration/internal/persistence/postgres/orchestration"
+
+var _ = orchestration.DerivationStore{}
+`
+	if err := os.WriteFile(fixtureFile, []byte(fixture), 0o644); err != nil {
+		t.Fatalf("write fixture: %v", err)
+	}
+
+	violations, err := findArchitectureViolations(root)
+	if err != nil {
+		t.Fatalf("scan cmd/admin fixture: %v", err)
+	}
+	want := "cmd/admin must not import internal/persistence/postgres/orchestration"
+	for _, violation := range violations {
+		if violation.rule == want && violation.importPath == integrationModule+"/internal/persistence/postgres/orchestration" {
+			return
+		}
+	}
+	t.Fatalf("fixture violations did not include rule %q: %v", want, violations)
+}
+
+func TestArchitectureImportBoundariesRejectsPostgresSiblingFixture(t *testing.T) {
+	root := t.TempDir()
+	fixtureFile := filepath.Join(root, "internal", "persistence", "postgres", "admin", "main.go")
+	if err := os.MkdirAll(filepath.Dir(fixtureFile), 0o755); err != nil {
+		t.Fatalf("create fixture directory: %v", err)
+	}
+	fixture := `package admin
+
+import "github.com/osmai4603-collab/accountant_integration/internal/persistence/postgres/orchestration"
+
+var _ = orchestration.DerivationStore{}
+`
+	if err := os.WriteFile(fixtureFile, []byte(fixture), 0o644); err != nil {
+		t.Fatalf("write fixture: %v", err)
+	}
+
+	violations, err := findArchitectureViolations(root)
+	if err != nil {
+		t.Fatalf("scan postgres sibling fixture: %v", err)
+	}
+	want := "persistence/postgres packages must not import sibling persistence/postgres packages (except testutil)"
+	for _, violation := range violations {
+		if violation.rule == want && violation.importPath == integrationModule+"/internal/persistence/postgres/orchestration" {
+			return
+		}
+	}
+	t.Fatalf("fixture violations did not include rule %q: %v", want, violations)
+}
+
+func TestArchitectureImportBoundariesAllowsPostgresTestutilSibling(t *testing.T) {
+	root := t.TempDir()
+	fixtureFile := filepath.Join(root, "internal", "persistence", "postgres", "admin", "main.go")
+	if err := os.MkdirAll(filepath.Dir(fixtureFile), 0o755); err != nil {
+		t.Fatalf("create fixture directory: %v", err)
+	}
+	fixture := `package admin
+
+import "github.com/osmai4603-collab/accountant_integration/internal/persistence/postgres/testutil"
+
+var _ = testutil.NewIsolatedIntegrationDB
+`
+	if err := os.WriteFile(fixtureFile, []byte(fixture), 0o644); err != nil {
+		t.Fatalf("write fixture: %v", err)
+	}
+
+	violations, err := findArchitectureViolations(root)
+	if err != nil {
+		t.Fatalf("scan postgres testutil fixture: %v", err)
+	}
+	for _, violation := range violations {
+		if strings.Contains(violation.rule, "sibling persistence/postgres") {
+			t.Fatalf("testutil exception was rejected: %v", violations)
+		}
+	}
+}
+
 func findArchitectureViolations(root string) ([]architectureViolation, error) {
 	var violations []architectureViolation
 
