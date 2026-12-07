@@ -365,4 +365,4 @@ flowchart LR
 - نُفذت قاعدة اللياقة لمنع `os.Getenv` و`os.LookupEnv` في إنتاج `cmd/*`.
 - فحص `ARCH-007` مسجل صراحةً كـ `NOT_RUN` لأن بيئة الجلسة لا توفر PostgreSQL بمتغيرات DSN؛ لا توجد ادعاءات بخطة Index Scan ولا إضافة فهرس غير مثبت.
 - نُفذت نتيجة `ARCH-008` بتحديث لقطة الحالة المرجعية وتسجيل migration `000017`.
-- الأدلة المعتمدة: [ARD-P3-remediation-v2-01.md](../ard/ARD-P3-remediation-v2-01.md) و[ARD-P3-remediation-v2-02.md](../ard/ARD-P3-remediation-v2-02.md).
+- الأدلة المعتمدة: [ARD-P3-remediation-v2-01.md](../../ard/ARD-P3-remediation-v2-01.md) و[ARD-P3-remediation-v2-02.md](../../ard/ARD-P3-remediation-v2-02.md).

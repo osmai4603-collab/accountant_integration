@@ -25,7 +25,7 @@
 | [`ard/`](./ard/) | سجلات قرارات/أدلة إغلاق المراحل | نشط (سجل أدلة) |
 | [`archive/`](./archive/) | وثائق تاريخية مؤرشفة (لا تُستخدم كمصدر حالة) | مؤرشف |
 | [`archive/analysis/`](./archive/analysis/) | تحليلات/تقييمات سابقة مؤرشفة | مؤرشف |
-| [`archive/analysis_reports/`](./archive/analysis_reports/) | مراجعات وتقارير ARCH التنفيذية المؤرشفة بتاريخ 2026-12-07 وما قبلها | مؤرشف/خط أساس تاريخي |
+| [`archive/analysis_reports/`](./archive/analysis_reports/) | تقارير التدقيق المعماري وتحليلات/خطط المعالجة المؤرشفة، بما فيها تقرير 2026-12-08 | مؤرشف/تاريخي |
 | [`archive/plans/`](./archive/plans/) | خطط التنفيذ المكتملة وملفات مراحلها (`P1`–`P21` وغيرها) | مؤرشف/مكتمل |
 | [`archive/plans/architecture_remediation_impl_plan.md`](./archive/plans/architecture_remediation_impl_plan.md) | الخطة المكتملة P1–P3 لمعالجة الفجوات المعمارية والموثوقية | مؤرشف/سياق تاريخي |
 | [`archive/plans/P1_critical_containment_and_ufis_resilience.md`](./archive/plans/P1_critical_containment_and_ufis_resilience.md) | تفاصيل المرحلة P1 المكتملة | مؤرشف/سياق تاريخي |

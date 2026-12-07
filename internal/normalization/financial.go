@@ -68,14 +68,14 @@ func normalizeFinancialPayload(ctx context.Context, envelope contracts.EventEnve
 	if knownEvent && eventPolicy.RequireLines && source.Lines == nil {
 		return contracts.EconomicEvent{}, fmt.Errorf("normalization: %s payload lines are required", envelope.EventType)
 	}
-	if sectors.IsSalesEvent(envelope.EventType) {
-		if source.DocumentID == "" && source.SaleID == "" {
+	if knownEvent {
+		if eventPolicy.ValidationPolicy.RequireDocument && source.DocumentID == "" && source.SaleID == "" {
 			return contracts.EconomicEvent{}, fmt.Errorf("normalization: %s payload document_id is required", envelope.EventType)
 		}
-		if source.CustomerRef == "" {
+		if eventPolicy.ValidationPolicy.RequireCustomer && source.CustomerRef == "" {
 			return contracts.EconomicEvent{}, fmt.Errorf("normalization: %s payload customer_ref is required", envelope.EventType)
 		}
-		if source.SupplierRef != "" {
+		if eventPolicy.ValidationPolicy.ProhibitSupplier && source.SupplierRef != "" {
 			return contracts.EconomicEvent{}, fmt.Errorf("normalization: %s payload supplier_ref is prohibited", envelope.EventType)
 		}
 	}

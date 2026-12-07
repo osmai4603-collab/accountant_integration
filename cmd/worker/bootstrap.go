@@ -25,6 +25,7 @@ import (
 	"github.com/osmai4603-collab/accountant_integration/internal/reliability"
 	"github.com/osmai4603-collab/accountant_integration/internal/routing"
 	"github.com/osmai4603-collab/accountant_integration/internal/rules"
+	"github.com/osmai4603-collab/accountant_integration/internal/sectors"
 	"github.com/osmai4603-collab/accountant_integration/internal/server"
 	"github.com/osmai4603-collab/accountant_integration/internal/validation"
 )
@@ -41,6 +42,10 @@ type workerRuntime struct {
 func initWorkerRuntime(ctx context.Context, cfg config.Config, logger *slog.Logger) (*workerRuntime, error) {
 	if strings.TrimSpace(cfg.IntegrationDSN) == "" || strings.TrimSpace(cfg.EngineDSN) == "" {
 		return nil, errors.New("worker requires INTEGRATION_DB_DSN and ENGINE_DB_DSN")
+	}
+	sectorModules, err := sectors.NewDefaultModuleRegistry()
+	if err != nil {
+		return nil, errors.Join(errors.New("worker could not initialize sector modules"), err)
 	}
 	cleanup := []server.CleanupFunc{
 		func(context.Context) error {
@@ -131,8 +136,8 @@ func initWorkerRuntime(ctx context.Context, cfg config.Config, logger *slog.Logg
 		if storeErr != nil {
 			return fail(storeErr)
 		}
-		ufisProcessor, err = orchestration.NewUFISProcessor(lifecycleStore, normalization.NewDefaultRegistry(), validation.NewValidator(),
-			resolver, routing.NewSelector(), planner, derivation.NewService(), derivationStore, evaluator,
+		ufisProcessor, err = orchestration.NewUFISProcessor(lifecycleStore, normalization.NewRegistryFromModules(sectorModules), validation.NewValidatorFromModules(sectorModules),
+			resolver, routing.NewSelectorFromModules(sectorModules), planner, derivation.NewService(), derivationStore, evaluator,
 			rulesStore, mapper, postingStore, engineRuntime, engineRuntime,
 			orchestration.UFISProcessorOptions{EngineTimeout: 30 * time.Second,
 				RetryBudget: retryBudget, CircuitBreaker: circuitBreaker})
@@ -142,8 +147,8 @@ func initWorkerRuntime(ctx context.Context, cfg config.Config, logger *slog.Logg
 		logger.Info("UFIS processing enabled", "event_type_count", len(cfg.UFISEventTypes))
 	}
 	processor, err := orchestration.NewProcessor(
-		lifecycleStore, normalization.NewDefaultRegistry(), validation.NewValidator(),
-		resolver, routing.NewSelector(), mapper, engineRuntime,
+		lifecycleStore, normalization.NewRegistryFromModules(sectorModules), validation.NewValidatorFromModules(sectorModules),
+		resolver, routing.NewSelectorFromModules(sectorModules), mapper, engineRuntime,
 		orchestration.ProcessorOptions{WorkerID: workerID, LeaseDuration: 2 * time.Minute, EngineTimeout: 30 * time.Second,
 			RetryBudget: retryBudget, CircuitBreaker: circuitBreaker,
 			UFISProcessor: ufisProcessor, UFISEventTypes: cfg.UFISEventTypes},

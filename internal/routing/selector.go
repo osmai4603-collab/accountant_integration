@@ -25,10 +25,22 @@ type Selector struct {
 }
 
 func NewSelector() *Selector {
+	modules, err := sectors.NewDefaultModuleRegistry()
+	if err != nil {
+		return &Selector{routes: make(map[string]ProcessingRoute)}
+	}
+	return NewSelectorFromModules(modules)
+}
+
+func NewSelectorFromModules(modules *sectors.ModuleRegistry) *Selector {
 	routes := make(map[string]ProcessingRoute)
-	for _, sector := range sectors.All() {
+	for _, sector := range modules.All() {
 		for _, event := range sector.Events {
-			routes[event.EventType] = RouteJournalDraft
+			route := ProcessingRoute(event.Route)
+			if route == "" {
+				route = RouteJournalDraft
+			}
+			routes[event.EventType] = route
 		}
 	}
 	return &Selector{routes: routes}

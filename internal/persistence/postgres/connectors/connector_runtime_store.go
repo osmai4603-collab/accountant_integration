@@ -24,23 +24,25 @@ type ConnectorPullLeaseStore struct {
 }
 
 type ActivePullConfig struct {
-	System   connectors.ConnectedSystem
-	Settings json.RawMessage
+	System        connectors.ConnectedSystem
+	Settings      json.RawMessage
+	ConnectorType string
 }
 
-func ListActivePullConfigs(ctx context.Context, pool *pgxpool.Pool) ([]ActivePullConfig, error) {
+func ListActivePullConfigs(ctx context.Context, pool *pgxpool.Pool, connectorTypes ...string) ([]ActivePullConfig, error) {
 	if pool == nil {
 		return nil, errors.New("postgres connector runtime: pool is required")
 	}
 	rows, err := pool.Query(ctx, `
 		SELECT cs.id, cs.tenant_id, cs.company_id, cs.source_system, cs.system_type, cs.status,
 			cs.allowed_ledger_ids, (cs.secret_ref IS NOT NULL AND cs.secret_ref <> ''),
-			cs.secret_grace_until, cs.created_at, cs.updated_at, cfg.settings
+			cs.secret_grace_until, cs.created_at, cs.updated_at, cfg.settings, cfg.connector_type
 		FROM connected_systems cs
 		JOIN connector_configs cfg ON cfg.connected_system_id=cs.id
-		WHERE cs.status='ACTIVE' AND cfg.enabled AND cfg.connector_type='REST_PULL'
+		WHERE cs.status='ACTIVE' AND cfg.enabled
+			AND (CARDINALITY($1::text[]) = 0 OR cfg.connector_type = ANY($1::text[]))
 		ORDER BY cs.tenant_id, cs.company_id, cs.source_system,
-			cfg.created_at DESC`)
+			cfg.created_at DESC`, connectorTypes)
 	if err != nil {
 		return nil, fmt.Errorf("postgres connector runtime: list active pull configs: %w", err)
 	}
@@ -53,7 +55,7 @@ func ListActivePullConfigs(ctx context.Context, pool *pgxpool.Pool) ([]ActivePul
 		if err := rows.Scan(&config.System.ID, &config.System.TenantID, &config.System.CompanyID,
 			&config.System.SourceSystem, &config.System.SystemType, &status, &config.System.AllowedLedgerIDs,
 			&config.System.SecretConfigured, &config.System.SecretGraceUntil,
-			&config.System.CreatedAt, &config.System.UpdatedAt, &config.Settings); err != nil {
+			&config.System.CreatedAt, &config.System.UpdatedAt, &config.Settings, &config.ConnectorType); err != nil {
 			return nil, fmt.Errorf("postgres connector runtime: scan active pull config: %w", err)
 		}
 		if _, exists := seen[config.System.ID]; exists {

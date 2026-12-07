@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
-	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/osmai4603-collab/accountant_integration/internal/config"
@@ -37,7 +36,8 @@ type connectorRuntimeSettings struct {
 }
 
 func buildConnectorPullJobs(ctx context.Context, cfg config.Config, pool *pgxpool.Pool) ([]connectorPullJob, error) {
-	active, err := connectorpostgres.ListActivePullConfigs(ctx, pool)
+	factoryRegistry := connectors.NewConnectorFactoryRegistry()
+	active, err := connectorpostgres.ListActivePullConfigs(ctx, pool, factoryRegistry.RegisteredTypes()...)
 	if err != nil {
 		return nil, err
 	}
@@ -106,131 +106,26 @@ func buildConnectorPullJobsFromActive(
 	secretResolver connectorpostgres.SecretRefResolver,
 	newTokenStore func(connectors.TokenCipher) (connectors.OAuthTokenStore, error),
 ) []connectorPullJob {
+	factoryRegistry := connectors.NewConnectorFactoryRegistry()
 	jobs := make([]connectorPullJob, 0, len(active))
 	for _, registered := range active {
-		var settings connectorRuntimeSettings
-		decoder := json.NewDecoder(strings.NewReader(string(registered.Settings)))
-		decoder.DisallowUnknownFields()
-		if err := decoder.Decode(&settings); err != nil {
-			slog.Warn("worker skipped connector with invalid REST settings",
-				"source_system", registered.System.SourceSystem, "error_type", fmt.Sprintf("%T", err))
-			continue
+		connectorType := registered.ConnectorType
+		if strings.TrimSpace(connectorType) == "" {
+			connectorType = "REST_PULL"
 		}
-		if !settings.RequireHTTPS || len(settings.AllowedHosts) == 0 {
-			slog.Warn("worker skipped insecure connector configuration",
-				"source_system", registered.System.SourceSystem)
-			continue
-		}
-		restConfig := connectors.RESTPullConfig{
-			BaseURL: settings.BaseURL, CheckURL: settings.CheckURL, AllowedHosts: settings.AllowedHosts,
-			CursorParam: settings.CursorParam, RequireHTTPS: true, PageLimit: settings.PageLimit,
-			Retries: settings.Retries,
-			Mapper: func(raw json.RawMessage) (connectors.InboundRecord, error) {
-				var event struct {
-					TenantID       string `json:"tenant_id"`
-					CompanyID      string `json:"company_id"`
-					LedgerID       string `json:"ledger_id"`
-					SourceEventID  string `json:"source_event_id"`
-					IdempotencyKey string `json:"idempotency_key"`
-				}
-				if err := json.Unmarshal(raw, &event); err != nil {
-					return connectors.InboundRecord{}, errors.New("REST record is not a valid JSON event")
-				}
-				if event.TenantID != registered.System.TenantID || event.CompanyID != registered.System.CompanyID.String() {
-					return connectors.InboundRecord{}, errors.New("REST record does not match the registered tenant and company")
-				}
-				ledgerID := strings.TrimSpace(event.LedgerID)
-				if ledgerID == "" {
-					if len(registered.System.AllowedLedgerIDs) != 1 {
-						return connectors.InboundRecord{}, errors.New("REST record must identify one of the registered allowed ledgers")
-					}
-					ledgerID = registered.System.AllowedLedgerIDs[0]
-				}
-				allowedLedger := false
-				for _, allowed := range registered.System.AllowedLedgerIDs {
-					if ledgerID == allowed {
-						allowedLedger = true
-						break
-					}
-				}
-				if !allowedLedger {
-					return connectors.InboundRecord{}, errors.New("REST record ledger is not allowed for the connected system")
-				}
-				key := strings.TrimSpace(event.IdempotencyKey)
-				if key == "" {
-					key = strings.TrimSpace(event.SourceEventID)
-				}
-				if key == "" {
-					return connectors.InboundRecord{}, errors.New("REST record requires idempotency_key or source_event_id")
-				}
-				body, err := applyLedgerID(raw, ledgerID)
-				if err != nil {
-					return connectors.InboundRecord{}, err
-				}
-				return connectors.InboundRecord{
-					Message: connectors.RawInboundMessage{
-						SourceSystem: registered.System.SourceSystem,
-						Body:         body,
-						ReceivedAt:   time.Now().UTC(),
-					},
-					IdempotencyKey: key,
-				}, nil
+		connector, err := factoryRegistry.Create(ctx, connectorType, connectors.PullFactoryContext{
+			System: registered.System, Settings: registered.Settings, EncryptionKey: cfg.ConnectorTokenEncryptionKey,
+			ResolveSecret: func(ref string) ([]byte, error) {
+				return secretResolver.Resolve(ctx, ref)
 			},
-		}
-		if settings.OAuth != nil {
-			if len(cfg.ConnectorTokenEncryptionKey) != 32 {
-				slog.Warn("worker skipped OAuth connector with missing token encryption key",
-					"source_system", registered.System.SourceSystem)
-				continue
-			}
-			clientSecret, err := secretResolver.Resolve(ctx, settings.OAuth.ClientSecretRef)
-			if err != nil {
-				slog.Warn("worker skipped OAuth connector with unavailable client secret",
-					"source_system", registered.System.SourceSystem, "error_type", fmt.Sprintf("%T", err))
-				continue
-			}
-			initialRefresh := ""
-			if settings.OAuth.InitialRefreshTokenRef != "" {
-				refresh, err := secretResolver.Resolve(ctx, settings.OAuth.InitialRefreshTokenRef)
-				if err != nil {
-					slog.Warn("worker skipped OAuth connector with unavailable refresh token",
-						"source_system", registered.System.SourceSystem, "error_type", fmt.Sprintf("%T", err))
-					continue
-				}
-				initialRefresh = string(refresh)
-			}
-			tokenCipher, err := connectors.NewAESGCMTokenCipher(cfg.ConnectorTokenEncryptionKey)
-			if err != nil {
-				slog.Warn("worker skipped OAuth connector with invalid token cipher",
-					"source_system", registered.System.SourceSystem, "error_type", fmt.Sprintf("%T", err))
-				continue
-			}
-			tokenStore, err := newTokenStore(tokenCipher)
-			if err != nil {
-				slog.Warn("worker skipped OAuth connector with unavailable token store",
-					"source_system", registered.System.SourceSystem, "error_type", fmt.Sprintf("%T", err))
-				continue
-			}
-			tokenManager, err := connectors.NewOAuth2TokenManager(connectors.OAuth2Config{
-				SystemID: registered.System.ID, TokenURL: settings.OAuth.TokenURL,
-				AllowedHosts: settings.OAuth.AllowedHosts, ClientID: settings.OAuth.ClientID,
-				ClientSecret: string(clientSecret), InitialRefreshToken: initialRefresh,
-				Scope: settings.OAuth.Scope, Grant: connectors.OAuthGrant(settings.OAuth.Grant),
-			}, tokenStore)
-			if err != nil {
-				slog.Warn("worker skipped OAuth connector with invalid config",
-					"source_system", registered.System.SourceSystem, "error_type", fmt.Sprintf("%T", err))
-				continue
-			}
-			restConfig.BearerToken = tokenManager.AccessToken
-		}
-		restConnector, err := connectors.NewRESTPullConnector(restConfig)
+			NewTokenStore: newTokenStore,
+		})
 		if err != nil {
-			slog.Warn("worker skipped invalid REST connector",
+			slog.Warn("worker skipped connector that could not be created",
 				"source_system", registered.System.SourceSystem, "error_type", fmt.Sprintf("%T", err))
 			continue
 		}
-		runner, err := connectors.NewPullRunner(registered.System.ID, restConnector, checkpoints, acceptor)
+		runner, err := connectors.NewPullRunner(registered.System.ID, connector, checkpoints, acceptor)
 		if err != nil {
 			slog.Warn("worker skipped connector with unavailable pull runner",
 				"source_system", registered.System.SourceSystem, "error_type", fmt.Sprintf("%T", err))

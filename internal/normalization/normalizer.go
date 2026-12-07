@@ -35,20 +35,26 @@ type Registry struct {
 func NewRegistry() *Registry { return &Registry{transformers: make(map[TransformerKey]Transformer)} }
 
 func NewDefaultRegistry() *Registry {
+	modules, err := sectors.NewDefaultModuleRegistry()
+	if err != nil {
+		return NewRegistry()
+	}
+	return NewRegistryFromModules(modules)
+}
+
+func NewRegistryFromModules(modules *sectors.ModuleRegistry) *Registry {
 	transformers := make(map[TransformerKey]Transformer)
-	for _, sector := range sectors.All() {
+	for _, sector := range modules.All() {
 		for _, event := range sector.Events {
 			key := TransformerKey{SourceSystem: event.SourceSystem, EventType: event.EventType, SchemaVersion: event.SchemaVersion}
-			if event.SourceSystem == "pos" {
-				switch event.EventType {
-				case "commerce.sale.completed":
-					transformers[key] = normalizeSaleCompleted
-				case "commerce.return.completed":
-					transformers[key] = normalizeReturnCompleted
-				case "commerce.proforma.issued":
-					transformers[key] = normalizeProformaIssued
-				}
-			} else {
+			switch event.TransformerName {
+			case "pos.sale.completed":
+				transformers[key] = normalizeSaleCompleted
+			case "pos.return.completed":
+				transformers[key] = normalizeReturnCompleted
+			case "pos.proforma.issued":
+				transformers[key] = normalizeProformaIssued
+			case "sales.financial":
 				transformers[key] = normalizeSalesSectorEvent
 			}
 		}

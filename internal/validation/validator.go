@@ -37,7 +37,11 @@ type Validator interface {
 var ErrDuplicateEventType = errors.New("validation: event type already registered")
 
 type EventValidationPolicy struct {
-	RequireLines bool
+	RequireLines         bool
+	RequireDocument      bool
+	RequireCustomer      bool
+	ProhibitSupplier     bool
+	RequirePositiveTotal bool
 }
 
 type validationIssueAdder func(code, category, pointer, title, detail string)
@@ -48,10 +52,24 @@ type EconomicValidator struct {
 }
 
 func NewValidator() *EconomicValidator {
+	modules, err := sectors.NewDefaultModuleRegistry()
+	if err != nil {
+		return &EconomicValidator{policies: make(map[string]EventValidationPolicy)}
+	}
+	return NewValidatorFromModules(modules)
+}
+
+func NewValidatorFromModules(modules *sectors.ModuleRegistry) *EconomicValidator {
 	policies := make(map[string]EventValidationPolicy)
-	for _, sector := range sectors.All() {
+	for _, sector := range modules.All() {
 		for _, event := range sector.Events {
-			policies[event.EventType] = EventValidationPolicy{RequireLines: event.RequireLines}
+			policies[event.EventType] = EventValidationPolicy{
+				RequireLines:         event.ValidationPolicy.RequireLines,
+				RequireDocument:      event.ValidationPolicy.RequireDocument,
+				RequireCustomer:      event.ValidationPolicy.RequireCustomer,
+				ProhibitSupplier:     event.ValidationPolicy.ProhibitSupplier,
+				RequirePositiveTotal: event.ValidationPolicy.RequirePositiveTotal,
+			}
 		}
 	}
 	return &EconomicValidator{policies: policies}
@@ -96,7 +114,7 @@ func (v *EconomicValidator) Validate(ctx context.Context, event contracts.Econom
 	if supported && policy.RequireLines && len(event.Lines) == 0 {
 		add("REQUIRED_FIELD", "SCHEMA_VIOLATION", "/lines", "At least one line is required", "This event type must contain one or more economic lines.")
 	}
-	if sectors.IsSalesEvent(event.Envelope.EventType) {
+	if supported && (policy.RequireDocument || policy.RequireCustomer || policy.ProhibitSupplier || policy.RequirePositiveTotal) {
 		documentFound := false
 		for _, document := range event.Documents {
 			if document.Number != "" {
@@ -104,22 +122,22 @@ func (v *EconomicValidator) Validate(ctx context.Context, event contracts.Econom
 				break
 			}
 		}
-		if !documentFound {
-			add("REQUIRED_FIELD", "SCHEMA_VIOLATION", "/document_id", "Document ID is required", "Sales events must identify the source document.")
+		if policy.RequireDocument && !documentFound {
+			add("REQUIRED_FIELD", "SCHEMA_VIOLATION", "/document_id", "Document ID is required", "This event type must identify the source document.")
 		}
 		customerFound := false
 		for _, party := range event.Parties {
 			if party.Role == "customer" && party.Ref != "" {
 				customerFound = true
 			}
-			if party.Role == "supplier" {
-				add("PROHIBITED_PARTY", "SCHEMA_VIOLATION", "/parties", "Supplier party is prohibited", "Sales events must not contain supplier parties.")
+			if policy.ProhibitSupplier && party.Role == "supplier" {
+				add("PROHIBITED_PARTY", "SCHEMA_VIOLATION", "/parties", "Supplier party is prohibited", "This event type must not contain supplier parties.")
 			}
 		}
-		if !customerFound {
-			add("REQUIRED_FIELD", "SCHEMA_VIOLATION", "/customer_ref", "Customer reference is required", "Sales events must identify the customer.")
+		if policy.RequireCustomer && !customerFound {
+			add("REQUIRED_FIELD", "SCHEMA_VIOLATION", "/customer_ref", "Customer reference is required", "This event type must identify the customer.")
 		}
-		if event.Envelope.EventType == "sales.advance.received" && !event.Totals.Total.Amount().IsPositive() {
+		if policy.RequirePositiveTotal && !event.Totals.Total.Amount().IsPositive() {
 			add("INVALID_TOTAL", "ARITHMETIC_INCONSISTENCY", "/totals/total", "Advance total must be positive", "Advance payments require a positive total.")
 		}
 	}
