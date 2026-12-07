@@ -83,6 +83,54 @@ var _ = orchestration.Prepare
 	}
 }
 
+func TestArchitectureImportBoundariesRejectsControlPlaneCouplingFixture(t *testing.T) {
+	root := t.TempDir()
+	files := map[string]string{
+		filepath.Join("cmd", "admin", "main.go"): `package admin
+
+import "github.com/osmai4603-collab/accountant_integration/internal/engine/gateway"
+
+var _ = gateway.NewSDKGateway
+`,
+		filepath.Join("internal", "engine", "gateway", "runtime.go"): `package gateway
+
+import "github.com/osmai4603-collab/accountant_engine/storage/postgres"
+
+var _ = postgres.New
+`,
+	}
+	for relativePath, contents := range files {
+		fullPath := filepath.Join(root, relativePath)
+		if err := os.MkdirAll(filepath.Dir(fullPath), 0o755); err != nil {
+			t.Fatalf("create fixture directory: %v", err)
+		}
+		if err := os.WriteFile(fullPath, []byte(contents), 0o644); err != nil {
+			t.Fatalf("write fixture %s: %v", relativePath, err)
+		}
+	}
+
+	violations, err := findArchitectureViolations(root)
+	if err != nil {
+		t.Fatalf("scan control-plane coupling fixture: %v", err)
+	}
+	wantRules := []string{
+		"cmd/admin must not import internal/engine/gateway",
+		"accountant_engine storage adapters must not be imported by production code",
+	}
+	for _, want := range wantRules {
+		found := false
+		for _, violation := range violations {
+			if violation.rule == want {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Fatalf("fixture violations did not include rule %q: %v", want, violations)
+		}
+	}
+}
+
 func findArchitectureViolations(root string) ([]architectureViolation, error) {
 	var violations []architectureViolation
 
@@ -120,12 +168,32 @@ func findArchitectureViolations(root string) ([]architectureViolation, error) {
 
 				relativeFile := filepath.ToSlash(relativePath)
 				if importPath == engineModule || strings.HasPrefix(importPath, engineModule+"/") {
+					if importPath == engineModule || !strings.HasPrefix(importPath, engineModule+"/pkg/") {
+						violations = append(violations, architectureViolation{
+							file: relativeFile, importPath: importPath,
+							rule: "accountant_engine imports must use its public pkg/* surface",
+						})
+					}
+					if strings.HasPrefix(importPath, engineModule+"/storage/") {
+						violations = append(violations, architectureViolation{
+							file: relativeFile, importPath: importPath,
+							rule: "accountant_engine storage adapters must not be imported by production code",
+						})
+					}
 					if packagePath != integrationModule+"/internal/engine/gateway" {
 						violations = append(violations, architectureViolation{
 							file: relativeFile, importPath: importPath,
 							rule: "accountant_engine imports are restricted to internal/engine/gateway",
 						})
 					}
+				}
+
+				if packagePath == integrationModule+"/cmd/admin" &&
+					importPath == integrationModule+"/internal/engine/gateway" {
+					violations = append(violations, architectureViolation{
+						file: relativeFile, importPath: importPath,
+						rule: "cmd/admin must not import internal/engine/gateway",
+					})
 				}
 
 				if packagePath == integrationModule+"/internal/contracts" ||

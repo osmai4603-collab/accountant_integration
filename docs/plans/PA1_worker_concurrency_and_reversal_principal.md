@@ -1,7 +1,7 @@
 # المرحلة `P1` — فك اقتران العامل وتمرير سياق الفاعل في العكس
 
 - **الخطة الرئيسية:** [post_audit_remediation_impl_plan.md](post_audit_remediation_impl_plan.md)
-- **المرجع المعماري:** `ARCH-001` و`ARCH-002` في [ARCHITECTURE_AUDIT_REPORT_2026-12-07.md](../analysis_reports/ARCHITECTURE_AUDIT_REPORT_2026-12-07.md)
+- **المرجع المعماري:** `ARCH-001` و`ARCH-002` في [ARCHITECTURE_AUDIT_REPORT_2026-12-07.md](../analysis_reports/ARCHITECTURE_AUDIT_REPORT_AR.md)
 
 ---
 

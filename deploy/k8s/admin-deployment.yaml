@@ -44,11 +44,13 @@ spec:
                 secretKeyRef:
                   name: accountant-integration-secrets
                   key: INTEGRATION_DB_DSN
-            - name: ENGINE_ADMIN_READONLY_DB_DSN
+            - name: ENGINE_STATUS_BASE_URL
+              value: "http://accountant-integration-worker:8081"
+            - name: ENGINE_STATUS_AUTH_TOKEN
               valueFrom:
                 secretKeyRef:
                   name: accountant-integration-secrets
-                  key: ENGINE_ADMIN_READONLY_DB_DSN
+                  key: ENGINE_STATUS_AUTH_TOKEN
             - name: ADMIN_TOKEN_HMAC_SECRET
               valueFrom:
                 secretKeyRef:

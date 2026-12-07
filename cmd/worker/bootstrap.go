@@ -13,6 +13,7 @@ import (
 	"github.com/osmai4603-collab/accountant_integration/internal/config"
 	"github.com/osmai4603-collab/accountant_integration/internal/derivation"
 	"github.com/osmai4603-collab/accountant_integration/internal/engine/gateway"
+	"github.com/osmai4603-collab/accountant_integration/internal/engine/port"
 	"github.com/osmai4603-collab/accountant_integration/internal/identity"
 	"github.com/osmai4603-collab/accountant_integration/internal/mapping"
 	"github.com/osmai4603-collab/accountant_integration/internal/normalization"
@@ -28,11 +29,12 @@ import (
 )
 
 type workerRuntime struct {
-	processor       *orchestration.Processor
-	outbox          *reliability.OutboxRelay
-	integrationPool *pgxpool.Pool
-	readinessCheck  func(context.Context) error
-	cleanup         []server.CleanupFunc
+	processor          *orchestration.Processor
+	outbox             *reliability.OutboxRelay
+	integrationPool    *pgxpool.Pool
+	engineStatusReader port.EngineStatusReader
+	readinessCheck     func(context.Context) error
+	cleanup            []server.CleanupFunc
 }
 
 func initWorkerRuntime(ctx context.Context, cfg config.Config, logger *slog.Logger) (*workerRuntime, error) {
@@ -178,7 +180,7 @@ func initWorkerRuntime(ctx context.Context, cfg config.Config, logger *slog.Logg
 	}
 	return &workerRuntime{
 		processor: processor, outbox: outboxRelay, integrationPool: integrationPool,
-		readinessCheck: readinessCheck, cleanup: cleanup,
+		engineStatusReader: engineRuntime, readinessCheck: readinessCheck, cleanup: cleanup,
 	}, nil
 }
 

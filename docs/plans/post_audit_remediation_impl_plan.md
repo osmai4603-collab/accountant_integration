@@ -2,7 +2,7 @@
 
 - **نوع الخطة:** `post_audit_remediation`
 - **الغرض:** معالجة جميع النتائج المعمارية المرصودة في تقرير التدقيق المعماري المستقل (`ARCH-001` إلى `ARCH-008`) استناداً إلى القياسات الكمية الفعلية في المستودع، وبأسلوب مرحلي آمن متوافق مع حزمة مهارات `execution_plan_safety`.
-- **المرجع:** [ARCHITECTURE_AUDIT_REPORT_2026-12-07.md](../analysis_reports/ARCHITECTURE_AUDIT_REPORT_2026-12-07.md) (الإيداع `85907dd` على فرع `main`) + حزمة مهارات [execution_plan_safety](../../.agent/skills/execution_plan_safety/README.md).
+- **المرجع:** [ARCHITECTURE_AUDIT_REPORT_2026-12-07.md](../analysis_reports/ARCHITECTURE_AUDIT_REPORT_AR.md) (الإيداع `85907dd` على فرع `main`) + حزمة مهارات [execution_plan_safety](../../.agent/skills/execution_plan_safety/README.md).
 - **تاريخ الإنشاء:** 2026-12-07
 - **آخر تحديث:** 2026-12-07
 

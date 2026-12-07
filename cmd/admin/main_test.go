@@ -19,7 +19,11 @@ import (
 	"github.com/osmai4603-collab/accountant_integration/internal/server"
 )
 
-const adminTestSecret = "01234567890123456789012345678901"
+const (
+	adminTestSecret      = "01234567890123456789012345678901"
+	adminTestStatusToken = "abcdefghijabcdefghijabcdefghij01"
+	adminTestStatusURL   = "https://worker.internal:8081"
+)
 
 type stubEventStore struct {
 	event     admin.EventSummary
@@ -66,18 +70,21 @@ func TestRunRejectsIncompleteStartupConfiguration(t *testing.T) {
 	tests := []struct {
 		name        string
 		integration string
-		engine      string
+		statusURL   string
+		statusToken string
 		secret      string
 		want        string
 	}{
-		{name: "missing integration DSN", engine: "postgres://engine", secret: adminTestSecret, want: "INTEGRATION_DB_DSN"},
-		{name: "missing engine DSN", integration: "postgres://integration", secret: adminTestSecret, want: "ENGINE_DB_DSN"},
-		{name: "short HMAC secret", integration: "postgres://integration", engine: "postgres://engine", secret: "too-short", want: "at least 32 bytes"},
+		{name: "missing integration DSN", statusURL: adminTestStatusURL, statusToken: adminTestStatusToken, secret: adminTestSecret, want: "INTEGRATION_DB_DSN"},
+		{name: "missing engine status URL", integration: "postgres://integration", statusToken: adminTestStatusToken, secret: adminTestSecret, want: "ENGINE_STATUS_BASE_URL"},
+		{name: "missing engine status token", integration: "postgres://integration", statusURL: adminTestStatusURL, secret: adminTestSecret, want: "ENGINE_STATUS_AUTH_TOKEN"},
+		{name: "short HMAC secret", integration: "postgres://integration", statusURL: adminTestStatusURL, statusToken: adminTestStatusToken, secret: "too-short", want: "at least 32 bytes"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Setenv("INTEGRATION_DB_DSN", tt.integration)
-			t.Setenv("ENGINE_DB_DSN", tt.engine)
+			t.Setenv("ENGINE_STATUS_BASE_URL", tt.statusURL)
+			t.Setenv("ENGINE_STATUS_AUTH_TOKEN", tt.statusToken)
 			t.Setenv("ADMIN_TOKEN_HMAC_SECRET", tt.secret)
 			err := run()
 			if err == nil || !strings.Contains(err.Error(), tt.want) {
@@ -91,16 +98,17 @@ func TestRunRejectsMalformedDatabaseDSNs(t *testing.T) {
 	tests := []struct {
 		name        string
 		integration string
-		engine      string
+		statusURL   string
 		want        string
 	}{
-		{name: "integration pool", integration: "postgres://%zz", engine: "postgres://localhost/engine?sslmode=disable", want: "integration database pool"},
-		{name: "engine pool", integration: "postgres://localhost/integration?sslmode=disable", engine: "postgres://%zz", want: "engine database pool"},
+		{name: "integration pool", integration: "postgres://%zz", statusURL: adminTestStatusURL, want: "integration database pool"},
+		{name: "engine status URL", integration: "postgres://localhost/integration?sslmode=disable", statusURL: "ftp://worker.internal", want: "engine status base URL"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Setenv("INTEGRATION_DB_DSN", tt.integration)
-			t.Setenv("ENGINE_DB_DSN", tt.engine)
+			t.Setenv("ENGINE_STATUS_BASE_URL", tt.statusURL)
+			t.Setenv("ENGINE_STATUS_AUTH_TOKEN", adminTestStatusToken)
 			t.Setenv("ADMIN_TOKEN_HMAC_SECRET", adminTestSecret)
 			err := run()
 			if err == nil || !strings.Contains(err.Error(), tt.want) {

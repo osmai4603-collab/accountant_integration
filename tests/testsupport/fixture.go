@@ -21,7 +21,7 @@ import (
 	"github.com/osmai4603-collab/accountant_engine/pkg/api/v1/types"
 	"github.com/osmai4603-collab/accountant_engine/pkg/sdk"
 	publicmasterdata "github.com/osmai4603-collab/accountant_engine/pkg/spi/masterdata"
-	enginepostgres "github.com/osmai4603-collab/accountant_engine/storage/postgres"
+	enginepostgres "github.com/osmai4603-collab/accountant_engine/pkg/storage/postgres"
 	"github.com/osmai4603-collab/accountant_integration/internal/contracts"
 	"github.com/osmai4603-collab/accountant_integration/internal/engine/gateway"
 	"github.com/osmai4603-collab/accountant_integration/internal/engine/port"
@@ -133,7 +133,7 @@ func (f *SaleFixture) NewRuntime(t *testing.T) *Runtime {
 			t.Errorf("close accountant_engine SDK: %v", err)
 		}
 	})
-	engineGateway, err := gateway.NewSDKGateway(engine, f.EngineStorage.Driver(), f.EngineStorage)
+	engineGateway, err := gateway.NewSDKGateway(engine, f.EngineStorage)
 	if err != nil {
 		t.Fatalf("build SDKGateway: %v", err)
 	}

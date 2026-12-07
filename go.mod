@@ -5,7 +5,7 @@ go 1.26.0
 require (
 	github.com/google/uuid v1.6.0
 	github.com/jackc/pgx/v5 v5.12.0
-	github.com/osmai4603-collab/accountant_engine v1.0.0
+	github.com/osmai4603-collab/accountant_engine v1.1.0
 	github.com/shopspring/decimal v1.6.0
 )
 

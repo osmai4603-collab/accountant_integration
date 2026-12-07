@@ -1,11 +1,11 @@
 // Package gateway is the ONLY production package in accountant_integration
-// permitted to import github.com/osmai4603-collab/accountant_engine/pkg/sdk,
-// its public API/SPI packages, and its storage/postgres adapter (§15.1). It
-// acts as an Anti-Corruption Layer (ACL) and owns the complete in-process
-// engine runtime: the engine storage adapter, the sdk.Engine, and their
-// lifecycle. Application services depend on the port.EngineGateway and
-// port.ReversalGateway interfaces defined in internal/engine/port; composition
-// roots may import this package to construct the adapter.
+// permitted to import github.com/osmai4603-collab/accountant_engine public
+// packages (§15.1). It acts as an Anti-Corruption Layer (ACL) and owns the
+// complete in-process engine runtime: the engine storage adapter, the
+// sdk.Engine, and their lifecycle. Application services depend on the
+// port.EngineGateway, port.EngineStatusReader, and port.ReversalGateway
+// interfaces defined in internal/engine/port; composition roots may import this
+// package to construct the adapter.
 //
 // Test-only fixtures may construct sdk.Engine directly to exercise the real
 // engine against PostgreSQL (for example cmd/api/p2_e2e_integration_test.go
@@ -26,12 +26,11 @@ import (
 	"github.com/osmai4603-collab/accountant_engine/pkg/api/v1/types"
 	"github.com/osmai4603-collab/accountant_engine/pkg/sdk"
 	publicapplication "github.com/osmai4603-collab/accountant_engine/pkg/spi/application"
-	publicevents "github.com/osmai4603-collab/accountant_engine/pkg/spi/events"
 	"github.com/osmai4603-collab/accountant_integration/internal/engine/port"
 )
 
-// HealthChecker is an optional port (e.g. storage/postgres Adapter.Ping) used
-// because sdk.Engine intentionally does not expose Health/Ping.
+// HealthChecker is an optional port (e.g. the public PostgreSQL adapter's
+// Ping) used because sdk.Engine intentionally does not expose Health/Ping.
 type HealthChecker interface {
 	Ping(ctx context.Context) error
 }
@@ -39,19 +38,17 @@ type HealthChecker interface {
 // SDKGateway implements port.EngineGateway using an in-process sdk.Engine instance.
 type SDKGateway struct {
 	engine          sdk.Engine
-	idemStore       publicevents.IdempotencyStore
 	healthCheck     HealthChecker
 	submissionLocks [64]sync.Mutex
 }
 
 // NewSDKGateway constructs a gateway wrapping an in-process sdk.Engine.
-func NewSDKGateway(engine sdk.Engine, idemStore publicevents.IdempotencyStore, healthCheck HealthChecker) (*SDKGateway, error) {
+func NewSDKGateway(engine sdk.Engine, healthCheck HealthChecker) (*SDKGateway, error) {
 	if engine == nil {
 		return nil, errors.New("gateway: sdk.Engine is required")
 	}
 	return &SDKGateway{
 		engine:      engine,
-		idemStore:   idemStore,
 		healthCheck: healthCheck,
 	}, nil
 }
@@ -155,10 +152,41 @@ func (g *SDKGateway) ReverseEntry(ctx context.Context, cmd port.ReverseCommand) 
 	return port.EngineResult{Status: port.StatusPosted, EntryID: reversal.ID.String()}, nil
 }
 
-// GetStatus queries the engine's durable idempotency store because sdk.Engine
-// does not expose a public GetStatus method.
+// GetStatus queries the engine's public read-only event status projection.
+// It never reaches into engine storage ports.
 func (g *SDKGateway) GetStatus(ctx context.Context, companyID uuid.UUID, sourceSystem, idempotencyKey string) (port.EngineResult, error) {
-	return lookupStatus(ctx, g.idemStore, companyID, sourceSystem, idempotencyKey)
+	if g == nil || g.engine == nil || g.engine.Events() == nil {
+		return port.EngineResult{}, errors.New("gateway: engine status service is not configured")
+	}
+	if companyID == uuid.Nil || strings.TrimSpace(idempotencyKey) == "" {
+		return port.EngineResult{}, errors.New("gateway: companyID and idempotencyKey are required")
+	}
+	status, err := g.engine.Events().GetEventStatus(ctx, sdk.EventStatusQuery{
+		CompanyID:      types.CompanyID(companyID),
+		SourceSystem:   sourceSystem,
+		IdempotencyKey: idempotencyKey,
+	})
+	if err != nil {
+		if errors.Is(err, sdk.ErrIdempotencyRecordNotFound) || errors.Is(err, publicapplication.ErrNotFound) {
+			return port.EngineResult{}, fmt.Errorf("%w: %v", port.ErrStatusNotFound, err)
+		}
+		return port.EngineResult{}, fmt.Errorf("gateway: lookup ingestion status: %w", err)
+	}
+	result := port.EngineResult{FailureClass: status.FailureClass, Message: status.FailureReason}
+	switch status.Status {
+	case sdk.IngestionStatusCompleted:
+		result.Status = port.StatusPosted
+		result.EntryID = uuid.UUID(status.EntryID).String()
+	case sdk.IngestionStatusStarted:
+		result.Status = port.StatusInProgress
+	case sdk.IngestionStatusRetryableFailure:
+		result.Status = port.StatusRetryableFailure
+	case sdk.IngestionStatusTerminalFailure:
+		result.Status = port.StatusEngineRejected
+	default:
+		return port.EngineResult{}, fmt.Errorf("gateway: unknown ingestion status %q", status.Status)
+	}
+	return result, nil
 }
 
 // HealthCheck verifies engine storage readiness when a HealthChecker is provided.
@@ -167,79 +195,4 @@ func (g *SDKGateway) HealthCheck(ctx context.Context) error {
 		return nil
 	}
 	return g.healthCheck.Ping(ctx)
-}
-
-// StatusReader exposes the read-only engine status port to control-plane
-// services without constructing or importing sdk.Engine.
-type StatusReader struct{ idemStore publicevents.IdempotencyStore }
-
-func NewStatusReader(store publicevents.IdempotencyStore) (*StatusReader, error) {
-	if store == nil {
-		return nil, errors.New("gateway: idempotency store is required for status lookup")
-	}
-	return &StatusReader{idemStore: store}, nil
-}
-
-func (r *StatusReader) GetStatus(ctx context.Context, companyID uuid.UUID, sourceSystem, idempotencyKey string) (port.EngineResult, error) {
-	if r == nil {
-		return port.EngineResult{}, errors.New("gateway: status reader is not configured")
-	}
-	return lookupStatus(ctx, r.idemStore, companyID, sourceSystem, idempotencyKey)
-}
-
-func lookupStatus(ctx context.Context, idemStore publicevents.IdempotencyStore, companyID uuid.UUID, sourceSystem, idempotencyKey string) (port.EngineResult, error) {
-	if idemStore == nil {
-		return port.EngineResult{}, errors.New("gateway: idempotency store is not configured for status lookup")
-	}
-	if companyID == uuid.Nil || strings.TrimSpace(idempotencyKey) == "" {
-		return port.EngineResult{}, errors.New("gateway: companyID and idempotencyKey are required")
-	}
-
-	var (
-		rec publicevents.Ingestion
-		ok  bool
-		err error
-	)
-	if scoped, isScoped := idemStore.(publicevents.ScopedIdempotencyStore); isScoped {
-		rec, ok, err = scoped.GetPublicEventIngestionForSource(ctx, companyID, sourceSystem, idempotencyKey)
-	} else {
-		scopedKey := publicevents.ScopedIdempotencyKey(sourceSystem, idempotencyKey)
-		rec, ok, err = idemStore.GetPublicEventIngestion(ctx, companyID, scopedKey)
-	}
-	if err != nil {
-		if errors.Is(err, publicevents.ErrRecordNotFound) {
-			return port.EngineResult{}, fmt.Errorf("%w: %v", port.ErrStatusNotFound, err)
-		}
-		return port.EngineResult{}, fmt.Errorf("gateway: lookup ingestion status: %w", err)
-	}
-	if !ok {
-		return port.EngineResult{}, port.ErrStatusNotFound
-	}
-
-	switch publicevents.NormalizeStatus(rec.Status) {
-	case publicevents.StatusCompleted:
-		return port.EngineResult{
-			Status:      port.StatusPosted,
-			EntryID:     rec.EntryID.String(),
-			EntryNumber: rec.Entry.EntryNumber,
-			Amount:      postedEntryAmount(rec.Entry),
-			Currency:    postedEntryCurrency(rec.Entry),
-		}, nil
-	case publicevents.StatusStarted:
-		return port.EngineResult{Status: port.StatusInProgress}, nil
-	case publicevents.StatusRetryableFailure:
-		return port.EngineResult{
-			Status:       port.StatusRetryableFailure,
-			FailureClass: rec.FailureClass,
-			Message:      rec.FailureReason,
-		}, nil
-	case publicevents.StatusTerminalFailure:
-		return port.EngineResult{
-			Status:       port.StatusEngineRejected,
-			FailureClass: rec.FailureClass,
-			Message:      rec.FailureReason,
-		}, nil
-	default:
-		return port.EngineResult{}, fmt.Errorf("gateway: unknown ingestion status %q", rec.Status)
-	}
 }

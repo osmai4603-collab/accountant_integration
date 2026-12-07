@@ -24,7 +24,7 @@
   - [x] خلو `cmd/admin/` بالكامل من أي استيراد لحزم `accounting_engine/*`.
   - [x] استمرار عمل مسار `POST /admin/v1/events/{id}/replay` وفحص حالة المحرك بنجاح.
   - [x] نجاح `go build ./...` و`go test -race ./...`.
-- **ملاحظة التنفيذ:** نُقلت تهيئة قراءة حالة المحرك إلى `EngineStatusSource` في [status_source.go](../../../internal/engine/gateway/status_source.go)، وأصبح `cmd/admin` يستخدم `gateway.OpenEngineStatusSource` فقط. الأدلة في [ARD-P16-01.md](../../ard/ARD-P16-01.md).
+- **ملاحظة التنفيذ:** نُقلت قراءة حالة المحرك لاحقاً ضمن `ARCH-001` إلى [statusclient.go](../../../internal/engine/statusclient/statusclient.go) عبر نقطة داخلية في `cmd/worker`؛ لم يعد `cmd/admin` يستورد `internal/engine/gateway` أو يتصل بقاعدة المحرك. الأدلة في [ARD-P16-01.md](../../ard/ARD-P16-01.md).
 - **ملاحظة التوازي:** يمكن تنفيذها بالتوازي مع `P15-03` و`P16-03` و`P16-04`.
 
 ---

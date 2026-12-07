@@ -75,6 +75,7 @@ services:
       - "127.0.0.1:${WORKER_HEALTH_BIND_PORT:-8081}:8081"
     networks:
       - worker_plane
+      - internal_service_plane
     environment:
       APP_ENV: ${APP_ENV:-production}
       LOG_LEVEL: ${LOG_LEVEL:-info}
@@ -91,6 +92,7 @@ services:
       OUTBOX_ALLOWED_HOSTS: ${OUTBOX_ALLOWED_HOSTS:-engine.internal,hooks.accountant.internal}
       INTEGRATION_DB_DSN: ${INTEGRATION_DB_DSN:-postgres://integration_user:REPLACE_WITH_DB_PASSWORD@postgres.internal:5432/accountant_integration?sslmode=require}
       ENGINE_DB_DSN: ${ENGINE_DB_DSN:-postgres://engine_user:REPLACE_WITH_ENGINE_DB_PASSWORD@postgres.internal:5432/accountant_engine?sslmode=require}
+      ENGINE_STATUS_AUTH_TOKEN: ${ENGINE_STATUS_AUTH_TOKEN:-REPLACE_WITH_MIN_32_BYTE_INTERNAL_STATUS_TOKEN}
       OUTBOX_HMAC_SECRET: ${OUTBOX_HMAC_SECRET:-REPLACE_WITH_OUTBOX_HMAC_SECRET}
       CONNECTOR_TOKEN_ENCRYPTION_KEY: ${CONNECTOR_TOKEN_ENCRYPTION_KEY:-REPLACE_WITH_BASE64_32_BYTE_KEY}
     # Connector pull/OAuth secrets resolved via CONNECTOR_SECRET_REF_<REF>.
@@ -133,6 +135,7 @@ services:
       - "127.0.0.1:${ADMIN_BIND_PORT:-8082}:8080"
     networks:
       - control_plane
+      - internal_service_plane
     environment:
       APP_ENV: ${APP_ENV:-production}
       LOG_LEVEL: ${LOG_LEVEL:-info}
@@ -147,7 +150,8 @@ services:
       HTTP_RATE_LIMIT_BURST: ${HTTP_RATE_LIMIT_BURST:-40}
       HTTP_TRUSTED_PROXY_CIDRS: ${HTTP_TRUSTED_PROXY_CIDRS:-127.0.0.1/32}
       INTEGRATION_DB_DSN: ${INTEGRATION_DB_DSN:-postgres://integration_user:REPLACE_WITH_DB_PASSWORD@postgres.internal:5432/accountant_integration?sslmode=require}
-      ENGINE_DB_DSN: ${ENGINE_DB_DSN:-postgres://engine_user:REPLACE_WITH_ENGINE_DB_PASSWORD@postgres.internal:5432/accountant_engine?sslmode=require}
+      ENGINE_STATUS_BASE_URL: ${ENGINE_STATUS_BASE_URL:-http://worker:8081}
+      ENGINE_STATUS_AUTH_TOKEN: ${ENGINE_STATUS_AUTH_TOKEN:-REPLACE_WITH_MIN_32_BYTE_INTERNAL_STATUS_TOKEN}
       ADMIN_TOKEN_HMAC_SECRET: ${ADMIN_TOKEN_HMAC_SECRET:-REPLACE_WITH_MIN_32_BYTE_ADMIN_HMAC_SECRET}
       CONNECTOR_TOKEN_ENCRYPTION_KEY: ${CONNECTOR_TOKEN_ENCRYPTION_KEY:-REPLACE_WITH_BASE64_32_BYTE_KEY}
     healthcheck:
@@ -172,3 +176,6 @@ networks:
     driver: bridge
   control_plane:
     driver: bridge
+  internal_service_plane:
+    driver: bridge
+    internal: true

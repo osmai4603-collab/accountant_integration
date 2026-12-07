@@ -6,24 +6,37 @@ import (
 	"time"
 )
 
-func TestLoadEngineAdminReadOnlyDSNFallback(t *testing.T) {
+func TestLoadEngineStatusServiceSettings(t *testing.T) {
 	clearLifecycleEnv(t)
 	t.Setenv("ENGINE_DB_DSN", "postgres://worker@engine/accountant_engine")
 	cfg, err := Load("accountant-integration-admin")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.EngineAdminReadOnlyDSN != "postgres://worker@engine/accountant_engine" {
-		t.Fatalf("fallback admin DSN = %q", cfg.EngineAdminReadOnlyDSN)
+	if cfg.EngineStatusBaseURL != "" || cfg.EngineStatusToken != "" {
+		t.Fatalf("engine status settings = %q %q; want empty without explicit config", cfg.EngineStatusBaseURL, cfg.EngineStatusToken)
+	}
+	if cfg.EngineDSN != "postgres://worker@engine/accountant_engine" {
+		t.Fatalf("worker engine DSN = %q", cfg.EngineDSN)
 	}
 
-	t.Setenv("ENGINE_ADMIN_READONLY_DB_DSN", "postgres://admin_readonly@engine/accountant_engine")
+	t.Setenv("ENGINE_STATUS_BASE_URL", "https://worker.internal:8081")
+	t.Setenv("ENGINE_STATUS_AUTH_TOKEN", "01234567890123456789012345678901")
 	cfg, err = Load("accountant-integration-admin")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.EngineAdminReadOnlyDSN != "postgres://admin_readonly@engine/accountant_engine" {
-		t.Fatalf("dedicated admin DSN = %q", cfg.EngineAdminReadOnlyDSN)
+	if cfg.EngineStatusBaseURL != "https://worker.internal:8081" ||
+		cfg.EngineStatusToken != "01234567890123456789012345678901" {
+		t.Fatalf("engine status settings = %q / %q", cfg.EngineStatusBaseURL, cfg.EngineStatusToken)
+	}
+}
+
+func TestLoadRejectsShortEngineStatusToken(t *testing.T) {
+	clearLifecycleEnv(t)
+	t.Setenv("ENGINE_STATUS_AUTH_TOKEN", "too-short")
+	if _, err := Load("accountant-integration-admin"); err == nil {
+		t.Fatal("Load() accepted a short ENGINE_STATUS_AUTH_TOKEN")
 	}
 }
 
@@ -36,7 +49,8 @@ func clearLifecycleEnv(t *testing.T) {
 		"HTTP_ADDR",
 		"INTEGRATION_DB_DSN",
 		"ENGINE_DB_DSN",
-		"ENGINE_ADMIN_READONLY_DB_DSN",
+		"ENGINE_STATUS_BASE_URL",
+		"ENGINE_STATUS_AUTH_TOKEN",
 		"OUTBOX_HMAC_SECRET",
 		"OUTBOX_ALLOWED_HOSTS",
 		"SHUTDOWN_GRACE_PERIOD",

@@ -14,7 +14,6 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/osmai4603-collab/accountant_integration/internal/admin"
 	"github.com/osmai4603-collab/accountant_integration/internal/config"
-	"github.com/osmai4603-collab/accountant_integration/internal/engine/gateway"
 	"github.com/osmai4603-collab/accountant_integration/internal/observability"
 	adminpostgres "github.com/osmai4603-collab/accountant_integration/internal/persistence/postgres/admin"
 	connectorpostgres "github.com/osmai4603-collab/accountant_integration/internal/persistence/postgres/connectors"
@@ -27,9 +26,10 @@ import (
 	"github.com/osmai4603-collab/accountant_integration/internal/server"
 )
 
-// Control Plane entrypoint (§2.10): isolated from Data Plane (cmd/api) and
-// never imports engine SDK packages directly; engine access goes through the
-// internal/engine/gateway anti-corruption layer.
+// Control Plane entrypoint (§2.10): isolated from Data Plane (cmd/api), the
+// engine SDK, engine storage, and the engine database. Engine status reads go
+// through the worker's internal read-only service via
+// internal/engine/statusclient.
 func main() {
 	if err := run(); err != nil {
 		observability.NewLogger("accountant-integration-admin", "error").
@@ -44,8 +44,9 @@ func run() error {
 		return err
 	}
 	logger := observability.NewLogger(cfg.ServiceName, cfg.LogLevel)
-	if strings.TrimSpace(cfg.IntegrationDSN) == "" || strings.TrimSpace(cfg.EngineAdminReadOnlyDSN) == "" {
-		return errors.New("admin requires INTEGRATION_DB_DSN and ENGINE_ADMIN_READONLY_DB_DSN (or legacy ENGINE_DB_DSN)")
+	if strings.TrimSpace(cfg.IntegrationDSN) == "" || strings.TrimSpace(cfg.EngineStatusBaseURL) == "" ||
+		strings.TrimSpace(cfg.EngineStatusToken) == "" {
+		return errors.New("admin requires INTEGRATION_DB_DSN, ENGINE_STATUS_BASE_URL, and ENGINE_STATUS_AUTH_TOKEN")
 	}
 	if len(cfg.AdminTokenHMACSecret) < 32 {
 		return errors.New("admin requires ADMIN_TOKEN_HMAC_SECRET with at least 32 bytes")
@@ -56,7 +57,7 @@ func run() error {
 	if err != nil {
 		return errors.New("admin could not initialize the integration database pool")
 	}
-	engineStatus, err := gateway.OpenEngineStatusSource(startupCtx, cfg.EngineAdminReadOnlyDSN)
+	engineStatus, err := openEngineStatusSource(cfg)
 	if err != nil {
 		integrationPool.Close()
 		return err
@@ -66,7 +67,7 @@ func run() error {
 		ufispostgres.CheckUFISAdminSchema(startupCtx, integrationPool)); err != nil {
 		integrationPool.Close()
 		engineStatus.Close()
-		return errors.New("admin database or integration schema is unavailable")
+		return errors.New("admin dependencies are unavailable: integration database, schema, or worker engine-status service")
 	}
 	verifier, err := security.NewVerifier([]byte(cfg.AdminTokenHMACSecret))
 	if err != nil {

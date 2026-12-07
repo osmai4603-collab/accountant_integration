@@ -87,10 +87,18 @@ type ReverseCommand struct {
 	TenantID  string
 }
 
+// EngineStatusReader is the read-only status contract used by control-plane
+// flows such as Check-Before-Replay. It is owned here so adapters (in-process
+// gateway or an internal HTTP status client) can be swapped at composition
+// time without leaking engine storage types.
+type EngineStatusReader interface {
+	GetStatus(ctx context.Context, companyID uuid.UUID, sourceSystem, idempotencyKey string) (EngineResult, error)
+}
+
 // EngineGateway defines the stable internal boundary to accountant_engine.
 type EngineGateway interface {
 	Submit(ctx context.Context, cmd EngineCommand) (EngineResult, error)
-	GetStatus(ctx context.Context, companyID uuid.UUID, sourceSystem, idempotencyKey string) (EngineResult, error)
+	EngineStatusReader
 	HealthCheck(ctx context.Context) error
 }
 

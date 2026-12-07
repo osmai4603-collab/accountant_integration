@@ -52,6 +52,11 @@ spec:
                 secretKeyRef:
                   name: accountant-integration-secrets
                   key: ENGINE_DB_DSN
+            - name: ENGINE_STATUS_AUTH_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: accountant-integration-secrets
+                  key: ENGINE_STATUS_AUTH_TOKEN
             - name: OUTBOX_HMAC_SECRET
               valueFrom:
                 secretKeyRef:

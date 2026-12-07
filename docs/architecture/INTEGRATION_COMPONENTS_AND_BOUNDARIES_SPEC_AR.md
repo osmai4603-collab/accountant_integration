@@ -206,10 +206,11 @@
   4. استرجاع حالة الإرسال أو المعالجة من المحرك عند انقطاع النتيجة، وتنفيذ طلبات العكس عبر `ReversalGateway`.
   5. فحص جاهزية المحرك التشغيلية.
   6. إنشاء محوّل تخزين المحرك والمحرك وإغلاقهما بترتيب آمن، دون أن يعتمد `cmd/worker` على SDK أو تفاصيل التخزين.
-- **ملكية العقد واتجاه الاعتماد:** `EngineCommand` و`DraftLine` و`EngineResult` وحالاتها وأخطاء منفذ الإرسال وواجهتا `EngineGateway` و`ReversalGateway` مملوكة لـ `internal/engine/port`؛ تعتمد عليها `mapping` و`orchestration` و`reliability` و`persistence/postgres` عند الحاجة. لا تُضاف هذه الأنواع إلى `internal/contracts`، التي تبقى لعقود الأعمال والحدث الموحد، ولا تستورد حزمة `port` SDK المحرك أو تخزينه أو حزمة `gateway`. حزمة `internal/engine/gateway` وحدها تربط هذا العقد المجرد بـ SDK والتخزين.
+- **ملكية العقد واتجاه الاعتماد:** `EngineCommand` و`DraftLine` و`EngineResult` وحالاتها وأخطاء منفذ الإرسال وواجهات `EngineGateway` و`EngineStatusReader` و`ReversalGateway` مملوكة لـ `internal/engine/port`؛ تعتمد عليها `mapping` و`orchestration` و`reliability` و`persistence/postgres` عند الحاجة. لا تُضاف هذه الأنواع إلى `internal/contracts`، التي تبقى لعقود الأعمال والحدث الموحد، ولا تستورد حزمة `port` SDK المحرك أو تخزينه أو حزمة `gateway`. حزمة `internal/engine/gateway` وحدها تربط هذا العقد المجرد بـ SDK والتخزين.
 - **الاعتماديات:**
   - `internal/engine/port`: **لا يعتمد على أي مكون داخلي** (يعتمد فقط على `shopspring/decimal` والمكتبة القياسية).
-  - `internal/engine/gateway`: يعتمد داخلياً على `internal/engine/port` فقط، وخارجياً على حزم المحرك (`pkg/sdk`, `pkg/api/v1/*`, `pkg/spi/*`, `storage/postgres`) و`pgxpool`. وتُركَّب في نقاط التشغيل (`cmd/worker`, `cmd/admin`) فقط.
+  - `internal/engine/gateway`: يعتمد داخلياً على `internal/engine/port` فقط، وخارجياً على الحزم العامة للمحرك (`pkg/sdk`, `pkg/api/v1/*`, `pkg/spi/*`, `pkg/storage/postgres`) و`pgxpool`. تُركَّب في `cmd/worker` فقط، ولا تستورد أي حزمة من `accountant_engine/storage/*`.
+  - `internal/engine/statusclient` و`internal/engine/statushttp`: ينفذان `port.EngineStatusReader` عبر HTTP داخلي محمي بـ`Bearer` ومهلة `5s`؛ يعتمد عليهما `cmd/admin` و`cmd/worker` على الترتيب، ولا يتصل أي منهما بقاعدة بيانات المحرك.
 - **مستوى الاعتمادية:**
   - `internal/engine/port`: **المستوى 0 (عقد مجرد مستقل) — اقتران صادر معدوم (Zero Outbound Coupling).**
   - `internal/engine/gateway`: **المستوى 4 (محوّل بنية تحتية / ACL خارجي) — اقتران داخلي منخفض (يعتمد على `port` فقط) واقتران خارجي عالٍ ومعزول تجاه SDK المحرك.**
@@ -254,6 +255,7 @@
   - `internal/reconciliation`: **لا يعتمد على أي مكون داخلي** (يعتمد فقط على `shopspring/decimal` والمكتبة القياسية).
   - `internal/security`: **لا يعتمد على أي مكون داخلي** (المكتبة القياسية فقط).
   - `internal/admin`: يعتمد على `internal/connectors` و`internal/netguard` و`internal/reconciliation` و`internal/reliability` و`internal/security`.
+  - `cmd/admin`: يُركّب `internal/reliability` فوق `port.EngineStatusReader` المنفذ عبر `internal/engine/statusclient` نحو `cmd/worker`؛ لا يستورد `internal/engine/gateway` ولا يفتح اتصالاً بقاعدة المحرك.
 - **مستوى الاعتمادية:**
   - `reconciliation` و`security`: **المستوى 0 (مستقلان) — اقتران صادر معدوم (Zero Outbound Coupling).**
   - `admin`: **المستوى 3 (بوابة تحكم وإدارة تطبيقية) — اقتران صادر متوسط (Medium Outbound Coupling).**

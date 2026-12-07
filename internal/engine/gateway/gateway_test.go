@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/osmai4603-collab/accountant_engine/pkg/api/v1/events"
 	"github.com/osmai4603-collab/accountant_engine/pkg/api/v1/journal"
 	"github.com/osmai4603-collab/accountant_engine/pkg/api/v1/types"
 	"github.com/osmai4603-collab/accountant_engine/pkg/sdk"
@@ -39,13 +40,80 @@ func (l *recordingLedger) GetEntry(ctx context.Context, _ types.CompanyID, _ typ
 type recordingEngine struct {
 	sdk.Engine
 	ledger sdk.LedgerService
+	events sdk.EventIngestionService
 }
 
-func (e *recordingEngine) Ledger() sdk.LedgerService { return e.ledger }
+func (e *recordingEngine) Ledger() sdk.LedgerService         { return e.ledger }
+func (e *recordingEngine) Events() sdk.EventIngestionService { return e.events }
+
+type recordingEventService struct {
+	status sdk.EventStatus
+	err    error
+	query  sdk.EventStatusQuery
+}
+
+func (*recordingEventService) ProcessEvent(context.Context, events.AccountingEvent) (journal.JournalEntry, error) {
+	return journal.JournalEntry{}, errors.New("ProcessEvent is not used by this test")
+}
+
+func (s *recordingEventService) GetEventStatus(_ context.Context, query sdk.EventStatusQuery) (sdk.EventStatus, error) {
+	s.query = query
+	return s.status, s.err
+}
 
 func TestNewSDKGatewayRequiresEngine(t *testing.T) {
-	if _, err := NewSDKGateway(nil, nil, nil); err == nil {
+	if _, err := NewSDKGateway(nil, nil); err == nil {
 		t.Fatal("expected error when sdk.Engine is nil")
+	}
+}
+
+func TestSDKGatewayGetStatusUsesPublicEventStatusProjection(t *testing.T) {
+	companyID := uuid.New()
+	entryID := uuid.New()
+	events := &recordingEventService{status: sdk.EventStatus{
+		Status:        sdk.IngestionStatusCompleted,
+		EntryID:       types.JournalEntryID(entryID),
+		FailureClass:  "",
+		FailureReason: "",
+	}}
+	gw, err := NewSDKGateway(&recordingEngine{events: events}, nil)
+	if err != nil {
+		t.Fatalf("NewSDKGateway: %v", err)
+	}
+	result, err := gw.GetStatus(context.Background(), companyID, "pos", "idem-1")
+	if err != nil {
+		t.Fatalf("GetStatus: %v", err)
+	}
+	if result.Status != port.StatusPosted || result.EntryID != entryID.String() {
+		t.Fatalf("GetStatus result = %+v", result)
+	}
+	if events.query.CompanyID != types.CompanyID(companyID) || events.query.SourceSystem != "pos" ||
+		events.query.IdempotencyKey != "idem-1" {
+		t.Fatalf("GetStatus query = %+v", events.query)
+	}
+
+	events.status = sdk.EventStatus{Status: sdk.IngestionStatusTerminalFailure, FailureClass: "engine", FailureReason: "rejected"}
+	result, err = gw.GetStatus(context.Background(), companyID, "pos", "idem-2")
+	if err != nil || result.Status != port.StatusEngineRejected || result.FailureClass != "engine" || result.Message != "rejected" {
+		t.Fatalf("rejected GetStatus = %+v err=%v", result, err)
+	}
+
+	events.err = sdk.ErrIdempotencyRecordNotFound
+	if _, err := gw.GetStatus(context.Background(), companyID, "pos", "idem-3"); !errors.Is(err, port.ErrStatusNotFound) {
+		t.Fatalf("not-found error = %v; want port.ErrStatusNotFound", err)
+	}
+}
+
+func TestSDKGatewayGetStatusRejectsMissingIdentity(t *testing.T) {
+	gw, err := NewSDKGateway(&recordingEngine{events: &recordingEventService{}}, nil)
+	if err != nil {
+		t.Fatalf("NewSDKGateway: %v", err)
+	}
+	if _, err := gw.GetStatus(context.Background(), uuid.Nil, "pos", "idem"); err == nil {
+		t.Fatal("expected error for nil company id")
+	}
+	if _, err := gw.GetStatus(context.Background(), uuid.New(), "pos", "  "); err == nil {
+		t.Fatal("expected error for empty idempotency key")
 	}
 }
 
@@ -56,7 +124,7 @@ func TestSDKGatewayReverseEntryAttachesPrincipal(t *testing.T) {
 	ledger := &recordingLedger{
 		reversed: journal.JournalEntry{ID: types.JournalEntryID(reversedID)},
 	}
-	gw, err := NewSDKGateway(&recordingEngine{ledger: ledger}, nil, nil)
+	gw, err := NewSDKGateway(&recordingEngine{ledger: ledger}, nil)
 	if err != nil {
 		t.Fatalf("NewSDKGateway: %v", err)
 	}
@@ -86,7 +154,7 @@ func TestSDKGatewayReverseEntryAttachesPrincipal(t *testing.T) {
 
 func TestSDKGatewayReverseEntryRejectsMissingIdentity(t *testing.T) {
 	ledger := &recordingLedger{}
-	gw, err := NewSDKGateway(&recordingEngine{ledger: ledger}, nil, nil)
+	gw, err := NewSDKGateway(&recordingEngine{ledger: ledger}, nil)
 	if err != nil {
 		t.Fatalf("NewSDKGateway: %v", err)
 	}
@@ -165,7 +233,7 @@ func TestSDKGatewayValidateCommandRejectsMissingFields(t *testing.T) {
 	}
 	defer func() { _ = engine.Close() }()
 
-	gw, err := NewSDKGateway(engine, adapter.Ports().Events.Idempotency, nil)
+	gw, err := NewSDKGateway(engine, nil)
 	if err != nil {
 		t.Fatalf("NewSDKGateway: %v", err)
 	}

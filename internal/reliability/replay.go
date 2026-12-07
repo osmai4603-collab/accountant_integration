@@ -35,13 +35,14 @@ type ReplayStore interface {
 	QueueReplay(context.Context, ReplayTarget, bool) error
 }
 
-type EngineStatusReader interface {
-	GetStatus(context.Context, uuid.UUID, string, string) (port.EngineResult, error)
-}
+// EngineStatusReader remains an alias for the contract now owned by
+// internal/engine/port, preserving existing callers while making the engine
+// port the single source of truth.
+type EngineStatusReader = port.EngineStatusReader
 
 type ReplayService struct {
 	store  ReplayStore
-	engine EngineStatusReader
+	engine port.EngineStatusReader
 }
 
 func NewReplayService(store ReplayStore, engine EngineStatusReader) (*ReplayService, error) {

@@ -14,17 +14,18 @@ import (
 
 // Config holds runtime configuration for both API and Worker processes.
 type Config struct {
-	AppEnv                 string
-	ServiceName            string
-	HTTPAddr               string
-	IntegrationDSN         string
-	EngineDSN              string
-	EngineAdminReadOnlyDSN string
-	AdminTokenHMACSecret   string
-	OutboxHMACSecret       string
-	OutboxRequireHTTPS     bool
-	OutboxAllowedHosts     []string
-	ShutdownGrace          time.Duration
+	AppEnv               string
+	ServiceName          string
+	HTTPAddr             string
+	IntegrationDSN       string
+	EngineDSN            string
+	EngineStatusBaseURL  string
+	EngineStatusToken    string
+	AdminTokenHMACSecret string
+	OutboxHMACSecret     string
+	OutboxRequireHTTPS   bool
+	OutboxAllowedHosts   []string
+	ShutdownGrace        time.Duration
 
 	// HTTP server network timeouts. They protect against slowloris and
 	// resource exhaustion; zero values would disable the corresponding limit.
@@ -66,19 +67,14 @@ func Load(serviceName string) (Config, error) {
 	if appEnv == "local" || appEnv == "test" {
 		drainDefault = 0
 	}
-	engineDSN := os.Getenv("ENGINE_DB_DSN")
-	engineAdminReadOnlyDSN := strings.TrimSpace(os.Getenv("ENGINE_ADMIN_READONLY_DB_DSN"))
-	if engineAdminReadOnlyDSN == "" {
-		engineAdminReadOnlyDSN = engineDSN
-	}
-
 	cfg := Config{
 		AppEnv:                  appEnv,
 		ServiceName:             serviceName,
 		HTTPAddr:                envOrDefault("HTTP_ADDR", ":8080"),
 		IntegrationDSN:          os.Getenv("INTEGRATION_DB_DSN"),
-		EngineDSN:               engineDSN,
-		EngineAdminReadOnlyDSN:  engineAdminReadOnlyDSN,
+		EngineDSN:               os.Getenv("ENGINE_DB_DSN"),
+		EngineStatusBaseURL:     strings.TrimSpace(os.Getenv("ENGINE_STATUS_BASE_URL")),
+		EngineStatusToken:       strings.TrimSpace(os.Getenv("ENGINE_STATUS_AUTH_TOKEN")),
 		AdminTokenHMACSecret:    os.Getenv("ADMIN_TOKEN_HMAC_SECRET"),
 		OutboxHMACSecret:        os.Getenv("OUTBOX_HMAC_SECRET"),
 		OutboxRequireHTTPS:      appEnv != "local" && appEnv != "development" && appEnv != "test",
@@ -259,6 +255,9 @@ func validate(cfg Config) error {
 	}
 	if cfg.ConnectorPullInterval < 0 {
 		errs = append(errs, fmt.Errorf("config: CONNECTOR_PULL_INTERVAL must not be negative, got %s", cfg.ConnectorPullInterval))
+	}
+	if cfg.EngineStatusToken != "" && len(cfg.EngineStatusToken) < 32 {
+		errs = append(errs, errors.New("config: ENGINE_STATUS_AUTH_TOKEN must be at least 32 bytes when set"))
 	}
 
 	return errors.Join(errs...)

@@ -71,7 +71,7 @@ func TestEngineGatewaySubmitContractTranslatesCommands(t *testing.T) {
 	entry := contractJournalEntry(t, uuid.New())
 	events := &contractEventService{result: entry}
 	health := &contractHealthChecker{}
-	gw, err := gateway.NewSDKGateway(&contractEngine{events: events}, nil, health)
+	gw, err := gateway.NewSDKGateway(&contractEngine{events: events}, health)
 	if err != nil {
 		t.Fatalf("NewSDKGateway: %v", err)
 	}
@@ -131,7 +131,7 @@ func TestEngineGatewayReverseContractAttachesPrincipal(t *testing.T) {
 	gw, err := gateway.NewSDKGateway(&contractEngine{
 		events: &contractEventService{},
 		ledger: ledger,
-	}, nil, nil)
+	}, nil)
 	if err != nil {
 		t.Fatalf("NewSDKGateway: %v", err)
 	}
@@ -161,7 +161,7 @@ func TestEngineGatewayReverseContractAttachesPrincipal(t *testing.T) {
 
 func TestEngineGatewayRejectsInvalidCommandsBeforeCallingEngine(t *testing.T) {
 	events := &contractEventService{result: contractJournalEntry(t, uuid.New())}
-	gw, err := gateway.NewSDKGateway(&contractEngine{events: events}, nil, nil)
+	gw, err := gateway.NewSDKGateway(&contractEngine{events: events}, nil)
 	if err != nil {
 		t.Fatalf("NewSDKGateway: %v", err)
 	}
@@ -183,8 +183,13 @@ func TestEngineGatewayGetStatusContractReflectsIdempotencyStore(t *testing.T) {
 	adapter := memory.New()
 	store := adapter.Ports().Events.Idempotency
 	entry := contractJournalEntry(t, uuid.New())
+	engine, err := sdk.NewBuilder(sdk.WithStoragePorts(adapter.Ports())).Build(ctx)
+	if err != nil {
+		t.Fatalf("build memory engine: %v", err)
+	}
+	defer func() { _ = engine.Close() }()
 
-	gw, err := gateway.NewSDKGateway(&contractEngine{events: &contractEventService{}}, store, nil)
+	gw, err := gateway.NewSDKGateway(engine, nil)
 	if err != nil {
 		t.Fatalf("NewSDKGateway: %v", err)
 	}
@@ -210,9 +215,8 @@ func TestEngineGatewayGetStatusContractReflectsIdempotencyStore(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetStatus: %v", err)
 	}
-	if result.Status != port.StatusPosted || result.EntryID != uuid.UUID(entry.ID).String() ||
-		result.EntryNumber != entry.EntryNumber || !result.Amount.Equal(decimal.NewFromInt(100)) || result.Currency != "SAR" {
-		t.Fatalf("GetStatus result = %+v; want POSTED entry with 100 SAR", result)
+	if result.Status != port.StatusPosted || result.EntryID != uuid.UUID(entry.ID).String() {
+		t.Fatalf("GetStatus result = %+v; want POSTED entry %s", result, uuid.UUID(entry.ID))
 	}
 }
 

@@ -3,8 +3,8 @@
 Standard Kubernetes manifests for running `accountant-integration` across its three isolated runtime planes:
 
 - **Data Plane** ([api-deployment.yaml](api-deployment.yaml)): `accountant-integration-api` (`:8080`, `/v1/inbound/...`, `/livez`, `/readyz`, `/startupz`).
-- **Worker Plane** ([worker-deployment.yaml](worker-deployment.yaml)): `accountant-integration-worker` (health & Prometheus `/metrics` on `WORKER_HEALTH_ADDR=:8081`).
-- **Control Plane** ([admin-deployment.yaml](admin-deployment.yaml)): `accountant-integration-admin` (`:8080`, `/admin/v1/...`, `/livez`, `/readyz`, `/startupz`). Kept off the public [ingress.yaml](ingress.yaml).
+- **Worker Plane** ([worker-deployment.yaml](worker-deployment.yaml)): `accountant-integration-worker` (health, Prometheus `/metrics`, and the authenticated internal engine-status endpoint on `WORKER_HEALTH_ADDR=:8081`).
+- **Control Plane** ([admin-deployment.yaml](admin-deployment.yaml)): `accountant-integration-admin` (`:8080`, `/admin/v1/...`, `/livez`, `/readyz`, `/startupz`). Kept off the public [ingress.yaml](ingress.yaml). It reaches engine status only through the worker's internal endpoint and never receives `ENGINE_DB_DSN`.
 
 ## Security & Configuration Separation
 

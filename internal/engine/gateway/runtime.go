@@ -7,7 +7,7 @@ import (
 	"strings"
 
 	"github.com/osmai4603-collab/accountant_engine/pkg/sdk"
-	enginepostgres "github.com/osmai4603-collab/accountant_engine/storage/postgres"
+	enginepostgres "github.com/osmai4603-collab/accountant_engine/pkg/storage/postgres"
 	"github.com/osmai4603-collab/accountant_integration/internal/engine/port"
 )
 
@@ -49,7 +49,7 @@ func OpenRuntime(ctx context.Context, dsn string) (*Runtime, error) {
 		storage.Close()
 		return nil, fmt.Errorf("gateway: build accountant_engine SDK: %w", err)
 	}
-	sdkGateway, err := NewSDKGateway(engine, storage.Driver(), storage)
+	sdkGateway, err := NewSDKGateway(engine, storage)
 	if err != nil {
 		closeErr := engine.CloseWithContext(ctx)
 		storage.Close()

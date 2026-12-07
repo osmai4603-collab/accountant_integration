@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/osmai4603-collab/accountant_integration/internal/config"
+	"github.com/osmai4603-collab/accountant_integration/internal/engine/statushttp"
 	"github.com/osmai4603-collab/accountant_integration/internal/observability"
 	reliabilitypostgres "github.com/osmai4603-collab/accountant_integration/internal/persistence/postgres/reliability"
 	"github.com/osmai4603-collab/accountant_integration/internal/server"
@@ -46,8 +47,10 @@ func run() error {
 		"worker_concurrency", cfg.WorkerConcurrency,
 	)
 
-	// Optional lightweight health server for Kubernetes deployments. A bind
-	// failure only disables probes; it must not stop event processing.
+	// Optional lightweight health server for Kubernetes deployments. It also
+	// exposes the authenticated internal engine-status endpoint consumed by
+	// cmd/admin. A bind failure only disables probes and that endpoint; it must
+	// not stop event processing.
 	health := server.NewHealthRegistry(cfg.ServiceName, runtime.readinessCheck)
 	healthMux := http.NewServeMux()
 	health.Register(healthMux, "/livez", "/readyz", "/startupz")
@@ -63,6 +66,15 @@ func run() error {
 			RetryBudgetLimit:    state.RetryBudgetLimit,
 		}
 	}))
+	if cfg.EngineStatusToken != "" {
+		statusHandler, statusErr := statushttp.NewHandler(runtime.engineStatusReader, cfg.EngineStatusToken)
+		if statusErr != nil {
+			return statusErr
+		}
+		healthMux.Handle("GET /internal/v1/engine/events/status", statusHandler)
+	} else {
+		logger.Warn("internal engine status endpoint disabled; set ENGINE_STATUS_AUTH_TOKEN to enable admin replay checks")
+	}
 	healthCfg := cfg
 	healthCfg.DrainDelay = 0 // the worker registry drains explicitly below
 	healthLifecycle := server.New(healthCfg, logger, healthMux, health)
