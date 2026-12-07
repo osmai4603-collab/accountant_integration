@@ -138,7 +138,7 @@ jobs:
           awk -v cov="${total}" 'BEGIN { if (cov + 0 < 40.0) { printf "Coverage %.1f%% is below 40.0%% minimum\n", cov; exit 1 } }'
 
       - name: Run live PostgreSQL integration and E2E suites
-        run: go test -race -count=1 ./tests/integration ./tests/e2e ./internal/persistence/postgres
+        run: go test -race -count=1 ./tests/integration ./tests/e2e ./internal/persistence/postgres/...
 
       - name: Install govulncheck
         run: go install golang.org/x/vuln/cmd/govulncheck@latest
