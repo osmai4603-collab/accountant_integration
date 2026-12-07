@@ -5,6 +5,7 @@
 - **Methodology Reference:** [project-status-guide-ar.md](docs/references/project-status-guide-ar.md)
 - **Document Type:** Authoritative Project Status & Production Readiness Reference
 - **Status:** `P1`–`P21` IMPLEMENTED, VERIFIED & CERTIFIED FOR PRODUCTION (PRODUCTION READY — GO RELEASE CERTIFIED); Architecture Remediation `P2` APPROVED, `P3` FORMALLY APPROVED
+- **Sector Scope:** sales-only. `pos` remains supported as the retail-sales channel; `erp`, `wms`, and `mes` event adapters are removed and rejected.
 - **Last Updated:** 2026-12-08
 - **Workspace State:** HEAD `eccfaf0` on `main` (`P1`–`P21` status inventory: `000001`–`000016` SQL migrations are present with up/down pairs; live PostgreSQL 16 evidence and operational certification are recorded separately and must not be inferred solely from this status snapshot). Verification evidence is recorded in [ARD-P18-01.md](docs/ard/ARD-P18-01.md)..[ARD-P21-03.md](docs/ard/ARD-P21-03.md) and [BACKUP_AND_RESTORE_DRILL_VERIFICATION.md](docs/operations/BACKUP_AND_RESTORE_DRILL_VERIFICATION.md).
 

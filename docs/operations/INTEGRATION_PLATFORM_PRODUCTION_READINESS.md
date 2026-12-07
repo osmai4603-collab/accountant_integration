@@ -130,15 +130,12 @@ Status, Reconciliation, Audit & Operations
 
 ### 5.1 أنواع الأحداث المسجلة فعلياً في `Normalizer`
 
-يسجل [`internal/normalization/normalizer.go`](../../internal/normalization/normalizer.go) ستة أنواع أحداث فقط بإصدار Schema `1.0`:
+يسجل [`internal/sectors`](../../internal/sectors) أحداث المبيعات وقناة POS فقط بإصدار Schema `1.0`:
 
 | النظام المصدر | نوع الحدث المسجل | ما لم يُثبت دعمه بعد (أمثلة تتطلب تأهيلاً) |
 | --- | --- | --- |
 | `pos` | `commerce.sale.completed`، `commerce.return.completed`، `commerce.proforma.issued` | الإلغاء، الخصومات المركبة، المدفوعات المتعددة، التسويات، البيع الجزئي |
-| `erp` | `procurement.invoice.posted` | أوامر الشراء، الاستلام، مردود المورد، الدفعات، فروقات السعر والكمية |
-| `wms` | `inventory.movement.posted` | التحويلات، الجرد، التسويات، الهالك، التتبع الدفعي |
-| `mes` | `manufacturing.order.completed` | صرف المواد، الإنتاج تحت التشغيل (WIP)، المنتجات الثانوية، الانحرافات |
-| قطاعات أخرى (الخدمات، الزراعة، إلخ) | لا يوجد نوع مسجل | تعريف دورة العمل والأحداث والعقود والقواعد بالكامل |
+| `sales` | `sales.order.confirmed`، `sales.delivery.completed`، `sales.invoice.posted`، `sales.credit_note.issued`، `sales.debit_note.issued`، `sales.advance.received` | دورة `Order-to-Cash` ومعالجة الإشارات والعكس وفق UFIS |
 
 > [!NOTE]
 > وجود حدث واحد لقطاع معين لا يعني دعم القطاع بأكمله. أي حدث غير مسجل أو غير مرتبط بقواعد UFIS وخرائط واختبارات قبول يُصنّف `NOT IMPLEMENTED` أو `NOT ASSESSED` حتى يتم بناؤه والتحقق منه.

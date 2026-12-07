@@ -1,6 +1,6 @@
 # accountant-integration
 
-طبقة تكامل مستقلة بلغة Go تربط الأنظمة القطاعية (POS / ERP / التصنيع / الزراعة / الخدمات) بالمحرك المحاسبي `accountant_engine` عبر واجهاته العامة المنشورة فقط (`pkg/sdk`, `pkg/api/v1`, `pkg/spi/*`, `pkg/storage/postgres`).
+طبقة تكامل مستقلة بلغة Go مخصصة حصراً لقطاع المبيعات ودورة `Order-to-Cash`. تحتفظ قناة `POS` ضمن نطاق المبيعات لتغطية نقطة البيع، وتدعم أحداث المبيعات المؤسسية والقنوات المتعددة عبر `sales.*`، مع رفض أحداث قطاعات المشتريات والمستودعات والتصنيع.
 
 يعتمد `go.mod` على `accountant_engine v1.1.0` بصورة مستقلة (دون توجيه `replace`). يجب نشر هذا الإصدار في المستودع الشقيق قبل بناء CI أو صور الحاويات من الشجرة النظيفة. للتطوير المتزامن محلياً فقط، يمكن استخدام `go work` مع `replace` خاص بالإصدار نحو `../accountant_engine` كخيار تطويري لا يغيّر تبعية البناء المعتمدة. التفاصيل في [ARD-P14-01](docs/ard/ARD-P14-01.md).
 
@@ -104,7 +104,7 @@ go test -race ./...
 - فعّل REST Pull بضبط `CONNECTOR_PULL_INTERVAL` وبإنشاء موصل `REST_PULL` ذي `base_url` و`allowed_hosts` صريحة وHTTPS إلزامي؛ تمر جميع السجلات إلى `Inbox` عبر `ingestion.InboundPort`، ويحفظ الـcheckpoint بعد قبول الدفعة فقط.
 - تدعم استيرادات الملفات CSV/JSONL وتسجيل checksum، وتشفّر رموز OAuth2 المخزنة؛ لا تدعم Parquet في P12. إعداد OAuth2 يتطلب مرجع سر العميل، ومراجع تدوير refresh token عند استخدام `refresh_token`.
 - مسار P2 الحالي يدعم حدث `commerce.sale.completed` للإصدار `1.0`، ويشترط أن تطابق عملة الحدث العملة الوظيفية وأن يكون سعر الصرف `1`؛ إعدادات الربط الفعالة تُحفظ في `mapping_configs`.
-- مسار UFIS يدعم في P10 أنواع الأحداث المسجلة `pos/commerce.sale.completed`, `pos/commerce.return.completed`, `pos/commerce.proforma.issued`, `erp/procurement.invoice.posted`, `wms/inventory.movement.posted`, و`mes/manufacturing.order.completed`، جميعها بعقد `1.0`. تستخدم المحولات القطاعية الحقول المالية المشتركة (`currency`, `lines`, `taxes`, `discounts`, `totals`) وتنتج `EconomicEvent`؛ يرفض السجل المصدر/النوع/الإصدار غير المسجل، ويرفض المدقق نوع الحدث غير المسجل أو غلافاً بلا `occurred_at` و`effective_at`. تفاصيل خطة التوسع وإغلاقها في [خطة P10](docs/archive/plans/P10-multi-sector-normalization-validation-routing.md) (مؤرشفة) و[تقرير الإتمام](docs/ard/P10-completion-report.md).
+- مسار UFIS مخصص لقطاع المبيعات، ويشمل قناة POS الثلاثة `commerce.*` وأحداث `sales.*` الستة بعقد `1.0`. تعريفات القطاع موحدة في `internal/sectors/sales.go` وتغذي التطبيع والتحقق والتوجيه. تُرفض أحداث المشتريات والمستودعات والتصنيع صراحةً.
 
 تفاصيل التهيئة والعقد والأدلة في [خطة المرحلة P2](docs/archive/plans/P2-vertical-slice-mvp.md) (مؤرشفة) و[تقرير إتمامها](docs/ard/P2-completion-report.md).
 

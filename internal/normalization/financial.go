@@ -7,20 +7,24 @@ import (
 	"fmt"
 
 	"github.com/osmai4603-collab/accountant_integration/internal/contracts"
+	"github.com/osmai4603-collab/accountant_integration/internal/sectors"
 	"github.com/shopspring/decimal"
 )
 
 type financialPayload struct {
-	Currency    string              `json:"currency"`
-	CustomerRef string              `json:"customer_ref"`
-	SupplierRef string              `json:"supplier_ref"`
-	DocumentID  string              `json:"document_id"`
-	SaleID      string              `json:"sale_id"`
-	Lines       []financialLine     `json:"lines"`
-	Taxes       []financialTax      `json:"taxes"`
-	Discounts   []financialDiscount `json:"discounts"`
-	Dimensions  map[string]string   `json:"dimensions"`
-	Totals      *financialTotals    `json:"totals"`
+	Currency            string              `json:"currency"`
+	CustomerRef         string              `json:"customer_ref"`
+	SupplierRef         string              `json:"supplier_ref"`
+	DocumentID          string              `json:"document_id"`
+	SaleID              string              `json:"sale_id"`
+	Lines               []financialLine     `json:"lines"`
+	Taxes               []financialTax      `json:"taxes"`
+	Discounts           []financialDiscount `json:"discounts"`
+	Dimensions          map[string]string   `json:"dimensions"`
+	Totals              *financialTotals    `json:"totals"`
+	OriginalInvoiceID   string              `json:"original_invoice_id"`
+	ReferenceDocumentID string              `json:"reference_document_id"`
+	OrderID             string              `json:"order_id"`
 }
 
 type financialLine struct {
@@ -57,8 +61,23 @@ func normalizeFinancialPayload(ctx context.Context, envelope contracts.EventEnve
 	if err := json.Unmarshal(envelope.Payload, &source); err != nil {
 		return contracts.EconomicEvent{}, fmt.Errorf("normalization: decode %s payload: %w", envelope.EventType, err)
 	}
-	if source.Lines == nil || source.Totals == nil {
+	eventPolicy, knownEvent := sectors.Lookup(envelope.EventType)
+	if source.Totals == nil {
 		return contracts.EconomicEvent{}, fmt.Errorf("normalization: %s payload lines and totals are required", envelope.EventType)
+	}
+	if knownEvent && eventPolicy.RequireLines && source.Lines == nil {
+		return contracts.EconomicEvent{}, fmt.Errorf("normalization: %s payload lines are required", envelope.EventType)
+	}
+	if sectors.IsSalesEvent(envelope.EventType) {
+		if source.DocumentID == "" && source.SaleID == "" {
+			return contracts.EconomicEvent{}, fmt.Errorf("normalization: %s payload document_id is required", envelope.EventType)
+		}
+		if source.CustomerRef == "" {
+			return contracts.EconomicEvent{}, fmt.Errorf("normalization: %s payload customer_ref is required", envelope.EventType)
+		}
+		if source.SupplierRef != "" {
+			return contracts.EconomicEvent{}, fmt.Errorf("normalization: %s payload supplier_ref is prohibited", envelope.EventType)
+		}
 	}
 	if source.Currency == "" {
 		return contracts.EconomicEvent{}, errors.New("normalization: payload currency is required")
@@ -76,6 +95,15 @@ func normalizeFinancialPayload(ctx context.Context, envelope contracts.EventEnve
 	}
 	if source.SupplierRef != "" {
 		event.Parties = append(event.Parties, contracts.PartyRef{Role: "supplier", Ref: source.SupplierRef})
+	}
+	if source.OriginalInvoiceID != "" {
+		event.Documents = append(event.Documents, contracts.DocumentRef{Type: "original_invoice", Number: source.OriginalInvoiceID})
+	}
+	if source.ReferenceDocumentID != "" {
+		event.Documents = append(event.Documents, contracts.DocumentRef{Type: "reference_document", Number: source.ReferenceDocumentID})
+	}
+	if source.OrderID != "" {
+		event.Documents = append(event.Documents, contracts.DocumentRef{Type: "sales_order", Number: source.OrderID})
 	}
 	for i, line := range source.Lines {
 		if err := ctx.Err(); err != nil {
@@ -131,32 +159,8 @@ func normalizeFinancialPayload(ctx context.Context, envelope contracts.EventEnve
 }
 
 func documentType(eventType string) string {
-	switch eventType {
-	case "commerce.sale.completed":
-		return "sale"
-	case "commerce.return.completed":
-		return "return"
-	case "commerce.proforma.issued":
-		return "proforma"
-	case "sales.order.confirmed":
-		return "sales_order"
-	case "sales.delivery.completed":
-		return "sales_delivery"
-	case "sales.invoice.posted":
-		return "sales_invoice"
-	case "sales.credit_note.issued":
-		return "sales_credit_note"
-	case "sales.debit_note.issued":
-		return "sales_debit_note"
-	case "sales.advance.received":
-		return "sales_advance"
-	case "procurement.invoice.posted":
-		return "invoice"
-	case "inventory.movement.posted":
-		return "inventory_movement"
-	case "manufacturing.order.completed":
-		return "manufacturing_order"
-	default:
-		return "source"
+	if documentType, ok := sectors.LookupDocumentType(eventType); ok {
+		return documentType
 	}
+	return "source"
 }

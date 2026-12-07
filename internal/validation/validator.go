@@ -7,6 +7,7 @@ import (
 	"sync"
 
 	"github.com/osmai4603-collab/accountant_integration/internal/contracts"
+	"github.com/osmai4603-collab/accountant_integration/internal/sectors"
 	"github.com/shopspring/decimal"
 )
 
@@ -48,22 +49,11 @@ type EconomicValidator struct {
 
 func NewValidator() *EconomicValidator {
 	policies := make(map[string]EventValidationPolicy)
-	for _, eventType := range []string{
-		"commerce.sale.completed",
-		"commerce.return.completed",
-		"commerce.proforma.issued",
-		"sales.order.confirmed",
-		"sales.delivery.completed",
-		"sales.invoice.posted",
-		"sales.credit_note.issued",
-		"sales.debit_note.issued",
-		"procurement.invoice.posted",
-		"inventory.movement.posted",
-		"manufacturing.order.completed",
-	} {
-		policies[eventType] = EventValidationPolicy{RequireLines: true}
+	for _, sector := range sectors.All() {
+		for _, event := range sector.Events {
+			policies[event.EventType] = EventValidationPolicy{RequireLines: event.RequireLines}
+		}
 	}
-	policies["sales.advance.received"] = EventValidationPolicy{RequireLines: false}
 	return &EconomicValidator{policies: policies}
 }
 
@@ -106,12 +96,45 @@ func (v *EconomicValidator) Validate(ctx context.Context, event contracts.Econom
 	if supported && policy.RequireLines && len(event.Lines) == 0 {
 		add("REQUIRED_FIELD", "SCHEMA_VIOLATION", "/lines", "At least one line is required", "This event type must contain one or more economic lines.")
 	}
+	if sectors.IsSalesEvent(event.Envelope.EventType) {
+		documentFound := false
+		for _, document := range event.Documents {
+			if document.Number != "" {
+				documentFound = true
+				break
+			}
+		}
+		if !documentFound {
+			add("REQUIRED_FIELD", "SCHEMA_VIOLATION", "/document_id", "Document ID is required", "Sales events must identify the source document.")
+		}
+		customerFound := false
+		for _, party := range event.Parties {
+			if party.Role == "customer" && party.Ref != "" {
+				customerFound = true
+			}
+			if party.Role == "supplier" {
+				add("PROHIBITED_PARTY", "SCHEMA_VIOLATION", "/parties", "Supplier party is prohibited", "Sales events must not contain supplier parties.")
+			}
+		}
+		if !customerFound {
+			add("REQUIRED_FIELD", "SCHEMA_VIOLATION", "/customer_ref", "Customer reference is required", "Sales events must identify the customer.")
+		}
+		if event.Envelope.EventType == "sales.advance.received" && !event.Totals.Total.Amount().IsPositive() {
+			add("INVALID_TOTAL", "ARITHMETIC_INCONSISTENCY", "/totals/total", "Advance total must be positive", "Advance payments require a positive total.")
+		}
+	}
 	for i, line := range event.Lines {
 		if line.ItemRef == "" {
 			add("REQUIRED_FIELD", "SCHEMA_VIOLATION", fmt.Sprintf("/lines/%d/item_ref", i), "Item reference is required", "Each economic line must identify its item.")
 		}
 		if line.Quantity.IsZero() || line.Quantity.IsNegative() {
 			add("INVALID_QUANTITY", "SCHEMA_VIOLATION", fmt.Sprintf("/lines/%d/quantity", i), "Quantity must be positive", "Economic line quantities must be greater than zero.")
+		}
+		if line.UnitPrice.Amount().IsNegative() {
+			add("INVALID_UNIT_PRICE", "SCHEMA_VIOLATION", fmt.Sprintf("/lines/%d/unit_price", i), "Unit price cannot be negative", "Unit prices must be zero or greater.")
+		}
+		if line.NetAmount.Amount().IsNegative() {
+			add("INVALID_NET_AMOUNT", "SCHEMA_VIOLATION", fmt.Sprintf("/lines/%d/net_amount", i), "Net amount cannot be negative", "Net amounts must be zero or greater.")
 		}
 	}
 	for i, tax := range event.Taxes {

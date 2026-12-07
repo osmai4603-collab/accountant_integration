@@ -90,9 +90,6 @@ func TestValidatorAcceptsEveryDefaultRegisteredEventType(t *testing.T) {
 		"sales.credit_note.issued",
 		"sales.debit_note.issued",
 		"sales.advance.received",
-		"procurement.invoice.posted",
-		"inventory.movement.posted",
-		"manufacturing.order.completed",
 	} {
 		t.Run(eventType, func(t *testing.T) {
 			event := contracts.EconomicEvent{
@@ -100,6 +97,11 @@ func TestValidatorAcceptsEveryDefaultRegisteredEventType(t *testing.T) {
 				Currency: "SAR",
 				Lines:    []contracts.EconomicLine{{ItemRef: "item-1", Quantity: decimal.NewFromInt(1), UnitPrice: money(t, "10.00", "SAR"), NetAmount: money(t, "10.00", "SAR")}},
 				Totals:   contracts.EventTotals{Subtotal: money(t, "10.00", "SAR"), Discount: money(t, "0.00", "SAR"), Tax: money(t, "0.00", "SAR"), Total: money(t, "10.00", "SAR")},
+			}
+			if eventType == "sales.order.confirmed" || eventType == "sales.delivery.completed" || eventType == "sales.invoice.posted" ||
+				eventType == "sales.credit_note.issued" || eventType == "sales.debit_note.issued" || eventType == "sales.advance.received" {
+				event.Documents = []contracts.DocumentRef{{Type: "sales_document", Number: "doc-1"}}
+				event.Parties = []contracts.PartyRef{{Role: "customer", Ref: "customer-1"}}
 			}
 			if report := NewValidator().Validate(context.Background(), event); !report.Valid() {
 				t.Fatalf("registered event rejected: %#v", report.Issues)
@@ -121,6 +123,33 @@ func TestValidatorRequiresEnvelopeTimestamps(t *testing.T) {
 	}
 }
 
+func TestValidatorRejectsDecommissionedSectors(t *testing.T) {
+	now := time.Now()
+	validator := NewValidator()
+	for _, eventType := range []string{
+		"procurement.invoice.posted",
+		"inventory.movement.posted",
+		"manufacturing.order.completed",
+	} {
+		report := validator.Validate(context.Background(), contracts.EconomicEvent{
+			Envelope: contracts.EventEnvelope{EventID: "evt-1", EventType: eventType, OccurredAt: now, EffectiveAt: now},
+			Currency: "SAR",
+		})
+		if report.Status != 422 {
+			t.Errorf("%s status = %d", eventType, report.Status)
+		}
+		foundUnsupported := false
+		for _, issue := range report.Issues {
+			if issue.Code == "UNSUPPORTED_EVENT_TYPE" {
+				foundUnsupported = true
+			}
+		}
+		if !foundUnsupported {
+			t.Errorf("%s did not return unsupported event issue: %#v", eventType, report.Issues)
+		}
+	}
+}
+
 func TestValidatorRegistersAdditionalEventTypes(t *testing.T) {
 	validator := NewValidator()
 	if err := validator.RegisterEventType("services.work.completed", EventValidationPolicy{}); err != nil {
@@ -129,10 +158,12 @@ func TestValidatorRegistersAdditionalEventTypes(t *testing.T) {
 	// sales.advance.received allows header-only advance payments without line items.
 	now := time.Now()
 	advance := contracts.EconomicEvent{
-		Envelope: contracts.EventEnvelope{EventID: "evt-adv", EventType: "sales.advance.received", OccurredAt: now, EffectiveAt: now},
-		Currency: "SAR",
-		Totals:   contracts.EventTotals{Subtotal: money(t, "100.00", "SAR"), Discount: money(t, "0.00", "SAR"), Tax: money(t, "15.00", "SAR"), Total: money(t, "115.00", "SAR")},
-		Taxes:    []contracts.TaxLine{{TaxCode: "VAT15", Rate: decimal.RequireFromString("0.15"), Amount: money(t, "15.00", "SAR")}},
+		Envelope:  contracts.EventEnvelope{EventID: "evt-adv", EventType: "sales.advance.received", OccurredAt: now, EffectiveAt: now},
+		Currency:  "SAR",
+		Documents: []contracts.DocumentRef{{Type: "sales_advance", Number: "ADV-1"}},
+		Parties:   []contracts.PartyRef{{Role: "customer", Ref: "customer-1"}},
+		Totals:    contracts.EventTotals{Subtotal: money(t, "100.00", "SAR"), Discount: money(t, "0.00", "SAR"), Tax: money(t, "15.00", "SAR"), Total: money(t, "115.00", "SAR")},
+		Taxes:     []contracts.TaxLine{{TaxCode: "VAT15", Rate: decimal.RequireFromString("0.15"), Amount: money(t, "15.00", "SAR")}},
 	}
 	if report := validator.Validate(context.Background(), advance); !report.Valid() {
 		t.Fatalf("sales.advance.received without lines rejected: %#v", report.Issues)

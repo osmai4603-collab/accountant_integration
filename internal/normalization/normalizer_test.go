@@ -52,15 +52,12 @@ func TestDefaultRegistryNormalizesSectorEventTypes(t *testing.T) {
 		{"sales", "sales.credit_note.issued"},
 		{"sales", "sales.debit_note.issued"},
 		{"sales", "sales.advance.received"},
-		{"erp", "procurement.invoice.posted"},
-		{"wms", "inventory.movement.posted"},
-		{"mes", "manufacturing.order.completed"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.eventType, func(t *testing.T) {
 			envelope := contracts.EventEnvelope{
 				EventID: "evt-1", SourceSystem: tt.source, EventType: tt.eventType, SchemaVersion: "1.0",
-				Payload: []byte(`{"document_id":"doc-1","currency":"SAR","supplier_ref":"supplier-1","lines":[{"item_ref":"sku-1","quantity":1,"unit_price":10,"net_amount":10}],"taxes":[],"discounts":[],"totals":{"subtotal":10,"discount":0,"tax":0,"total":10}}`),
+				Payload: []byte(`{"document_id":"doc-1","currency":"SAR","customer_ref":"customer-1","lines":[{"item_ref":"sku-1","quantity":1,"unit_price":10,"net_amount":10}],"taxes":[],"discounts":[],"totals":{"subtotal":10,"discount":0,"tax":0,"total":10}}`),
 			}
 			event, err := NewDefaultRegistry().Normalize(context.Background(), envelope)
 			if err != nil {
@@ -68,7 +65,7 @@ func TestDefaultRegistryNormalizesSectorEventTypes(t *testing.T) {
 			}
 			if event.Envelope.EventType != tt.eventType || event.Currency != "SAR" ||
 				len(event.Lines) != 1 || len(event.Documents) != 1 || event.Documents[0].Number != "doc-1" ||
-				len(event.Parties) != 1 || event.Parties[0].Role != "supplier" {
+				len(event.Parties) != 1 || event.Parties[0].Role != "customer" {
 				t.Fatalf("unexpected normalized event: %#v", event)
 			}
 		})
@@ -77,12 +74,35 @@ func TestDefaultRegistryNormalizesSectorEventTypes(t *testing.T) {
 
 func TestSectorTransformersRejectMissingFinancialFieldsAndUnsupportedVersions(t *testing.T) {
 	registry := NewDefaultRegistry()
-	envelope := contracts.EventEnvelope{SourceSystem: "erp", EventType: "procurement.invoice.posted", SchemaVersion: "1.0", Payload: []byte(`{"currency":"SAR"}`)}
-	if _, err := registry.Normalize(context.Background(), envelope); err == nil {
-		t.Fatal("expected missing lines and totals to be rejected")
+	for _, tt := range []struct{ source, eventType string }{
+		{"erp", "procurement.invoice.posted"},
+		{"wms", "inventory.movement.posted"},
+		{"mes", "manufacturing.order.completed"},
+	} {
+		envelope := contracts.EventEnvelope{SourceSystem: tt.source, EventType: tt.eventType, SchemaVersion: "1.0", Payload: []byte(`{"currency":"SAR"}`)}
+		if _, err := registry.Normalize(context.Background(), envelope); !errors.Is(err, ErrMissingTransformer) {
+			t.Fatalf("normalization error for %s = %v", tt.eventType, err)
+		}
 	}
-	envelope.SchemaVersion = "2.0"
+	envelope := contracts.EventEnvelope{SourceSystem: "sales", EventType: "sales.advance.received", SchemaVersion: "2.0", Payload: []byte(`{"currency":"SAR"}`)}
 	if _, err := registry.Normalize(context.Background(), envelope); !errors.Is(err, ErrUnsupportedContractVersion) {
 		t.Fatalf("unsupported version error = %v", err)
+	}
+}
+
+func TestSalesAdvanceReceivedAllowsMissingAndEmptyLines(t *testing.T) {
+	registry := NewDefaultRegistry()
+	for _, payload := range []string{
+		`{"document_id":"ADV-1","customer_ref":"CUST-1","currency":"SAR","totals":{"subtotal":100,"discount":0,"tax":15,"total":115},"taxes":[{"tax_code":"VAT15","rate":0.15,"amount":15}]}`,
+		`{"document_id":"ADV-1","customer_ref":"CUST-1","currency":"SAR","lines":[],"totals":{"subtotal":100,"discount":0,"tax":15,"total":115},"taxes":[{"tax_code":"VAT15","rate":0.15,"amount":15}]}`,
+	} {
+		envelope := contracts.EventEnvelope{SourceSystem: "sales", EventType: "sales.advance.received", SchemaVersion: "1.0", Payload: []byte(payload)}
+		event, err := registry.Normalize(context.Background(), envelope)
+		if err != nil {
+			t.Fatalf("advance normalization failed: %v", err)
+		}
+		if len(event.Lines) != 0 || event.Totals.Total.Amount().String() != "115" {
+			t.Fatalf("unexpected advance event: %#v", event)
+		}
 	}
 }

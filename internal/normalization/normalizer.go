@@ -7,6 +7,7 @@ import (
 	"sync"
 
 	"github.com/osmai4603-collab/accountant_integration/internal/contracts"
+	"github.com/osmai4603-collab/accountant_integration/internal/sectors"
 )
 
 var (
@@ -34,20 +35,25 @@ type Registry struct {
 func NewRegistry() *Registry { return &Registry{transformers: make(map[TransformerKey]Transformer)} }
 
 func NewDefaultRegistry() *Registry {
-	return &Registry{transformers: map[TransformerKey]Transformer{
-		{SourceSystem: "pos", EventType: "commerce.sale.completed", SchemaVersion: "1.0"}:       normalizeSaleCompleted,
-		{SourceSystem: "pos", EventType: "commerce.return.completed", SchemaVersion: "1.0"}:     normalizeReturnCompleted,
-		{SourceSystem: "pos", EventType: "commerce.proforma.issued", SchemaVersion: "1.0"}:      normalizeProformaIssued,
-		{SourceSystem: "sales", EventType: "sales.order.confirmed", SchemaVersion: "1.0"}:       normalizeSalesSectorEvent,
-		{SourceSystem: "sales", EventType: "sales.delivery.completed", SchemaVersion: "1.0"}:    normalizeSalesSectorEvent,
-		{SourceSystem: "sales", EventType: "sales.invoice.posted", SchemaVersion: "1.0"}:        normalizeSalesSectorEvent,
-		{SourceSystem: "sales", EventType: "sales.credit_note.issued", SchemaVersion: "1.0"}:    normalizeSalesSectorEvent,
-		{SourceSystem: "sales", EventType: "sales.debit_note.issued", SchemaVersion: "1.0"}:     normalizeSalesSectorEvent,
-		{SourceSystem: "sales", EventType: "sales.advance.received", SchemaVersion: "1.0"}:      normalizeSalesSectorEvent,
-		{SourceSystem: "erp", EventType: "procurement.invoice.posted", SchemaVersion: "1.0"}:    normalizeProcurementInvoicePosted,
-		{SourceSystem: "wms", EventType: "inventory.movement.posted", SchemaVersion: "1.0"}:     normalizeInventoryMovementPosted,
-		{SourceSystem: "mes", EventType: "manufacturing.order.completed", SchemaVersion: "1.0"}: normalizeManufacturingOrderCompleted,
-	}}
+	transformers := make(map[TransformerKey]Transformer)
+	for _, sector := range sectors.All() {
+		for _, event := range sector.Events {
+			key := TransformerKey{SourceSystem: event.SourceSystem, EventType: event.EventType, SchemaVersion: event.SchemaVersion}
+			if event.SourceSystem == "pos" {
+				switch event.EventType {
+				case "commerce.sale.completed":
+					transformers[key] = normalizeSaleCompleted
+				case "commerce.return.completed":
+					transformers[key] = normalizeReturnCompleted
+				case "commerce.proforma.issued":
+					transformers[key] = normalizeProformaIssued
+				}
+			} else {
+				transformers[key] = normalizeSalesSectorEvent
+			}
+		}
+	}
+	return &Registry{transformers: transformers}
 }
 
 func (r *Registry) Register(key TransformerKey, transformer Transformer) error {

@@ -6,6 +6,7 @@ import (
 	"sync"
 
 	"github.com/osmai4603-collab/accountant_integration/internal/contracts"
+	"github.com/osmai4603-collab/accountant_integration/internal/sectors"
 )
 
 var ErrUnsupportedRoute = errors.New("routing: unsupported processing route")
@@ -25,21 +26,10 @@ type Selector struct {
 
 func NewSelector() *Selector {
 	routes := make(map[string]ProcessingRoute)
-	for _, eventType := range []string{
-		"commerce.sale.completed",
-		"commerce.return.completed",
-		"commerce.proforma.issued",
-		"sales.order.confirmed",
-		"sales.delivery.completed",
-		"sales.invoice.posted",
-		"sales.credit_note.issued",
-		"sales.debit_note.issued",
-		"sales.advance.received",
-		"procurement.invoice.posted",
-		"inventory.movement.posted",
-		"manufacturing.order.completed",
-	} {
-		routes[eventType] = RouteJournalDraft
+	for _, sector := range sectors.All() {
+		for _, event := range sector.Events {
+			routes[event.EventType] = RouteJournalDraft
+		}
 	}
 	return &Selector{routes: routes}
 }

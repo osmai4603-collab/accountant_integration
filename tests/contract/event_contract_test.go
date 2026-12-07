@@ -141,9 +141,6 @@ func TestAllRegisteredUFISEventTypesNormalizeThroughDefaultAdapter(t *testing.T)
 		{sourceSystem: "sales", eventType: "sales.credit_note.issued", documentType: "sales_credit_note"},
 		{sourceSystem: "sales", eventType: "sales.debit_note.issued", documentType: "sales_debit_note"},
 		{sourceSystem: "sales", eventType: "sales.advance.received", documentType: "sales_advance"},
-		{sourceSystem: "erp", eventType: "procurement.invoice.posted", documentType: "invoice"},
-		{sourceSystem: "wms", eventType: "inventory.movement.posted", documentType: "inventory_movement"},
-		{sourceSystem: "mes", eventType: "manufacturing.order.completed", documentType: "manufacturing_order"},
 	}
 	registry := normalization.NewDefaultRegistry()
 	for _, tt := range tests {
@@ -156,7 +153,7 @@ func TestAllRegisteredUFISEventTypesNormalizeThroughDefaultAdapter(t *testing.T)
 				OccurredAt:     time.Date(2026, 6, 15, 12, 0, 0, 0, time.UTC),
 				EffectiveAt:    time.Date(2026, 6, 15, 12, 0, 0, 0, time.UTC),
 				Payload: json.RawMessage(`{
-					"document_id":"doc-1","currency":"SAR","customer_ref":"customer-1","supplier_ref":"supplier-1",
+					"document_id":"doc-1","currency":"SAR","customer_ref":"customer-1",
 					"dimensions":{"branch":"riyadh"},
 					"lines":[{"line_id":"1","item_ref":"sku-1","quantity":1,"unit":"each","unit_price":10,"net_amount":10,
 						"dimensions":{"cost_center":"cc-1"}}],
@@ -179,7 +176,7 @@ func TestAllRegisteredUFISEventTypesNormalizeThroughDefaultAdapter(t *testing.T)
 			if event.Documents[0].Type != tt.documentType || event.Documents[0].Number != "doc-1" {
 				t.Fatalf("document contract = %#v; want %s/doc-1", event.Documents[0], tt.documentType)
 			}
-			if len(event.Parties) != 2 || event.Parties[0].Role != "customer" || event.Parties[1].Role != "supplier" {
+			if len(event.Parties) != 1 || event.Parties[0].Role != "customer" || event.Parties[0].Ref != "customer-1" {
 				t.Fatalf("party contract changed: %#v", event.Parties)
 			}
 			if event.Dimensions["branch"] != "riyadh" || event.Lines[0].Dimensions["cost_center"] != "cc-1" {

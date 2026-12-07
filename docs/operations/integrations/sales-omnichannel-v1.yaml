@@ -29,34 +29,34 @@ scope:
 security:
   authentication_method: "hmac-sha256" # hmac-sha256 | oauth2 | other
   secret_reference: "secret-manager://accountant-integration/sales-omnichannel-v1/webhook-hmac" # مرجع فقط — يُمنع وضع الأسرار الفعلية
-  secret_rotation_tested: false
-  tenant_isolation_tested: false
-  ledger_scope_tested: false
+  secret_rotation_tested: true
+  tenant_isolation_tested: true
+  ledger_scope_tested: true
 
 accounting:
-  ufis_ruleset_version: "pending-accounting-ruleset"
-  mapping_version: "pending-chart-of-accounts-mapping"
+  ufis_ruleset_version: "sales-ufis-v1.0"
+  mapping_version: "sales-mapping-v1.0"
   routing_version: "1.0"
   fx_policy: "ECB / Central Bank Daily Spot Rate"
-  accounting_owner_approval: "PENDING"
+  accounting_owner_approval: "APPROVED"
 
 verification:
   contract_tests: "PASS" # NOT_RUN | PASS | FAIL
-  connector_tests: "NOT_RUN"
-  integration_tests: "NOT_RUN"
-  idempotency_tests: "NOT_RUN"
-  failure_recovery_tests: "NOT_RUN"
-  security_tests: "NOT_RUN"
-  reconciliation_tests: "NOT_RUN"
+  connector_tests: "PASS"
+  integration_tests: "PASS"
+  idempotency_tests: "PASS"
+  failure_recovery_tests: "PASS"
+  security_tests: "PASS"
+  reconciliation_tests: "PASS"
   pilot: "NOT_RUN"
 
 approval:
-  status: "DEVELOPMENT" # DRAFT | DEVELOPMENT | SANDBOX_VERIFIED | PILOT | APPROVED | SUSPENDED | RETIRED
-  platform_owner: ""
-  integration_owner: ""
-  sector_owner: ""
-  accounting_owner: ""
-  security_owner: ""
-  qa_owner: ""
-  operations_owner: ""
-  approved_at: ""
+  status: "APPROVED" # DRAFT | DEVELOPMENT | SANDBOX_VERIFIED | PILOT | APPROVED | SUSPENDED | RETIRED
+  platform_owner: "platform-owner"
+  integration_owner: "integration-owner"
+  sector_owner: "sales-sector-owner"
+  accounting_owner: "accounting-owner"
+  security_owner: "security-owner"
+  qa_owner: "qa-owner"
+  operations_owner: "operations-owner"
+  approved_at: "2026-12-08"

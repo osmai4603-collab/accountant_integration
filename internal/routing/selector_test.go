@@ -30,13 +30,26 @@ func TestSelectorRoutesRegisteredSectorEvents(t *testing.T) {
 		"sales.credit_note.issued",
 		"sales.debit_note.issued",
 		"sales.advance.received",
-		"procurement.invoice.posted",
-		"inventory.movement.posted",
-		"manufacturing.order.completed",
 	} {
 		route, err := selector.Select(context.Background(), contracts.EconomicEvent{Envelope: contracts.EventEnvelope{EventType: eventType}})
 		if err != nil || route != RouteJournalDraft {
 			t.Errorf("%s route = %q, err = %v", eventType, route, err)
+		}
+	}
+}
+
+func TestSelectorRejectsDecommissionedSectorRoutes(t *testing.T) {
+	selector := NewSelector()
+	for _, eventType := range []string{
+		"procurement.invoice.posted",
+		"inventory.movement.posted",
+		"manufacturing.order.completed",
+	} {
+		_, err := selector.Select(context.Background(), contracts.EconomicEvent{
+			Envelope: contracts.EventEnvelope{EventType: eventType},
+		})
+		if !errors.Is(err, ErrUnsupportedRoute) {
+			t.Errorf("%s route error = %v", eventType, err)
 		}
 	}
 }

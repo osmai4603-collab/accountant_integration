@@ -8,7 +8,7 @@ integration:
   external_product: ""
   vendor: ""
   product_version: ""
-  sector: "" # pos | erp | wms | mes | other
+  sector: "sales" # قطاع المبيعات فقط؛ pos قناة بيع تجزئة ضمن المبيعات
   environment: "sandbox" # sandbox | pilot | production
   connector_id: ""
   connector_type: "webhook" # webhook | rest_pull | file
