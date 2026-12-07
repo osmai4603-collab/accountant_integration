@@ -25,6 +25,8 @@
 | [`archive/`](./archive/) | وثائق تاريخية مؤرشفة (لا تُستخدم كمصدر حالة) | مؤرشف |
 | [`archive/analysis/`](./archive/analysis/) | تحليلات/تقييمات سابقة مؤرشفة | مؤرشف |
 | [`archive/plans/`](./archive/plans/) | خطط تنفيذ منتهية (`P1`–`P21` وغيرها) | مؤرشف/مكتمل |
+| [`plans/architecture_remediation_impl_plan.md`](./plans/architecture_remediation_impl_plan.md) | خطة P1–P3 لمعالجة الفجوات المعمارية والموثوقية | منفذة/مؤرشف عند استبدالها بخطة أحدث |
+| [`plans/post_audit_remediation_impl_plan.md`](./plans/post_audit_remediation_impl_plan.md) | خطة PA1–PA3 لمعالجة نتائج التدقيق المعماري اللاحق | منفذة/مؤرشف عند استبدالها بخطة أحدث |
 
 ## قواعد الإغلاق والأرشفة
 

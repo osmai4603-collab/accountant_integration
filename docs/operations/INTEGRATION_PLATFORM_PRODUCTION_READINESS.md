@@ -120,7 +120,7 @@ Status, Reconciliation, Audit & Operations
 | الاعتمادية والتنسيق | [`internal/reliability`](../../internal/reliability/) و[`internal/orchestration`](../../internal/orchestration/) | `IMPLEMENTED & VERIFIED` (مع أعمال تقوية جارية في `architecture_remediation`) |
 | إطار الموصلات | [`internal/connectors`](../../internal/connectors/) | `IMPLEMENTED & VERIFIED` كإطار عام (Webhook، REST Pull، OAuth2، CSV/JSONL) |
 | المصالحة | [`internal/reconciliation`](../../internal/reconciliation/) | `IMPLEMENTED & VERIFIED` (ضمن السيناريوهات المختبرة) |
-| قاعدة البيانات | [`internal/persistence/postgres`](../../internal/persistence/postgres/) و[`migrations`](../../migrations/) | `IMPLEMENTED & VERIFIED` (`000001`–`000013` على PostgreSQL 16) |
+| قاعدة البيانات | [`internal/persistence/postgres`](../../internal/persistence/postgres/) و[`migrations`](../../migrations/) | `IMPLEMENTED & VERIFIED` (`000001`–`000016`; 16 زوجًا من ملفات up/down) |
 | الإدارة | [`internal/admin`](../../internal/admin/) و[`cmd/admin`](../../cmd/admin/) | `IMPLEMENTED & VERIFIED` (REST API دون واجهة رسومية GUI) |
 | المراقبة والنشر | [`internal/observability`](../../internal/observability/) و[`deploy`](../../deploy/) | `IMPLEMENTED & VERIFIED` (`/metrics` موصولة في Worker فقط) |
 
@@ -167,7 +167,7 @@ Status, Reconciliation, Audit & Operations
 ### 6.2 الأمن والعزل وقاعدة البيانات
 
 - **الضوابط المتوفرة:** توقيع `HMAC-SHA256`، عزل `Tenant` و`Company`، تقييد `Allowed Ledger IDs`، تشفير أسرار OAuth2 بـ `AES-GCM`، حماية SSRF في [`internal/netguard`](../../internal/netguard/)، تحديد المعدل في [`internal/server`](../../internal/server/)، وفصل الصلاحيات (SoD) وسجلات التدقيق.
-- **قاعدة البيانات:** الهجرات `000001`–`000013` متوفرة مع Up/Down، ويجب تطبيقها من جهة منسقة واحدة مع التحقق من النسخ الاحتياطي والاستعادة وسلوك Lease والـ Checkpoints.
+- **قاعدة البيانات:** الهجرات `000001`–`000016` متوفرة مع Up/Down، ويجب تطبيقها من جهة منسقة واحدة مع التحقق من النسخ الاحتياطي والاستعادة وسلوك Lease والـ Checkpoints.
 
 ### 6.3 المراقبة ودليل التشغيل
 

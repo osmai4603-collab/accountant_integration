@@ -48,7 +48,7 @@
 
 - **أسرار إلزامية:** `INTEGRATION_DB_DSN`، `ENGINE_DB_DSN` (لـ`worker` فقط)، `ENGINE_STATUS_AUTH_TOKEN` (سري مشترك بين `worker` و`admin`)، `ADMIN_TOKEN_HMAC_SECRET`، `OUTBOX_HMAC_SECRET`، `CONNECTOR_TOKEN_ENCRYPTION_KEY`، إضافة إلى متغيرات أسرار الموصلات `CONNECTOR_SECRET_REF_*` عند تفعيل موصلات Webhook أو OAuth/REST Pull (تُدار في Kubernetes عبر `accountant-integration-connector-secrets`).
 - **فصل قاعدة المحرك حسب مستوى التشغيل:** يُخصص `ENGINE_DB_DSN` لدور/سرّ `worker` الذي يحتاج قراءة وكتابة حالة المحرك وتطبيق الهجرات عند التشغيل المصرح به. لا يتلقى `cmd/admin` أي DSN لقاعدة المحرك؛ بل يستخدم `ENGINE_STATUS_BASE_URL` و`ENGINE_STATUS_AUTH_TOKEN` لقراءة الحالة عبر نقطة `cmd/worker` الداخلية `GET /internal/v1/engine/events/status`.
-- **ترحيل قاعدة البيانات:** تُطبّق هجرات التكامل (`000001`–`000014`) عبر `make migrate-up` (أو `cmd/migrate up`) الذي يتتبع الإصدارات في `schema_migrations` ويمنع التنفيذ المتوازي.
+- **ترحيل قاعدة البيانات:** تُطبّق هجرات التكامل (`000001`–`000016`) عبر `make migrate-up` (أو `cmd/migrate up`) الذي يتتبع الإصدارات في `schema_migrations` ويمنع التنفيذ المتوازي.
 - **إعدادات الشبكة والمهل:** `APP_ENV=production`، `SHUTDOWN_GRACE_PERIOD`، `DRAIN_DELAY`، `HTTP_READ_TIMEOUT`، `HTTP_READ_HEADER_TIMEOUT`، `HTTP_WRITE_TIMEOUT`، `HTTP_IDLE_TIMEOUT`.
 - **إعدادات الحماية والموثوقية:** `HTTP_RATE_LIMIT_RPS`، `HTTP_RATE_LIMIT_BURST`، `HTTP_TRUSTED_PROXY_CIDRS`، `OUTBOX_ALLOWED_HOSTS`، `RETRY_BUDGET_LIMIT`، `RETRY_BUDGET_WINDOW`، `CIRCUIT_BREAKER_THRESHOLD`، `CIRCUIT_BREAKER_COOLDOWN`.
 
@@ -136,7 +136,7 @@
 
 ### 5.2 تطبيق الهجرات والتراجع عنها (`Migration Rollback`)
 
-توجد أزواج الهجرات (`*.up.sql` و`*.down.sql`) من `000001` حتى `000014` داخل مجلد `migrations/` (انظر [000014_outbox_fencing_and_terminal_status.up.sql](../../migrations/000014_outbox_fencing_and_terminal_status.up.sql)).
+توجد أزواج الهجرات (`*.up.sql` و`*.down.sql`) من `000001` حتى `000016` داخل مجلد `migrations/` (انظر آخر هجرات مثل [000016_engine_submission_failure_details.up.sql](../../migrations/000016_engine_submission_failure_details.up.sql)).
 
 - **تطبيق الهجرات للأمام** (أمر من جذر المستودع):
 

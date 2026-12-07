@@ -23,7 +23,7 @@
 
 قبل كل نشر:
 
-- نفّذ جميع migrations المعتمدة (`000001`–`000013`، وآخرها `000013_p19_inbox_events_pagination_index.up.sql`).
+- نفّذ جميع migrations المعتمدة (`000001`–`000016`، وآخرها `000016_engine_submission_failure_details.up.sql`).
 - اربط كل `connected_systems` بقائمة `allowed_ledger_ids` صريحة قبل معالجة الأحداث؛ القائمة الفارغة لا تسمح بأي دفتر.
 - تحقق من جاهزية PostgreSQL و`accountant_engine`.
 - تحقق من عدم تداخل النوافذ المؤرخة وإكتمال الحزمة الخماسية للإصدار.
